@@ -335,3 +335,15 @@ fn the_board_block_reports_where_it_was_rewritten() {
     assert_eq!(q.blocks.len(), 1);
     assert!(q.blocks[0].text_range.start == board_at && q.blocks[0].text_range.end > board_at, "{:?}", q.blocks);
 }
+
+#[test]
+fn deleting_the_last_paragraph_of_a_file_without_final_newline_reports_the_trimmed_terminator() {
+    let src = "One.\n\nTwo.";
+    let doc = open_str(src);
+    let mut new = doc.script().clone();
+    new.paras.pop();
+    let p = patched(doc.save(&new));
+    assert_eq!(p.bytes, b"One.");
+    let covered = p.blocks.iter().any(|b| b.text_range.start <= 4 && b.text_range.end >= src.len());
+    assert!(covered, "{:?}", p.blocks);
+}

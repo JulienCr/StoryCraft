@@ -487,8 +487,16 @@ impl SourceDoc {
             text.replace_range(r, "");
         }
         let eol = runs.first().map_or(self.eol, |r| r.eol);
-        if runs.last().is_some_and(|r| r.trims_tail) && text.ends_with(eol) {
+        if let Some(last) = runs.last().filter(|r| r.trims_tail)
+            && text.ends_with(eol)
+        {
             text.truncate(text.len() - eol.len());
+            // A terminator taken from the untouched bytes before an empty replacement is part of the rewrite.
+            if !last.repl.ends_with(eol)
+                && let Some(b) = blocks.last_mut()
+            {
+                b.text_range.start = b.text_range.start.saturating_sub(eol.len());
+            }
         }
         let mut cand = Candidate { text, blocks, normalizations: Vec::new() };
         if board.dirty || runs.iter().any(|r| r.touches_board) {
