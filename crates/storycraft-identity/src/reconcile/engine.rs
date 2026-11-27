@@ -495,7 +495,7 @@ impl Engine<'_> {
                     let sigs: Vec<&Signature> = parts.iter().map(|&p| &self.new_sig[p]).collect();
                     if sum <= o.chars()
                         && sum + slack >= o.chars()
-                        && self.new_sig[k].suffix() == o.suffix()
+                        && ends_like(&self.new_sig[k], o)
                         && o.similarity_to_union(&sigs) >= CUT_SIMILARITY
                     {
                         found.push(Cut::Split(i, parts.clone()));
@@ -520,7 +520,7 @@ impl Engine<'_> {
                     let sigs: Vec<&Signature> = parts.iter().map(|&p| &self.old[p].signature).collect();
                     if sum <= nsig.chars()
                         && sum + slack >= nsig.chars()
-                        && self.old[k].signature.suffix() == nsig.suffix()
+                        && ends_like(&self.old[k].signature, nsig)
                         && nsig.similarity_to_union(&sigs) >= CUT_SIMILARITY
                     {
                         found.push(Cut::Merge(parts.clone(), j));
@@ -581,12 +581,17 @@ impl Engine<'_> {
         out
     }
 
-    /// Whether a free paragraph outside `js` also resembles one of the blocks `is`: a cut or a
-    /// join with a rival is a guess, left to scoring.
+    /// Whether a free paragraph outside `js` also resembles one of the blocks `is`, or a free
+    /// block outside `is` also resembles one of the paragraphs `js`: a cut or a join with a
+    /// rival is a guess, left to scoring.
     fn has_rival(&self, is: &[usize], js: &[usize]) -> bool {
-        (0..self.m()).filter(|k| self.free_n(*k) && !js.contains(k)).any(|k| {
+        let new_side = (0..self.m()).filter(|k| self.free_n(*k) && !js.contains(k)).any(|k| {
             is.iter().any(|&i| self.old[i].kind == self.new_kind[k] && self.old[i].signature.similarity(&self.new_sig[k]) + EPS >= PAIR_FLOOR)
-        })
+        });
+        new_side
+            || (0..self.n()).filter(|i| self.free_o(*i) && !is.contains(i)).any(|i| {
+                js.iter().any(|&j| self.old[i].kind == self.new_kind[j] && self.old[i].signature.similarity(&self.new_sig[j]) + EPS >= MIN_CONTENT)
+            })
     }
 
     /// Scene ordinals: 0 before the first heading, then 1, 2... from each heading on.
@@ -871,6 +876,12 @@ impl Engine<'_> {
         }
         out
     }
+}
+
+/// Whether `last` can end `whole`: same hashed suffix, or too short to have one of its own
+/// (the hash then covers the whole part and could never equal that of the longer text).
+fn ends_like(last: &Signature, whole: &Signature) -> bool {
+    last.suffix() == whole.suffix() || last.chars() < AFFIX_CHARS as u32
 }
 
 struct Pair {

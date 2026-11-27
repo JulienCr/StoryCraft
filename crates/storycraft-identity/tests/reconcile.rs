@@ -474,3 +474,35 @@ fn blocks_merged_after_a_short_first_sentence_keep_the_first_id() {
     assert_eq!((r.blocks[1].id, &r.blocks[1].resolution), (Some(id(1)), &Resolution::Merged));
     assert_eq!((r.merges[0].kept, r.merges[0].absorbed.clone()), (id(1), vec![id(2)]));
 }
+
+#[test]
+fn a_split_part_that_another_saved_block_also_resembles_is_flagged_not_given_that_blocks_id() {
+    let head = "Clara coupe des oignons sous la lumière crue du néon.";
+    let body = |actions: &[String]| format!("INT. CUISINE - JOUR\n\n{}\n\nCLARA\nTu viens ?\n\n", actions.join("\n\n"));
+    let (_, saved) = saved(&body(&[format!("{head} {ACTION_2}"), format!("{ACTION_2} Encore.")]));
+    let r = reconcile(&saved, &[], &parse(&body(&[head.to_string(), ACTION_2.to_string()])));
+    assert!(r.splits.is_empty(), "{:?}", r.splits);
+    for j in [1, 2] {
+        assert!(is_ambiguous(&r, j) && r.blocks[j].id.is_none(), "{j}: {:?}", r.blocks[j]);
+    }
+    assert!(r.orphaned.is_empty(), "{:?}", r.orphaned);
+}
+
+#[test]
+fn blocks_merged_into_a_paragraph_ending_with_a_short_one_keep_the_first_id() {
+    let body = |actions: &[String]| format!("INT. CUISINE - JOUR\n\n{}\n\nCLARA\nTu viens ?\n\n", actions.join("\n\n"));
+    let (_, saved) = saved(&body(&[ACTION_2.to_string(), "Il rit.".to_string()]));
+    let r = reconcile(&saved, &[], &parse(&body(&[format!("{ACTION_2} Il rit.")])));
+    assert_eq!((r.blocks[1].id, &r.blocks[1].resolution), (Some(id(1)), &Resolution::Merged));
+    assert_eq!((r.merges[0].kept, r.merges[0].absorbed.clone()), (id(1), vec![id(2)]));
+    assert!(r.orphaned.is_empty(), "{:?}", r.orphaned);
+}
+
+#[test]
+fn a_block_split_before_a_short_last_sentence_keeps_its_id_on_the_first_part() {
+    let body = |actions: &[String]| format!("INT. CUISINE - JOUR\n\n{}\n\nCLARA\nTu viens ?\n\n", actions.join("\n\n"));
+    let (_, saved) = saved(&body(&[format!("{ACTION_2} Il rit.")]));
+    let r = reconcile(&saved, &[], &parse(&body(&[ACTION_2.to_string(), "Il rit.".to_string()])));
+    assert_eq!((r.blocks[1].id, &r.blocks[1].resolution), (Some(id(1)), &Resolution::Split));
+    assert_eq!(r.blocks[2].id, None, "{:?}", r.blocks[2]);
+}
