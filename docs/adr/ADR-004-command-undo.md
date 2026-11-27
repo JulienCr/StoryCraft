@@ -4,7 +4,7 @@
 - **Date :** 2026-11-27
 - **Tâche :** SC-008b · **Questions :** Q-004 · **Exigences :** UX-014, ARCH-010, ARCH-012, ARCH-021, AI-032, AI-072, DATA-003, DATA-007, DATA-021, DATA-024, DATA-025, DATA-031, QA-010, QA-020
 - **Code cité :** commit `f5dc34b` de `main` (`fichier:ligne` dérivent avec les merges upstream).
-- **Preuve :** spike [`poc/undo-spike/`](../../poc/undo-spike/) (crate autonome, 26 tests, Windows 11 seulement) et patch validé [`poc/undo-spike/upstream/engine-undo-groups.patch`](../../poc/undo-spike/upstream/engine-undo-groups.patch).
+- **Preuve :** spike [`poc/undo-spike/`](../../poc/undo-spike/) (crate autonome, 27 tests, Windows 11 seulement) et patch validé [`poc/undo-spike/upstream/engine-undo-groups.patch`](../../poc/undo-spike/upstream/engine-undo-groups.patch).
 - **ADR voisins :** [ADR-001](ADR-001-document-identity.md) (identité, accepté), [ADR-002](ADR-002-lossless-fountain.md) (Fountain sans perte), [ADR-003](ADR-003-project-package.md) (paquet de projet, §16 « exigences sur ADR-004 »).
 
 ## Contexte
@@ -188,7 +188,7 @@ Pourquoi `begin_group` ne réutilise pas `squash_history` et `rollback_history` 
 
 ## Ce que le spike prouve, et ce qu'il ne prouve pas
 
-`poc/undo-spike/` : `cargo test --locked --manifest-path poc/undo-spike/Cargo.toml` (26 tests). Le modèle d'historique est un **port** de `Session` (instantanés `Script` réels, coalescence de la frappe, plafond de 500, redo) auquel s'ajoutent l'effet latéral et le groupe. Raison du port : les groupes et les effets exigent un champ dans `Snapshot`, que le spike ne peut pas modifier dans `crates/engine` ; un test différentiel établit que le port se comporte comme le vrai `Session`.
+`poc/undo-spike/` : `cargo test --locked --manifest-path poc/undo-spike/Cargo.toml` (27 tests). Le modèle d'historique est un **port** de `Session` (instantanés `Script` réels, coalescence de la frappe, plafond de 500, redo) auquel s'ajoutent l'effet latéral et le groupe. Raison du port : les groupes et les effets exigent un champ dans `Snapshot`, que le spike ne peut pas modifier dans `crates/engine` ; un test différentiel établit que le port se comporte comme le vrai `Session`.
 
 **Prouve** :
 
@@ -321,7 +321,7 @@ Les questions 1 et 4 sont tranchées (voir § Décisions de l'orchestrateur). Le
 ## Reproduire
 
 ```sh
-cargo test --locked --manifest-path poc/undo-spike/Cargo.toml                    # 26 tests, dont le différentiel avec le vrai Session
+cargo test --locked --manifest-path poc/undo-spike/Cargo.toml                    # 27 tests, dont le différentiel avec le vrai Session
 git apply --check poc/undo-spike/upstream/engine-undo-groups.patch               # le patch amont, sans l'appliquer
 ```
 

@@ -101,7 +101,10 @@ impl StoryCraftAction for RenameCharacter {
         if old.is_empty() || self.new_name.is_empty() || old == self.new_name {
             return Err(ActionError::Invalid("nothing to rename".into()));
         }
-        let passes = [(old.to_uppercase(), self.new_name.to_uppercase()), (old.clone(), self.new_name.clone())];
+        let mut passes = vec![(old.to_uppercase(), self.new_name.to_uppercase())];
+        if old != old.to_uppercase() {
+            passes.push((old.clone(), self.new_name.clone()));
+        }
         let mut patches = Vec::new();
         let mut aliases: Vec<Value> = ch["aliases"].as_array().cloned().unwrap_or_default();
         aliases.push(json!(old));

@@ -351,3 +351,14 @@ fn the_inverse_of_an_action_that_writes_a_row_twice_runs_backwards() {
     assert_eq!(s.redo(), Ok(true));
     assert_eq!(s.state.get("counters", "n"), Some(&json!(3)));
 }
+
+#[test]
+fn renaming_an_uppercase_name_into_a_longer_one_does_not_rewrite_the_replacement() {
+    let sc = script();
+    let mut db = ProjectDb::create(&script_text(&sc));
+    db.seed(&[StoryState::default().patch("characters", "clara", Some(json!({"name": "CLARA", "aliases": []})))]);
+    let mut s = StorySession::new(sc, db.load_state(), db.revision());
+    s.apply(&RenameCharacter { character: "clara".into(), new_name: "CLARABEL".into() }).expect("rename");
+    assert_eq!(text_of(&s.script, "c1"), "CLARABEL");
+    assert_eq!(s.state.get("characters", "clara").expect("row")["name"], "CLARABEL");
+}
