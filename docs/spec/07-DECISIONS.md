@@ -76,7 +76,7 @@ Ces fichiers sont des **travaux futurs** : ils ne sont pas prétendus présents.
 
 ## 6. Questions produit à confirmer ultérieurement
 
-- Préférence d'une interface à trois colonnes ou d'un inspecteur contextuel unique, et déclinaisons petits écrans.
+- Tranché le 2026-11-27 : direction A « Atelier trois colonnes », panneaux masquables — voir [UI-DIRECTION](../design/UI-DIRECTION.md). Reste à confirmer : déclinaisons petits écrans.
 - Niveau exact de priorité entre analyse des dialogues, construction dramaturgique, répétition et storyboard après S1.
 - Si une série doit gérer plusieurs auteurs dès S2 (vs auteur solo d'abord).
 - Templates français officiels de théâtre à viser (lecture, édition, dépôt) et leurs modèles de droits.
