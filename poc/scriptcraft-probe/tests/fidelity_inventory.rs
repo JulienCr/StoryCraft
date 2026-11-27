@@ -7,9 +7,7 @@
 mod corpus;
 
 use corpus::Class;
-use scriptcraft_doc::{
-    Alternate, Change, ChangeKind, Element, MAX_PARA_BYTES, MAX_PARAS, RevMark, RevisionSet, Script, Settings, Tagged,
-};
+use scriptcraft_doc::{Alternate, Change, ChangeKind, Element, MAX_PARA_BYTES, MAX_PARAS, RevMark, RevisionSet, Script, Settings, Tagged};
 use scriptcraft_fountain::{parse, write};
 
 fn check(class: Class, input: &str, expected: &str, probes: &[&str]) {
@@ -136,14 +134,7 @@ fn native_revision_marks_do_not_survive_a_fountain_save() {
 #[test]
 fn native_pending_tracked_deletion_is_silently_accepted_by_a_fountain_save() {
     let mut s = heading_and_action();
-    s.paras[1].changes.push(Change {
-        kind: ChangeKind::Delete,
-        start: 5,
-        end: 5,
-        text: "gone ".into(),
-        elements: Vec::new(),
-        author: "ann".into(),
-    });
+    s.paras[1].changes.push(Change { kind: ChangeKind::Delete, start: 5, end: 5, text: "gone ".into(), elements: Vec::new(), author: "ann".into() });
     let out = write(&s);
     assert!(!out.contains("gone"));
     assert!(reread(&s).paras[1].changes.is_empty());

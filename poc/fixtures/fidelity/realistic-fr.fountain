@@ -1,0 +1,63 @@
+Title: Les silences du plateau
+Author: StoryCraft POC
+Revision: 3
+Contact:
+    atelier@example.org
+    01 23 45 67 89
+
+# ACTE I
+
+= Le soir de la première.
+
+## Séquence 1
+
+INT. CUISINE - JOUR #1#
+
+= Clara découvre le mot.
+
+[[color: blue]]
+
+Clara pose les clés sur la table.
+Elle regarde par la fenêtre, puis soupire. [[penser à la lumière]]
+
+/* BONEYARD_SENTINEL_1: private research note, must not be silently lost. */
+
+CLARA
+(à voix basse)
+Le théâtre nous attend.
+Il est déjà tard.
+
+MARC
+Tu as raison — et nous sommes déjà en retard.
+
+[[note sur la réplique suivante]]
+CLARA ^
+Moi aussi.
+
+===
+
+INT. SALON - NUIT
+
+Marc *hésite*, puis **ouvre** la porte /* BONEYARD_SENTINEL_2 inline */ sans bruit.
+
+
+   Texte indenté après deux lignes vides.
+
+> FONDU AU NOIR.
+
+>FIN DE L'ACTE I<
+
+# ACTE II
+
+INT. SCÈNE - NUIT
+
+RIDEAU
+
+MARC
+Dernière réplique.
+
+CUT TO:
+
+/* BONEYARD_SENTINEL_3: spans
+
+a blank line and ends here */
