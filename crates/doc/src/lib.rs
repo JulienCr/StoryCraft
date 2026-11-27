@@ -37,7 +37,7 @@ pub use revision::{RevMark, RevisionSet, Revisions};
 pub use structure::{MAX_STRUCTURE, OutlineItem, PointSlot, StructureKind, StructurePoint};
 pub use style::{Flag, Span, Style};
 pub use template::Template;
-pub use text::{next_boundary, prev_boundary, word_left, word_right};
+pub use text::{next_boundary, next_grapheme, prev_boundary, prev_grapheme, word_left, word_right};
 pub use title::{MAX_TITLE_LINES, TitleLine};
 pub use track::{Change, ChangeKind, TrackSettings};
 pub use voices::Voices;
