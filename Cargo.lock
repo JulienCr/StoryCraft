@@ -3388,6 +3388,7 @@ dependencies = [
  "scriptcraft-layout",
  "scriptcraft-pdf",
  "serde_json",
+ "storycraft-identity",
 ]
 
 [[package]]
