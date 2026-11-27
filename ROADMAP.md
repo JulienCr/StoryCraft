@@ -148,11 +148,11 @@ Colonnes : **Depends** = tâches/epics nécessaires pour démarrer sans créer d
 
 | Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
 | --- | --- | --- | --- | --- | --- | --- |
-| **SC-011** | E05 | UI française : navigation, vocabulaire théâtre, raccourcis, correcteur FR, notifications et préférences | SC-001, SC-009 | `TODO` | — | — |
-| **SC-012** | E05 | Profil Théâtre FR : actes/scènes, distribution, didascalies, pagination A4, texte comédien et PDF ; **inclut la décision sur les sauts de ligne durs dans `Para` (vers, ADR-002 Q2)** | SC-011, SC-009 | `TODO` | — | — |
+| **SC-011** | E05 | UI française : navigation, vocabulaire théâtre, raccourcis, correcteur FR, notifications et préférences; palette Ctrl+K ; direction UI A ([UI-DIRECTION](docs/design/UI-DIRECTION.md)) | SC-001, SC-009 | `TODO` | — | — |
+| **SC-012** | E05 | Profil Théâtre FR : actes/scènes, distribution, didascalies, pagination A4, texte comédien et PDF ; **inclut la décision sur les sauts de ligne durs dans `Para` (vers, ADR-002 Q2)**; vues théâtre (ruban, distribution, « qui est en scène ? »), masquables | SC-011, SC-009 | `TODO` | — | — |
 | **SC-013** | E06 | Bible locale : personnages, alias, lieux, relations, références et canon/hypothèses avec provenance | SC-004, SC-009 | `TODO` | — | — |
 | **SC-014** | E06 | Fiche de scène : synopsis, objectif, conflit, enjeu, tournant, personnages, chronologie et liens à la bible | SC-013 | `TODO` | — | — |
-| **SC-015** | E07 | Notes sur scène/bloc/sélection, médias locaux, révisions et réparateur d'ancres | SC-005, SC-009 | `TODO` | — | — |
+| **SC-015** | E07 | Notes sur scène/bloc/sélection, médias locaux, révisions et réparateur d'ancres; panneau « Liens à vérifier » limité aux ambiguïtés portant un lien | SC-005, SC-009 | `TODO` | — | — |
 | **SC-016** | E08 | Navigator/cartes/inspecteur synchronisés avec identité et bible, drag-and-drop sans perte | SC-012, SC-014, SC-015 | `TODO` | — | — |
 | **SC-017** | E08 | Formats/imports/exports : scénario film/TV, théâtre et PDF/FDX/Fountain, avertissements de conversion | SC-012, SC-016 | `TODO` | — | — |
 | **SC-018** | E08 | **Gate S1** : pièce complète hors ligne avec bible/notes, PDF et restauration d'un projet | SC-011–017 | `TODO` | — | — |
@@ -162,7 +162,7 @@ Colonnes : **Depends** = tâches/epics nécessaires pour démarrer sans créer d
 | Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
 | --- | --- | --- | --- | --- | --- | --- |
 | **SC-019** | E09 | Providers LLM local/distant, consentement, contexte borné, trousseau OS, budget et permissions | SC-009, SC-013 | `TODO` | — | — |
-| **SC-020** | E10 | Proposition IA ancrée sur base revision, aperçu diff, acceptation/refus et undo ; tests anti-prompt-injection | SC-015, SC-019 | `TODO` | — | — |
+| **SC-020** | E10 | Proposition IA ancrée sur base revision, aperçu diff, acceptation/refus et undo ; tests anti-prompt-injection; diff dans la page (sous la réplique) | SC-015, SC-019 | `TODO` | — | — |
 | **SC-021** | E11 | Vérification de cohérence canon/chronologie avec citations et validation humaine | SC-013, SC-014, SC-019 | `TODO` | — | — |
 | **SC-022** | E11 | Dramaturge : brainstorming, critique de scène, Dialogue Tuner IA, cartes de méthodes originales | SC-020, SC-021 | `TODO` | — | — |
 | **SC-023** | E12 | Série → saisons/épisodes, bible partagée, arcs temporels et storylines | SC-013, SC-021 | `TODO` | — | — |
@@ -309,6 +309,7 @@ Ajouter **une ligne par changement significatif de statut**, sans réécrire les
 | **2026-11-27** | SC-009 | `IN_PROGRESS` → `REVIEW` | [PR #44](https://github.com/JulienCr/StoryCraft/pull/44) groupes d'undo (#37 corrigé), [PR #48](https://github.com/JulienCr/StoryCraft/pull/48) projets `.storycraft` dans l'app (création par copie, récupération d'abord, identités relues depuis les octets écrits, autosave, collab refusée #47). Restent #53 (perte des données natives après crash, bloquant S0) et #52. |
 | **2026-11-27** | SC-005a | fusionnée | [PR #45](https://github.com/JulienCr/StoryCraft/pull/45) : réconciliation DATA-022 ; règle orchestrateur « jamais de réattribution silencieuse si l'original est présent » ; 3 tours de revue interne + 4 passes Codex (5 défauts corrigés) ; #50 fermée. |
 | **2026-11-27** | DESIGN | arbitrage humain | Direction UI **A « Atelier trois colonnes »** retenue ([PR #54](https://github.com/JulienCr/StoryCraft/pull/54), [UI-DIRECTION](docs/design/UI-DIRECTION.md)) ; référence pour SC-011/SC-016. |
+| **2026-11-27** | DESIGN | arbitrage humain | Greffes sur la direction A : diff IA dans la page (SC-020), palette Ctrl+K (SC-011), vues théâtre masquables dans le profil Théâtre (SC-012), « Liens à vérifier » limité aux ambiguïtés portant un lien (SC-005b/SC-015). |
 | **2026-11-27** | SC-002 | `REVIEW` → `DONE` | Corpus exécuté par la CI sur Linux, Windows et macOS ([run](https://github.com/JulienCr/StoryCraft/actions/runs/45986429764)). |
 
 ## 9. Points de vigilance permanents
