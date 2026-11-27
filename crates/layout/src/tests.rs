@@ -436,3 +436,39 @@ fn very_long_dual_cue_wraps_with_contd_underneath() {
         }
     }
 }
+
+/// Offsets returned by hit-testing a sweep of x positions across a one-line action paragraph.
+fn hit_sweep(text: &str) -> Vec<usize> {
+    let l = layout(&s(vec![p(Element::Action, text)]));
+    let c = l.caret(Pos::new(0, 0)).unwrap();
+    let steps = text.chars().count() * 4 + 8;
+    (0..steps).map(|i| l.hit(c.page, c.x + i as f32 * CHAR_W / 4.0 - 1.0, c.y + 6.0).unwrap().off).collect()
+}
+
+#[test]
+fn hit_snaps_to_grapheme_boundaries() {
+    let fam = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    for text in [format!("a{fam}b"), "x\u{1F1EB}\u{1F1F7}y".to_string(), "ae\u{301}z".to_string()] {
+        let mut bounds = vec![0];
+        while bounds.last() != Some(&text.len()) {
+            bounds.push(scriptcraft_doc::next_grapheme(&text, *bounds.last().unwrap()));
+        }
+        let offs = hit_sweep(&text);
+        for off in &offs {
+            assert!(bounds.contains(off), "{text:?}: offset {off} is inside a cluster");
+        }
+        // Every boundary stays reachable: snapping must not skip a cluster.
+        for b in &bounds {
+            assert!(offs.contains(b), "{text:?}: boundary {b} unreachable");
+        }
+    }
+}
+
+#[test]
+fn hit_ascii_rounds_to_nearest_column() {
+    let offs = hit_sweep("abc");
+    for (i, off) in offs.iter().enumerate() {
+        let col = (i as f32 / 4.0 - 1.0 / CHAR_W).round().clamp(0.0, 3.0) as usize;
+        assert_eq!(*off, col, "step {i}");
+    }
+}
