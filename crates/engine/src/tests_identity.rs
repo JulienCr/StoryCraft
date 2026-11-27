@@ -328,6 +328,20 @@ fn move_scene_keeps_ids_when_two_scenes_have_identical_content() {
 }
 
 #[test]
+fn moving_a_scene_past_its_identical_twin_carries_the_ids_and_is_undoable() {
+    let mut paras = story().paras;
+    let twin: Vec<Para> = paras[..5].to_vec();
+    paras.splice(5..5, twin);
+    let mut s = Session::new(Script::from_paras(paras).unwrap());
+    let before = ids(&s.script);
+    run(&mut s, "scene.move", json!({"from": 0, "to": 1}));
+    let expected: Vec<BlockId> = [&before[5..10], &before[0..5], &before[10..]].concat();
+    assert_eq!(ids(&s.script), expected, "the moved scene's ids follow it even though the text is the same");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(ids(&s.script), before, "the move is one undo step");
+}
+
+#[test]
 fn outline_moves_keep_ids() {
     let mut s = session();
     let before = ids(&s.script);

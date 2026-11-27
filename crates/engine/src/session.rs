@@ -12,6 +12,16 @@ use storycraft_identity::{Cause, Event, Identity, SceneId};
 
 use crate::{CmdError, Registry};
 
+/// The same paragraphs in another order: identical neighbours moved past each other differ by
+/// identity only, and the ids must follow the move.
+fn ids_permuted(a: &Script, b: &Script) -> bool {
+    if a.paras.len() != b.paras.len() || a.paras.iter().zip(&b.paras).all(|(x, y)| x.id == y.id) {
+        return false;
+    }
+    let ids = |s: &Script| s.paras.iter().map(|p| p.id).collect::<Option<std::collections::HashSet<BlockId>>>();
+    matches!((ids(a), ids(b)), (Some(x), Some(y)) if x.len() == a.paras.len() && x == y)
+}
+
 /// Most undo steps kept.
 const UNDO_LIMIT: usize = 500;
 
@@ -339,7 +349,7 @@ impl Session {
             return result;
         };
         match &result {
-            Ok(_) if !self.script.same_content(&old) => {
+            Ok(_) if !self.script.same_content(&old) || ids_permuted(&old, &self.script) => {
                 // Revision marks follow the edit; in revision mode the edit is marked.
                 scriptcraft_doc::revision::mark_changes(&old, &mut self.script);
                 // Tracked changes follow the edit; with track changes on, the edit is recorded
