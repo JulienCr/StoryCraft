@@ -599,6 +599,7 @@ fn a_script_above_the_cap_is_left_out_of_the_autosave_and_the_text_still_comes_b
     let d = dir();
     let file = write_story(d.path());
     let (mut s, root) = project_from(d.path(), &file);
+    let original = link(&s).with_project(|p| p.limits());
     link(&s).with_project(|p| {
         let mut limits = p.limits();
         limits.max_text_bytes = 500;
@@ -611,6 +612,17 @@ fn a_script_above_the_cap_is_left_out_of_the_autosave_and_the_text_still_comes_b
     s.status.clear();
     run(&mut s, "project.autosave", json!({}));
     assert!(s.status.is_empty(), "the message is said once, not at every periodic autosave");
+    link(&s).with_project(|p| p.set_limits(original));
+    let r = run(&mut s, "project.autosave", json!({}));
+    assert!(r["scriptBytes"].as_u64().unwrap() > 0, "the payload is written again once the cap allows it");
+    assert!(!s.status.contains("too large"), "{}", s.status);
+    link(&s).with_project(|p| {
+        let mut limits = p.limits();
+        limits.max_text_bytes = 500;
+        p.set_limits(limits);
+    });
+    run(&mut s, "project.autosave", json!({}));
+    assert!(s.status.contains("too large"), "a payload written in between re-arms the message: {}", s.status);
     drop(s);
 
     let mut s = reopen(d.path(), &root);

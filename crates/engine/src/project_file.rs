@@ -774,7 +774,7 @@ fn keep_copy(at: &Path, bytes: &[u8]) -> Result<String, CmdError> {
         }
         storycraft_fs::atomic_write(at, bytes).map_err(|e| e.to_string())
     })();
-    written.map_err(|e| CmdError::Failed(format!("the text of this window could not be kept first: {e}")))?;
+    written.map_err(|e| CmdError::Failed(format!("a copy of this window could not be kept first ({}): {e}", at.display())))?;
     Ok(at.display().to_string())
 }
 
