@@ -1,6 +1,6 @@
 # ADR-001 — Identité stable des scènes et des blocs
 
-- **Statut :** Proposé (révisé après revue interne, 2026-11-27). **L'arbitrage Q-001 est à faire par un humain** : voir la section *Arbitrage*.
+- **Statut :** Accepté (2026-11-27, arbitrage humain : option A avec réserves)
 - **Date :** 2026-11-27
 - **Tâche :** SC-003 · **Questions :** Q-001 (à arbitrer), Q-004 (interface seulement), Q-011 (garde-fou) · **Exigences :** DATA-002, DATA-003, DATA-020 à DATA-025, DATA-031, ARCH-003, ARCH-010, ARCH-011 · **Décisions :** D-005, D-012, D-013
 - **Code cité :** commit `bb4ce71` (`fichier:ligne` dérivent avec les merges upstream).
@@ -140,7 +140,7 @@ Lecture de deux minutes pour la décision humaine sur Q-001. **Faits d'abord, re
 
 ## Décision
 
-**Recommandée, en attente d'arbitrage : option A, complétée par un registre StoryCraft hors `Para` et par un audit systématique du contenu.** Le porteur (16 octets) est dans `Para` ; tout ce qui est *état d'identité* (tombstones, ambiguïtés, empreintes, journal) est dans le crate `storycraft-identity` et dans le sidecar ; le contenu sert de **contre-vérification** de chaque commande, pas de mécanisme principal. Cela s'écarte de la décision provisoire de Q-001 (« registre hors `Para` ») ; les chiffres et les coûts comparés sont dans *Arbitrage*.
+**Retenue par arbitrage humain le 2026-11-27 (voir *Décision humaine et réserves*) : option A, complétée par un registre StoryCraft hors `Para` et par un audit systématique du contenu.** Le porteur (16 octets) est dans `Para` ; tout ce qui est *état d'identité* (tombstones, ambiguïtés, empreintes, journal) est dans le crate `storycraft-identity` et dans le sidecar ; le contenu sert de **contre-vérification** de chaque commande, pas de mécanisme principal. Cela s'écarte de la décision provisoire de Q-001 (« registre hors `Para` ») ; les chiffres et les coûts comparés sont dans *Arbitrage*.
 
 **La condition de la spec n'est pas encore prouvée.** 02-DOMAIN-DATA demande de ne pas imposer d'UUID aux `Para` « tant que compatibilité non prouvée ». Le spike emprunte `Para::bookmark` et n'exerce ni la sérialisation, ni `merge_fields`, ni FDX, ni `normalize` pour un vrai champ. SC-004 doit donc prouver, **avant** de fusionner le champ, et sinon replier sur C avec indices :
 
@@ -270,6 +270,19 @@ Modifications **amont** proposées pour SC-004 (≈ 90 lignes, dont ≈ 50 dans 
 
 Pourquoi un observateur dans `Session` plutôt qu'un type enveloppe : l'UI, le MCP et la CLI appellent `Session::run` directement (environ quatre-vingts appels dans `crates/ui-egui/src/chrome.rs`, `canvas.rs`, `annotations.rs`, `drafts.rs`) ; envelopper `Session` obligerait à les réécrire, un observateur coûte une seule zone de `session.rs`. Le même observateur est requis par A et par C.
 
+## Décision humaine et réserves
+
+**Arbitrage du 2026-11-27 : option A, avec réserves.** Le champ opaque `id: Option<BlockId>` est porté par `Para`, l'état d'identité reste dans StoryCraft. La porte SC-004a (PR #20) a passé ses 6 conditions, avec réserves mesurées. Ces réserves deviennent des **exigences de SC-004** :
+
+- **(a) Registre obligatoire.** Le registre StoryCraft avec tombstones et revive n'est pas optionnel : `track::reject` (`crates/doc/src/track.rs`, ~L688) recrée les paragraphes avec `Para::new` et perd les ids.
+- **(b) Déduplication.** La passe de complétion déduplique les ids : copier/coller les duplique, y compris en coupé-collé partiel.
+- **(c) Égalité.** Le `PartialEq` dérivé de `Para` et `Script` devient sensible à l'identité. Les sites qui veulent l'égalité de contenu passent par un helper explicite d'égalité de contenu ; ceux qui ont besoin de l'identité (patchs de collaboration) gardent `==`. Sites **à revoir** (PR #20) : `engine/session.rs:296`, `engine/collab.rs:101`, `collab/diff.rs:120-121`, `collab/merge.rs:14,17,245`, `collab/sync.rs:105,241,244,253,280`.
+- **(d) Mémoire.** +40 octets par paragraphe (alignement `u128`, `Para` passe de 344 à 384 octets) : accepté.
+- **(e) Estampillage.** Les ids sont posés à l'ouverture ou à l'import, jamais paresseusement dans une commande qui peut échouer.
+- **(f) Collaboration.** Un pair sans le champ efface les ids qu'il édite : la collaboration reste refusée sur les projets enrichis en S1. Un id mal formé ne doit pas faire rejeter tout un fichier de récupération.
+
+**Question ouverte 9 (revive après sauvegarde vs ADR-003), tranchée.** L'ADR ne proposait aucune issue ; la décision est la suivante : un undo après sauvegarde produit un événement `revived`, accepté par le store quand l'empreinte égale `last_fingerprint`. Le trigger de ADR-003 sera amendé en conséquence dans SC-009.
+
 ## Conséquences
 
 **Positives**
@@ -372,7 +385,7 @@ Chaque test est nommé, relié à une exigence. Ceux qui existent dans le spike 
 6. **Déplacement entre documents** (épisodes d'une série) : commande dédiée qui conserve les ids (ADR-003 question 7 : journal multi-documents), ou toujours une copie ? Provisoire : copie.
 7. **Rétention des tombstones et du journal** : à fixer avec SC-009 (politique de sauvegardes). L'identité n'en purge aucun.
 8. **UUIDv7 expose l'heure de création** des blocs ; acceptable pour des exports vers `theatre-reader` ou faut-il ré-encoder à l'export ?
-9. **Revive après sauvegarde vs ADR-003** : le trigger de `tombstones` et le refus X6 interdisent de réinsérer un id retiré. Accepter un événement `revived` (empreinte égale à `last_fingerprint`) ou perdre le revive après sauvegarde ? À trancher avec SC-009.
+9. **Résolue** (voir *Décision humaine et réserves*). **Revive après sauvegarde vs ADR-003** : le trigger de `tombstones` et le refus X6 interdisent de réinsérer un id retiré. Accepter un événement `revived` (empreinte égale à `last_fingerprint`) ou perdre le revive après sauvegarde ? À trancher avec SC-009.
 
 ## Reproduire
 

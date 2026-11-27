@@ -8,7 +8,7 @@ Un ADR fige **un** choix d'architecture à fort impact, avec ses options écart�
 
 | ADR | Sujet | Statut | Tâche |
 | --- | --- | --- | --- |
-| [ADR-001](ADR-001-document-identity.md) | Identité stable des scènes et des blocs, réconciliation | Proposé (arbitrage Q-001 en attente) | SC-003 |
+| [ADR-001](ADR-001-document-identity.md) | Identité stable des scènes et des blocs, réconciliation | Accepté (2026-11-27) | SC-003 |
 | [ADR-002](ADR-002-lossless-fountain.md) | Fountain sans perte, politique d'export | Accepté | SC-006 |
 | [ADR-003](ADR-003-project-package.md) | Paquet de projet local, SQLite, sauvegarde atomique et recovery | Accepté | SC-008a |
 
