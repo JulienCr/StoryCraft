@@ -1,0 +1,22 @@
+[package]
+name = "storycraft-project-spike"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+description = "Spike for ADR-003: project package, atomic multi-store save, journal recovery and SQLite migrations"
+
+[dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.2"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+# Standalone on purpose: out of the root workspace and out of the root Cargo.lock.
+[workspace]
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
