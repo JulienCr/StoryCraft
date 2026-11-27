@@ -4,7 +4,7 @@
 //! Stages, each working only on what the previous ones left: (a) persisted explicit
 //! correspondences; (b) exact normalized content, unambiguous by itself or by anchored context;
 //! then unambiguous splits and merges; (c) a score over content and structure with a
-//! threshold, a margin and mutual best; (d) what stays unclear is `Ambiguous` and assigns
+//! threshold, and settled only by both outside neighbours against a look-alike; (d) what stays unclear is `Ambiguous` and assigns
 //! nothing. Saved ids that find no paragraph are `orphaned` and are never given to another one.
 
 mod engine;
@@ -26,7 +26,7 @@ pub const WEIGHT_CONTENT: f32 = 0.60;
 pub const WEIGHT_SCENE: f32 = 0.25;
 /// Weight of the neighbours: the previous and the next block were matched to each other.
 pub const WEIGHT_NEIGHBOURS: f32 = 0.15;
-/// A pair at or above this score, with enough content, margin and mutual best, is matched.
+/// A pair at or above this score, with enough content and structure, and no look-alike but in place, is matched.
 pub const MATCH_THRESHOLD: f32 = 0.60;
 /// A pair between this score and [`MATCH_THRESHOLD`], or a tie, is submitted to review.
 pub const REVIEW_THRESHOLD: f32 = 0.50;
@@ -40,8 +40,6 @@ pub const REVIEW_CONTENT: f32 = 0.55;
 pub const MIN_STRUCTURE: f32 = 0.10;
 /// Structure score a pair needs to be worth a review; below it the paragraph is simply new.
 pub const REVIEW_STRUCTURE: f32 = 0.05;
-/// The best pair of a block must beat every other pair of either block by this much.
-pub const MARGIN: f32 = 0.10;
 /// A scene heading whose scene body mostly followed is matched on structure: its content
 /// counts as at least [`MIN_CONTENT`] when this share of the old scene's matched blocks landed
 /// in the new scene, and at least two did.

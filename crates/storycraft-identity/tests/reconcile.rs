@@ -379,3 +379,54 @@ fn a_block_edited_to_three_quarters_similarity_is_matched_in_place() {
     assert!(matches!(r.blocks[1].resolution, Resolution::Scored { .. }), "{:?}", r.blocks[1]);
     assert_eq!(r.blocks[1].id, Some(id(1)));
 }
+
+#[test]
+fn a_verbatim_paragraph_with_one_matched_neighbour_is_flagged_against_its_edited_variant() {
+    let [a, b, c] = probe_scenes();
+    let (_, saved) = saved(&format!("{a}{b}{c}"));
+    // The action keeps its text and its heading, but a line is inserted after it; the edited
+    // variant of the same action sits in another scene.
+    let a_inserted = a.replacen(&format!("{A1}\n\n"), &format!("{A1}\n\nUne ligne toute neuve s'intercale ici.\n\n"), 1);
+    let b_variant = b.replacen("\n\n", &format!("\n\n{A1_EDITED}\n\n"), 1);
+    let r = reconcile(&saved, &[], &parse(&format!("{a_inserted}{b_variant}{c}")));
+    let variant = parse(&a_inserted).paras.len() + 1;
+    assert!(is_ambiguous(&r, 1), "the verbatim paragraph was settled on one neighbour: {:?}", r.blocks[1]);
+    assert!(is_ambiguous(&r, variant), "{:?}", r.blocks[variant]);
+    assert_eq!(r.review.iter().map(|x| (x.old, x.candidates.clone())).collect::<Vec<_>>(), vec![(id(1), vec![1, variant])]);
+}
+
+#[test]
+fn a_verbatim_paragraph_with_both_neighbours_matched_keeps_its_id_against_an_edited_variant() {
+    let [a, b, c] = probe_scenes();
+    let (_, saved) = saved(&format!("{a}{b}{c}"));
+    let b_variant = b.replacen("\n\n", &format!("\n\n{A1_EDITED}\n\n"), 1);
+    let r = reconcile(&saved, &[], &parse(&format!("{a}{b_variant}{c}")));
+    assert_eq!((r.blocks[1].id, &r.blocks[1].resolution), (Some(id(1)), &Resolution::Exact));
+}
+
+#[test]
+fn a_verbatim_copy_never_takes_the_id_of_a_block_whose_pieces_are_still_in_the_file() {
+    let [a, b, c] = probe_scenes();
+    let (_, saved) = saved(&format!("{a}{b}{c}"));
+    let (head, tail) = ("Clara coupe des oignons dans une lumière", "crue du néon, sans jamais lever les yeux.");
+    let (o, h, t) = (storycraft_identity::Signature::of(A1), storycraft_identity::Signature::of(head), storycraft_identity::Signature::of(tail));
+    assert!(o.similarity(&h) < 0.70 && o.similarity(&t) < 0.70, "the pieces drifted: {} {}", o.similarity(&h), o.similarity(&t));
+    let cut = a.replace(A1, &format!("{head}\n\n{tail}"));
+    let salon_with_copy = format!("INT. SALON - JOUR\n\n{A1}\n\n{A2}\n\nMARC\nTu as vu l'heure qu'il est ?\n\n");
+    let r = reconcile(&saved, &[], &parse(&format!("{cut}{salon_with_copy}{c}")));
+    let copy = parse(&cut).paras.len() + 1;
+    assert_eq!(parse(&format!("{cut}{salon_with_copy}")).paras[copy].text, A1);
+    assert_eq!(r.blocks[copy].id, None, "the copy took the id: {:?}", r.blocks[copy]);
+}
+
+#[test]
+fn an_edited_templated_line_does_not_put_the_lines_that_look_like_it_in_doubt() {
+    let src = long_doc::fountain(8);
+    let (_, saved) = saved(&src);
+    let edited = src.replace("Réplique numéro 3.1 : « l'œuvre", "Réplique numéro 3.1 : « mais l'œuvre");
+    assert_ne!(src, edited);
+    let r = reconcile(&saved, &[], &parse(&edited));
+    let others = r.blocks.iter().filter(|b| !matches!(b.resolution, Resolution::Exact)).count();
+    assert_eq!(others, 1, "{:?}", r.blocks.iter().filter(|b| !matches!(b.resolution, Resolution::Exact)).collect::<Vec<_>>());
+    assert!(r.blocks.iter().any(|b| matches!(b.resolution, Resolution::Scored { .. })));
+}

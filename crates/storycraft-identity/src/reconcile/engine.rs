@@ -7,9 +7,9 @@ use scriptcraft_doc::{BlockId, Element, Script};
 
 use super::signature::{AFFIX_CHARS, Signature};
 use super::{
-    Correspondence, HEADING_BODY_SHARE, MARGIN, MATCH_THRESHOLD, MIN_CONTENT, MIN_STRUCTURE, MergeGuess, Move, PAIR_BUDGET, REVIEW_CONTENT,
-    REVIEW_STRUCTURE, REVIEW_THRESHOLD, Reconciled, Reconciliation, Resolution, Review, SavedBlock, SavedMapping, SplitGuess, WEIGHT_CONTENT,
-    WEIGHT_NEIGHBOURS, WEIGHT_SCENE, WINDOW,
+    Correspondence, HEADING_BODY_SHARE, MATCH_THRESHOLD, MIN_CONTENT, MIN_STRUCTURE, MergeGuess, Move, PAIR_BUDGET, REVIEW_CONTENT, REVIEW_STRUCTURE,
+    REVIEW_THRESHOLD, Reconciled, Reconciliation, Resolution, Review, SavedBlock, SavedMapping, SplitGuess, WEIGHT_CONTENT, WEIGHT_NEIGHBOURS,
+    WEIGHT_SCENE, WINDOW,
 };
 use crate::ids::Fingerprint;
 
@@ -23,8 +23,6 @@ const MAX_PARTS: usize = 6;
 const SEPARATOR_CHARS: u32 = 2;
 /// How much of a text its parts must rebuild to be called a split or a merge.
 const CUT_SIMILARITY: f32 = 0.85;
-/// Two candidates whose content differs by less than this are told apart by structure only.
-const NEAR_CONTENT: f32 = 0.15;
 /// Verbatim twins are told apart by scene only when their scenes differ by this much of the
 /// saved scene's matched blocks and the loser's scene is explained by another saved scene:
 /// neighbours alone never decide between identical texts.
@@ -33,6 +31,8 @@ const SCENE_SETTLES: f32 = 0.5;
 const CUT_REACH: usize = 3;
 /// How much of a block two edited paragraphs side by side must cover to be its pieces.
 const CUT_RIVAL_SIMILARITY: f32 = 0.70;
+/// A paragraph resembling this many saved blocks is no rival of any of them.
+const GENERIC_RIVAL: usize = 3;
 const EPS: f32 = 1e-6;
 
 const LEFT: u8 = 1;
@@ -65,6 +65,11 @@ struct Engine<'a> {
     repeated: HashSet<Key>,
     /// Saved blocks that some edited paragraphs, side by side, look like the pieces of.
     cut_rivals: HashSet<usize>,
+    specific: std::cell::RefCell<HashMap<usize, bool>>,
+    /// Exact matches taken beside a look-alike: checked again once everything else is matched.
+    rivalled: Vec<(usize, usize)>,
+    /// Paragraphs matched by walking from a neighbour (`anchored`).
+    chained: HashSet<usize>,
 }
 
 pub(super) fn run(saved: &SavedMapping, explicit: &[Correspondence], new: &Script) -> Reconciliation {
@@ -83,11 +88,15 @@ pub(super) fn run(saved: &SavedMapping, explicit: &[Correspondence], new: &Scrip
         candidates: vec![Vec::new(); m],
         repeated: HashSet::new(),
         cut_rivals: HashSet::new(),
+        specific: Default::default(),
+        rivalled: Vec::new(),
+        chained: HashSet::new(),
     };
     e.explicit(explicit);
     e.exact();
     e.cuts();
     e.scored();
+    e.revoke_unanchored();
     e.finish()
 }
 
@@ -210,8 +219,12 @@ impl Engine<'_> {
             if self.repeated.contains(&self.okey(i)) && !(side(-1) || side(1)) {
                 continue;
             }
-            if self.cut_rivals.contains(&i) || self.outflanked(i, j, &edited) {
+            let likes = self.look_alikes(i, j, &edited);
+            if self.cut_rivals.contains(&i) || self.outflanked(i, &likes, j) {
                 continue;
+            }
+            if !likes.is_empty() {
+                self.rivalled.push((i, j));
             }
             self.assign(i, j, How::Exact);
             found = true;
@@ -254,28 +267,86 @@ impl Engine<'_> {
         out
     }
 
-    /// Whether an edited paragraph resembling saved block `i` sits at least as well in its
-    /// place as the verbatim `j`: then `j` is a copy, or the edit is the block, and neither is
-    /// settled here. A paragraph whose own text no saved block has is `edited`.
-    fn outflanked(&self, i: usize, j: usize, edited: &[usize]) -> bool {
-        let here = self.anchoring(i, j);
+    /// The edited paragraphs (those whose text no saved block has) that resemble block `i`.
+    fn look_alikes(&self, i: usize, j: usize, edited: &[usize]) -> Vec<usize> {
         let o = &self.old[i];
-        edited
-            .iter()
-            .filter(|&&k| k != j && self.new_kind[k] == o.kind && self.anchoring(i, k) >= here)
-            .any(|&k| o.signature.similarity(&self.new_sig[k]) + EPS >= MIN_CONTENT)
+        let like = |&&k: &&usize| k != j && self.new_kind[k] == o.kind && o.signature.similarity(&self.new_sig[k]) + EPS >= MIN_CONTENT;
+        edited.iter().filter(like).copied().collect()
     }
 
-    /// How many of the two outside neighbours of `j` read like those of `i`.
+    /// Whether the verbatim `j` is not settled against the specific look-alikes of block `i`: it
+    /// needs both outside neighbours matched while every rival has fewer.
+    fn outflanked(&self, i: usize, likes: &[usize], j: usize) -> bool {
+        let mut rivals = likes.iter().filter(|&&k| self.is_specific(k)).peekable();
+        rivals.peek().is_some() && !self.holds_against(i, j)
+    }
+
+    /// Unmatch `i` and `j`; both stay candidates of each other.
+    fn drop_match(&mut self, i: usize, j: usize) {
+        self.o2n[i] = None;
+        self.n2o[j] = None;
+        self.how[j] = None;
+        self.candidates[j].push(i);
+    }
+
+    /// An exact match taken beside a look-alike that no saved block claims in the end is undone
+    /// unless it has both outside neighbours matched and the look-alike fewer: both stay open.
+    fn revoke_unanchored(&mut self) {
+        let mut undo: Vec<(usize, usize, usize)> = Vec::new();
+        for &(i, j) in &self.rivalled {
+            if self.o2n[i] != Some(j) || !matches!(self.how[j], Some(How::Exact)) {
+                continue;
+            }
+            let o = &self.old[i];
+            let rivals: Vec<usize> = (0..self.m())
+                .filter(|&k| k != j && self.free_n(k) && self.new_kind[k] == o.kind && o.signature.similarity(&self.new_sig[k]) + EPS >= MIN_CONTENT)
+                .collect();
+            let best = rivals.iter().max_by(|&&a, &&b| o.signature.similarity(&self.new_sig[a]).total_cmp(&o.signature.similarity(&self.new_sig[b])));
+            if let Some(&best) = best.filter(|_| !self.holds_against(i, j)) {
+                undo.push((i, j, best));
+            }
+        }
+        for (i, j, best) in undo {
+            self.candidates[best].push(i);
+            self.drop_match(i, j);
+            // What was matched only by walking from this pair goes with it.
+            for step in [-1isize, 1] {
+                let (mut a, mut b) = (i.checked_add_signed(step), j.checked_add_signed(step));
+                while let (Some(x), Some(y)) = (a, b) {
+                    if x >= self.n() || y >= self.m() || self.o2n[x] != Some(y) || !self.chained.contains(&y) {
+                        break;
+                    }
+                    self.drop_match(x, y);
+                    (a, b) = (x.checked_add_signed(step), y.checked_add_signed(step));
+                }
+            }
+        }
+        self.candidates.iter_mut().for_each(|c| {
+            c.sort_unstable();
+            c.dedup();
+        });
+    }
+
+    /// The one carve-out: the verbatim paragraph `j` keeps block `i` against its look-alikes
+    /// only when both its outside neighbours are matched (no look-alike can then be as well
+    /// placed: the neighbours are matched to one place only).
+    fn holds_against(&self, i: usize, j: usize) -> bool {
+        self.anchoring(i, j) == 2
+    }
+
+    /// Whether the edited paragraph `k` resembles fewer than `GENERIC_RIVAL` saved blocks: a
+    /// look-alike of many (a templated line) says nothing about which one it descends from.
+    fn is_specific(&self, k: usize) -> bool {
+        *self.specific.borrow_mut().entry(k).or_insert_with(|| {
+            let kind = self.new_kind[k];
+            let like = self.old.iter().filter(|b| b.kind == kind && b.signature.similarity(&self.new_sig[k]) + EPS >= MIN_CONTENT);
+            like.take(GENERIC_RIVAL).count() < GENERIC_RIVAL
+        })
+    }
+
+    /// How many of the two outside neighbours of `j` are matched to those of `i`.
     fn anchoring(&self, i: usize, j: usize) -> usize {
-        [-1isize, 1]
-            .into_iter()
-            .filter(|&step| match (i.checked_add_signed(step).filter(|&k| k < self.n()), j.checked_add_signed(step).filter(|&k| k < self.m())) {
-                (None, None) => true,
-                (Some(a), Some(b)) => self.o2n[a] == Some(b) || self.okey(a) == self.nkey(b),
-                _ => false,
-            })
-            .count()
+        usize::from(self.corresponds(i, j, -1)) + usize::from(self.corresponds(i, j, 1))
     }
 
     /// Whether the neighbours of `i` and `j` on one side are matched to each other (or both
@@ -338,6 +409,7 @@ impl Engine<'_> {
         accepted.sort_unstable();
         for &(i, j) in &accepted {
             self.assign(i, j, How::Exact);
+            self.chained.insert(j);
         }
         !accepted.is_empty()
     }
@@ -490,16 +562,25 @@ impl Engine<'_> {
         let scored = self.score_pairs(&pairs, &o_scene, &n_scene);
         let mut per_n: HashMap<usize, Vec<Scored>> = HashMap::new();
         for s in scored
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|s| s.score + EPS >= REVIEW_THRESHOLD && s.content + EPS >= REVIEW_CONTENT && s.structure + EPS >= REVIEW_STRUCTURE)
         {
             per_n.entry(s.j).or_default().push(s);
         }
         let mut open: HashSet<(usize, usize)> = HashSet::new();
         for v in per_n.values() {
-            let best = v.iter().map(|s| s.score).fold(0.0, f32::max);
-            open.extend(v.iter().filter(|s| s.score + EPS >= best - MARGIN).map(|s| (s.i, s.j)));
+            open.extend(v.iter().map(|s| (s.i, s.j)));
         }
+        // The strongest look-alike of a block under review is listed with it, whatever its place.
+        let reviewed: HashSet<usize> = open.iter().map(|p| p.0).collect();
+        let mut rivals: HashMap<usize, Scored> = HashMap::new();
+        for s in scored.iter().filter(|s| reviewed.contains(&s.i) && s.content + EPS >= MIN_CONTENT && !open.contains(&(s.i, s.j))) {
+            if rivals.get(&s.i).is_none_or(|b| s.score > b.score) {
+                rivals.insert(s.i, *s);
+            }
+        }
+        open.extend(rivals.values().map(|s| (s.i, s.j)));
         self.extend_open(&mut open);
         for &(i, j) in &open {
             self.candidates[j].push(i);
@@ -538,19 +619,15 @@ impl Engine<'_> {
         }
         let verbatim = |s: &Scored| s.content + EPS >= 1.0;
         let beats = |s: &Scored, r: &Scored| {
-            let settled_in_place = || s.in_place() && !r.in_place() && s.structure - r.structure + EPS >= MARGIN;
-            let near = (s.content - r.content).abs() <= NEAR_CONTENT;
-            let twin_texts = (verbatim(s) || verbatim(r)) && s.content.min(r.content) + EPS >= REVIEW_CONTENT;
+            let settled_in_place = || s.in_place();
             if r.content + EPS < PAIR_FLOOR {
                 true
             } else if self.parts_of_one(s, r) {
                 settled_in_place()
             } else if verbatim(s) && verbatim(r) {
                 r.elsewhere && s.share - r.share + EPS >= SCENE_SETTLES
-            } else if twin_texts || near {
-                settled_in_place()
             } else {
-                s.score - r.score + EPS >= MARGIN
+                settled_in_place()
             }
         };
         scored
@@ -558,7 +635,6 @@ impl Engine<'_> {
             .enumerate()
             .filter(|&(k, s)| {
                 s.score + EPS >= MATCH_THRESHOLD
-                    && !self.cut_rivals.contains(&s.i)
                     && s.structure + EPS >= MIN_STRUCTURE
                     && s.content + EPS >= MIN_CONTENT
                     && per_i[&s.i].iter().chain(&per_j[&s.j]).filter(|&&o| o != k).all(|&o| beats(s, &scored[o]))

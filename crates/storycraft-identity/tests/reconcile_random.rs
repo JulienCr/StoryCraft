@@ -168,7 +168,7 @@ fn run_one(name: &str, src: &str, seed: u64, copies: bool, stats: &mut Stats) {
                         Some(q) => {
                             stats.swap_present += 1;
                             stats.swap_present_identical += usize::from(same(&items[q]));
-                            if placed(j) > placed(q) {
+                            if placed(j) == 2 && placed(q) < 2 {
                                 stats.swap_settled += 1;
                                 if std::env::var("RECONCILE_SHOW").is_ok_and(|v| v == "settled") {
                                     eprintln!("SETTLED {name} seed {seed} copies={copies} block {j}");
@@ -211,7 +211,7 @@ fn pct(a: usize, b: usize) -> f64 {
 
 fn report(label: &str, t: &Stats) {
     eprintln!(
-        "{label}: runs {} (discarded {}), blocks {}, followed {}: precision {:.3}%, recall {:.3}%, ambiguous while followed {:.3}%, new while followed {:.3}%, wrong {}, swaps with the original present {} (identical text {}, placed better than the original {}, not {}), identical-text exchanges {}, swaps with the original gone {}, ambiguous among new content {} of {}",
+        "{label}: runs {} (discarded {}), blocks {}, followed {}: precision {:.3}%, recall {:.3}%, ambiguous while followed {:.3}%, new while followed {:.3}%, wrong {}, swaps with the original present {} (identical text {}, settled in place (both neighbours, original fewer) {}, not {}), identical-text exchanges {}, swaps with the original gone {}, ambiguous among new content {} of {}",
         t.runs,
         t.discarded,
         t.blocks,
