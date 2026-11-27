@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use scriptcraft_doc::BlockId;
 use storycraft_corpus::{FOUNTAIN_FIXTURES, long_doc};
-use storycraft_identity::{Correspondence, Fingerprint, Resolution, SeqGen, normalize, reconcile};
+use storycraft_identity::{Correspondence, Fingerprint, Resolution, SavedMapping, SeqGen, normalize, reconcile};
 use unicode_normalization::UnicodeNormalization;
 
 const ACTION_1: &str = "Clara coupe des oignons sous la lumière crue du néon, sans lever les yeux.";
@@ -505,4 +505,32 @@ fn a_block_split_before_a_short_last_sentence_keeps_its_id_on_the_first_part() {
     let r = reconcile(&saved, &[], &parse(&body(&[ACTION_2.to_string(), "Il rit.".to_string()])));
     assert_eq!((r.blocks[1].id, &r.blocks[1].resolution), (Some(id(1)), &Resolution::Split));
     assert_eq!(r.blocks[2].id, None, "{:?}", r.blocks[2]);
+}
+
+fn assert_ids_keep_their_kind(saved: &SavedMapping, r: &storycraft_identity::Reconciliation, new: &scriptcraft_doc::Script) {
+    for (j, b) in r.blocks.iter().enumerate() {
+        if let Some(old) = b.id.and_then(|g| saved.blocks.iter().find(|s| s.id == g)) {
+            assert_eq!(old.kind, new.paras[j].element, "{j}: {b:?}");
+        }
+    }
+}
+
+#[test]
+fn a_cut_never_gives_the_id_of_an_action_to_a_paragraph_of_another_kind() {
+    let head = "Clara coupe des oignons sous la lumière crue du néon.";
+    let (_, saved) = saved(&format!("INT. CUISINE - JOUR\n\n{head} {ACTION_2}\n\nCLARA\nTu viens ?\n\n"));
+    let new = parse(&format!("INT. CUISINE - JOUR\n\nCLARA\n{head}\n\n{ACTION_2}\n\nCLARA\nTu viens ?\n\n"));
+    let r = reconcile(&saved, &[], &new);
+    assert!(r.splits.is_empty(), "{:?}", r.splits);
+    assert_ids_keep_their_kind(&saved, &r, &new);
+}
+
+#[test]
+fn a_join_never_keeps_the_id_of_a_block_of_another_kind() {
+    let head = "Clara coupe des oignons sous la lumière crue du néon.";
+    let (_, saved) = saved(&format!("INT. CUISINE - JOUR\n\nCLARA\n{head}\n\n{ACTION_2}\n\nCLARA\nTu viens ?\n\n"));
+    let new = parse(&format!("INT. CUISINE - JOUR\n\n{head} {ACTION_2}\n\nCLARA\nTu viens ?\n\n"));
+    let r = reconcile(&saved, &[], &new);
+    assert!(r.merges.is_empty(), "{:?}", r.merges);
+    assert_ids_keep_their_kind(&saved, &r, &new);
 }

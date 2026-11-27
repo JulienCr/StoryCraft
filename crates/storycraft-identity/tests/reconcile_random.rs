@@ -145,6 +145,8 @@ fn run_one(name: &str, src: &str, seed: u64, copies: bool, stats: &mut Stats) {
             }
             (_, Some(got)) => {
                 stats.exact_or_scored += 1;
+                let kind = saved.blocks.iter().find(|x| x.id == got).map(|x| x.kind);
+                assert_eq!(kind, Some(it.para.element), "{name} seed {seed} block {j}: an id moved to another kind of element");
                 if Some(got) == it.truth {
                     stats.correct += 1;
                 } else {

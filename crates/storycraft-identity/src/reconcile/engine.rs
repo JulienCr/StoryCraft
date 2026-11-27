@@ -560,11 +560,12 @@ impl Engine<'_> {
         }
     }
 
-    /// The first parts a cut or a join of `whole` may start with: the free blocks on the other
-    /// side with its prefix hash, plus a head shorter than the hashed prefix (which cannot match
+    /// The first parts a cut or a join of `whole` may start with: the free blocks of its kind on
+    /// the other side with its prefix hash, plus a head shorter than the hashed prefix (which cannot match
     /// it) found right after the block matched to what precedes `whole`.
     fn heads_of(&self, whole: usize, by_prefix: &HashMap<u32, Vec<usize>>, prefix: u32, whole_is_old: bool) -> Vec<usize> {
-        let mut out: Vec<usize> = by_prefix.get(&prefix).cloned().unwrap_or_default();
+        let same_kind = |h: &usize| if whole_is_old { self.new_kind[*h] == self.old[whole].kind } else { self.old[*h].kind == self.new_kind[whole] };
+        let mut out: Vec<usize> = by_prefix.get(&prefix).into_iter().flatten().copied().filter(same_kind).collect();
         let short = |chars: u32| chars > 0 && chars < AFFIX_CHARS as u32;
         let before = whole.checked_sub(1).and_then(|p| if whole_is_old { self.o2n[p] } else { self.n2o[p] });
         let head = before.map(|b| b + 1).or((whole == 0).then_some(0));
