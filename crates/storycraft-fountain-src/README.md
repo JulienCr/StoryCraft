@@ -44,7 +44,7 @@ des identités (A3). Le crate ne produit que des données : les libellés (fran�
 | --- | --- | --- | --- |
 | 7.1 | Document sans modification exprimable : fichier non touché | `Unchanged`, comparaison `expressible_eq` (ignore les champs natifs et les paragraphes vides) | `unmodified_fountain_is_not_rewritten`, `unmodified_fountain_is_not_rewritten_across_the_corpus` |
 | 7.1 | Blocs non touchés identiques à l'octet, BOM, fins de ligne (LF, CRLF, CR, mixtes), saut final | patch par plage d'octets, fin de ligne du bloc remplacé | `unmodified_blocks_stay_byte_identical_after_one_edit` (corpus x 5 variantes), `crlf_file_stays_crlf_after_an_edit`, `bom_is_kept_after_an_edit`, `final_newline_and_mixed_line_endings_are_kept` |
-| 7.1 | Boneyards et notes jamais supprimés ; région non fermée signalée à l'ouverture, queue intacte | `verify` compare les boneyards avant/après ; région non fermée dans un bloc édité = repli | `boneyard_spanning_blank_lines_survives_edit_of_a_neighbour`, `unclosed_boneyard_warns_on_open_and_tail_survives_save`, `unclosed_note_warns_on_open_and_tail_survives_save`, `a_patch_that_drops_a_boneyard_is_rejected_even_when_the_script_still_reads_back` |
+| 7.1 | Boneyards et notes jamais supprimés ; région non fermée signalée à l'ouverture, queue intacte | `verify` compare les boneyards avant/après ; région non fermée dans un bloc édité = repli | `boneyard_spanning_blank_lines_survives_edit_of_a_neighbour`, `unclosed_boneyard_warns_on_open_and_tail_survives_save`, `unclosed_note_warns_on_open_and_tail_survives_save`, `nested_boneyard_in_a_note_survives_edit_of_its_paragraph_and_of_a_neighbour`, `two_and_three_distant_edits_keep_every_untouched_block_byte_identical`, `two_distant_edits_keep_every_byte_outside_the_rewritten_blocks`, `a_patch_that_drops_a_boneyard_is_rejected_even_when_the_script_still_reads_back` |
 | 7.1 | Paragraphe ou fichier tronqué par une limite : intact tant qu'on n'y touche pas | la queue non lue n'appartient à aucune unité | `paragraph_cap_tail_is_preserved_verbatim_when_not_edited`, `a_paragraph_past_the_byte_limit_is_flagged_and_survives_edits_around_it` (64 Kio : avertissement `ParagraphAtByteLimit`, paragraphe voisin édité ou inséré), `hard_line_breaks_are_preserved_in_untouched_blocks` |
 | 7.2 | Bloc modifié réécrit par `write`, boneyards remontés, normalisations résumées | `Patched.normalizations` : `BoneyardsHoisted`, `HardLinesJoined`, `InlineNotesMoved`, `PageBreaksDropped` | `inline_boneyard_survives_edit_of_its_paragraph`, `inline_notes_of_an_edited_block_are_reported_as_moved` |
 | 7.3 | Repli : bloc non aligné, patch non vérifié après élargissement, région non fermée éditée, page de titre éditée | `Fallback { reason }` ; l'appelant garde `original_bytes()` comme copie pristine et demande confirmation | `edit_inside_unclosed_region_triggers_fallback`, `misaligned_document_falls_back_with_loss_report`, `patch_verification_rejects_an_injected_wrong_patch`, `title_page_edit_falls_back_and_names_the_keys_it_would_lose` |
@@ -56,8 +56,11 @@ des identités (A3). Le crate ne produit que des données : les libellés (fran�
 
 Vérification d'un patch (`save`) : `parse` du résultat doit redonner le script édité sur tout ce que Fountain exprime
 (nombre de paragraphes, éléments, textes, styles, synopsis, couleurs, étiquettes, sections, notes par texte, signets,
-liens aux beats), et la liste des boneyards doit être inchangée. Sinon la plage est élargie d'une unité de chaque côté
-(deux fois), puis repli sur une écriture complète.
+liens aux beats), et la liste des boneyards (recherche textuelle de tous les `/* */`, y compris dans une note) doit être
+inchangée. Les paragraphes modifiés sont regroupés en zones disjointes (diff de Myers borné à 400 modifications) ; chaque
+zone est patchée séparément et les blocs entre deux zones sont recopiés tels quels. Sinon les zones sont élargies d'une
+unité de chaque côté (deux fois), puis repli sur une écriture complète. Au-delà de 400 modifications, la zone entre la
+première et la dernière modification est réécrite d'un bloc.
 
 ## Limites connues
 
