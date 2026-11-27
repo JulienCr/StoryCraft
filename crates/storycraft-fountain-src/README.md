@@ -32,7 +32,7 @@ let (bytes, report) = export_fountain(&script);  // « Exporter Fountain » (ADR
 | `SourceDoc::units` | Unités source : plage d'octets du texte, paragraphes, SHA-256 (ADR A4, réconciliation) |
 | `SourceDoc::save`, `save_as` | `Unchanged`, `Patched`, `Fallback`, `NeedsEncodingChoice` |
 | `SourceDoc::loss_report`, `loss_report_for` | `LossReport` : boneyards, régions non fermées, clés de titre inconnues, lignes jointes, sauts de page, notes en ligne, queue tronquée, champs natifs |
-| `native_fields`, `expressible_eq` | Champs sans forme Fountain (ADR 7.4) ; égalité de deux scripts sur ce que Fountain exprime (dirty-check de l'éditeur) |
+| `native_fields`, `expressible_eq` | Champs sans forme Fountain (ADR 7.4), y compris signets et liens aux beats posés sur un paragraphe vide (un fichier n'a pas de paragraphe vide où les ancrer) ; égalité de deux scripts sur ce que Fountain exprime (dirty-check de l'éditeur) |
 | `export_fountain`, `export_fountain_with` | Écriture canonique complète (UTF-8, LF, sans BOM) et `ExportReport` ; option `include_board: false` |
 
 Les décalages (`Unit::text_range`, `RewrittenBlock::text_range`) sont des localisateurs de session sur `text()`, jamais

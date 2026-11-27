@@ -25,7 +25,7 @@ text.insert types at the caret, text.enter starts the next element (Scene Headin
 Dialogue→Action…), text.tab switches elements (Action→Character, Dialogue→Parenthetical). Typical flow: execute \
 file.new → text.insert {text:\"INT. DINER - NIGHT\"} → text.enter → text.insert {text:\"Rain.\"} → text.tab → \
 text.insert {text:\"MARGO\"} → text.enter → text.insert {text:\"Coffee?\"} → inspect_script → execute file.exportPdf \
-{path:\"/tmp/out.pdf\"}. Or write Fountain and call set_fountain.";
+{path:\"/tmp/out.pdf\"}. Or write Fountain and call set_fountain. Saving a .fountain never loses data by default: file.save refuses and says why (comments it would drop, a changed title page, an encoding that cannot hold a character, a file changed on disk); pass allowLossy, allowNative, convertTo:\"utf-8\" or overwriteExternal only when you mean it. file.open takes encoding:\"latin1\" for a file that is not UTF-8.";
 
 pub const SCRIPT_URI: &str = "scriptcraft://script";
 pub const COMMANDS_URI: &str = "scriptcraft://commands";

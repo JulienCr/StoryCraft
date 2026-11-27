@@ -3,6 +3,7 @@
 use scriptcraft_doc::{Para, Script, Settings};
 use scriptcraft_fountain::{parse, write};
 
+use crate::equal::droppable;
 use crate::index::{Index, TruncationCause};
 use crate::regions::{self, RegionKind};
 use crate::text;
@@ -23,6 +24,9 @@ pub struct NativeFields {
     pub locked_pages: usize,
     /// Omitted scenes.
     pub omitted_scenes: usize,
+    /// Bookmarks and beat links on empty paragraphs: a file holds no empty paragraph to anchor
+    /// them to, so a write and a re-read lose them (issue #22).
+    pub board_on_empty_paragraphs: usize,
     /// Script settings differ from the defaults.
     pub settings_customized: bool,
 }
@@ -44,6 +48,7 @@ pub fn native_fields(script: &Script) -> NativeFields {
         n.pending_changes += p.changes.len();
         n.locked_pages += usize::from(!p.page_lock.is_empty());
         n.omitted_scenes += usize::from(p.omitted);
+        n.board_on_empty_paragraphs += usize::from(droppable(p) && (p.bookmark.is_some() || !p.beats.is_empty()));
     }
     n
 }

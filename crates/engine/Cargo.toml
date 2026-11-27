@@ -18,6 +18,12 @@ scriptcraft-pdf = { workspace = true }
 scriptcraft-spell = { workspace = true }
 scriptcraft-collab = { workspace = true }
 scriptcraft-import = { workspace = true }
+storycraft-fountain-src = { workspace = true }
+storycraft-fs = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+# Fault injection in the atomic write, for the crash tests.
+storycraft-fs = { workspace = true, features = ["fault-injection"] }

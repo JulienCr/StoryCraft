@@ -221,3 +221,30 @@ fn widening_to_a_neighbouring_unit_rescues_a_patch_the_edited_unit_alone_cannot_
     assert!(expressible_eq(again.script(), &new));
     assert_eq!(again.script().paras[0].summary, "Late synopsis.");
 }
+
+/// Issue #22: a bookmark or beat link on an empty paragraph has no Fountain form (a file holds no
+/// empty paragraph to anchor it to), so a save that "changes nothing" must at least say so.
+#[test]
+fn bookmark_on_an_empty_paragraph_is_reported_as_native_not_dropped_silently() {
+    let doc = open_str("INT. A - DAY\n\nOne.\n");
+    let mut new = doc.script().clone();
+    let mut empty = Para::new(Element::Action, "");
+    empty.bookmark = Some("Fog".into());
+    new.paras.push(empty);
+    let mut linked = Para::new(Element::Action, "");
+    linked.beats.push(1);
+    new.paras.push(linked);
+
+    assert!(matches!(doc.save(&new), SaveOutcome::Unchanged), "nothing a Fountain file can hold changed");
+    assert_eq!(native_fields(&new).board_on_empty_paragraphs, 2);
+    assert!(!native_fields(&new).is_empty());
+    assert_eq!(doc.loss_report_for(&new).native.board_on_empty_paragraphs, 2);
+
+    // The premise: a full write does not bring them back either.
+    let back = scriptcraft_fountain::parse(&scriptcraft_fountain::write(&new));
+    assert!(back.paras.iter().all(|p| p.bookmark.is_none() && p.beats.is_empty()), "{:?}", back.paras);
+    // On a paragraph that has text they are kept, and are not reported.
+    let mut kept = doc.script().clone();
+    kept.paras[1].bookmark = Some("Fog".into());
+    assert!(native_fields(&kept).is_empty());
+}

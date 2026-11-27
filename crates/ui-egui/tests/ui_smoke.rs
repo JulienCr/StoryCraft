@@ -140,13 +140,20 @@ fn autosave_backups_and_recent_files() {
     step(&mut h, 12);
     let r = persist::read_recovery(&dir).expect("autosaved");
     assert!(r.script.paras[0].text.starts_with("Edited."));
-    // Saving keeps the previous version and removes the recovery copy.
+    // Saving removes the recovery copy. A Fountain file is patched from its source, so it needs
+    // no rotating copy (ADR-002); the other formats keep theirs.
     h.state_mut().execute("ui.save", json!({})).unwrap();
     assert!(!h.state().session.dirty);
     assert!(persist::read_recovery(&dir).is_none());
+    assert!(!dir.join(persist::BACKUPS).exists(), "a patched Fountain save leaves no rotating copy");
+    let fdx = dir.join("draft.fdx");
+    h.state_mut().execute("ui.saveAs", json!({"path": fdx.to_str().unwrap()})).unwrap();
+    h.state_mut().execute("text.insert", json!({"text": "Again. "})).unwrap();
+    let first = std::fs::read_to_string(&fdx).unwrap();
+    h.state_mut().execute("ui.save", json!({})).unwrap();
     let backups: Vec<_> = std::fs::read_dir(dir.join(persist::BACKUPS)).unwrap().flatten().collect();
     assert_eq!(backups.len(), 1);
-    assert_eq!(std::fs::read_to_string(backups[0].path()).unwrap(), scriptcraft_engine::sample::FOUNTAIN);
+    assert_eq!(std::fs::read_to_string(backups[0].path()).unwrap(), first);
     // Settings are written to config.toml when the app exits.
     h.state_mut().on_exit();
     let toml = std::fs::read_to_string(dir.join("config.toml")).unwrap();
@@ -155,7 +162,7 @@ fn autosave_backups_and_recent_files() {
     persist::write_recovery(&dir, Some(&file), &scriptcraft_engine::sample::script()).unwrap();
     let next = ScriptApp::new(Session::new(Default::default())).with_state_dir(dir.clone());
     assert!(next.recovery_offer.is_some());
-    assert_eq!(next.prefs.files.recent.len(), 1);
+    assert_eq!(next.prefs.files.recent.len(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -33,7 +33,7 @@ pub fn tool_definitions() -> Value {
         {"name": "batch", "title": "Run several commands", "description": "Run commands in order; stops at the first error. {steps:[{command, params}]}", "inputSchema": obj(json!({"steps": {"type": "array", "items": {"type": "object"}}}), &["steps"])},
         {"name": "inspect_script", "title": "Inspect the script", "description": "Paragraphs with element, text and page; selection; title page; page count.", "inputSchema": obj(json!({"from": {"type": "integer"}, "count": {"type": "integer"}}), &[])},
         {"name": "get_fountain", "title": "Script as Fountain", "description": "The whole script as Fountain plain text.", "inputSchema": obj(json!({}), &[])},
-        {"name": "set_fountain", "title": "Replace script from Fountain", "description": "Replace the whole script with Fountain text (undoable).", "inputSchema": obj(json!({"text": {"type": "string"}}), &["text"])},
+        {"name": "set_fountain", "title": "Replace script from Fountain", "description": "Replace the whole script with Fountain text (undoable). The file the script was opened from stays the base of the next save, so only the changed blocks are rewritten.", "inputSchema": obj(json!({"text": {"type": "string"}}), &["text"])},
         {"name": "reports", "title": "Reports", "description": "Character, scene and location reports.", "inputSchema": obj(json!({}), &[])},
         {"name": "screenshot", "title": "Screenshot the app", "description": "PNG of the ScriptCraft window saved to `path` (needs the app: scriptcraft-cli mcp --connect).", "inputSchema": obj(json!({"path": {"type": "string"}}), &["path"])},
     ])

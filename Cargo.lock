@@ -2993,6 +2993,8 @@ dependencies = [
  "scriptcraft-spell",
  "serde",
  "serde_json",
+ "storycraft-fountain-src",
+ "storycraft-fs",
  "thiserror 2.0.21",
 ]
 
@@ -3396,6 +3398,15 @@ dependencies = [
  "sha2",
  "storycraft-corpus",
  "storycraft-fountain-src",
+]
+
+[[package]]
+name = "storycraft-fs"
+version = "0.5.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "storycraft-fs",
 ]
 
 [[package]]

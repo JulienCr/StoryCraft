@@ -1,0 +1,23 @@
+[package]
+name = "storycraft-fs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "StoryCraft durable file primitives: atomic replace with fsync and typed busy error, pristine copies of originals (ADR-002 section 7.3, ADR-003 section 10.3)"
+
+[lints]
+workspace = true
+
+[features]
+# Test seam: makes `atomic_write` stop at a chosen step, as a crash would.
+fault-injection = []
+
+[dependencies]
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+# Self dev-dependency: enables `fault-injection` for the test targets only.
+storycraft-fs = { path = ".", features = ["fault-injection"] }
