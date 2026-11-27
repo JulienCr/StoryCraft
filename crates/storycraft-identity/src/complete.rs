@@ -92,7 +92,9 @@ impl Identity {
         while suf < lim - pre && same_id(&old.paras[ol - 1 - suf], &new.paras[nl - 1 - suf]) {
             suf += 1;
         }
-        self.complete_window(old, new, cause, pre, ol - suf, nl - suf);
+        // One block of margin: a copy next to its original is then a duplicate inside the window.
+        let margin = usize::from(suf > 0);
+        self.complete_window(old, new, cause, pre.saturating_sub(1), ol - suf + margin, nl - suf + margin);
     }
 
     /// `old` was edited outside the session: stamp what lacks an id (or repeats one) and align
@@ -187,7 +189,8 @@ impl Identity {
         //    by content and position, else a fresh one.
         let mut assign: HashMap<usize, (BlockId, Source)> = HashMap::new();
         let mut hits: Vec<(usize, Vec<BlockId>)> = Vec::new();
-        self.match_by_content(old, new, &pending, &gone, &keep, &mut assign, &mut hits);
+        let ambiguous_ids: IdSet = ambiguous.iter().map(|a| a.0).collect();
+        self.match_by_content(old, new, &pending, &gone, &keep, &ambiguous_ids, &mut assign, &mut hits);
         let mut taken: IdSet = assign.values().map(|v| v.0).collect();
         for &(k, _) in &pending {
             if !assign.contains_key(&k) {
@@ -236,7 +239,6 @@ impl Identity {
         if cause != Cause::History {
             view.audit(&mut ev);
         }
-        let ambiguous_ids: IdSet = ambiguous.iter().map(|a| a.0).collect();
         let matched: IdSet = assign.values().filter(|v| v.1 == Source::Gone).map(|v| v.0).collect();
         let retired: Vec<Tombstone> = gone
             .iter()
@@ -300,6 +302,7 @@ impl Identity {
         pending: &[(usize, Why)],
         gone: &[(usize, BlockId)],
         keep: &IdSet,
+        skip: &IdSet,
         assign: &mut HashMap<usize, (BlockId, Source)>,
         hits: &mut Vec<(usize, Vec<BlockId>)>,
     ) {
@@ -310,7 +313,7 @@ impl Identity {
         }
         let wanted: HashSet<&Fingerprint> = fps.values().collect();
         let mut cands: Vec<Cand> = Vec::new();
-        for &(j, id) in gone {
+        for &(j, id) in gone.iter().filter(|(_, id)| !skip.contains(id)) {
             let fp = Fingerprint::of(&old.paras[j].text);
             if wanted.contains(&fp) {
                 let prev = j.checked_sub(1).and_then(|i| old.paras[i].id);
@@ -318,7 +321,7 @@ impl Identity {
             }
         }
         for fp in &wanted {
-            for id in self.tombs_by_fingerprint.get(*fp).into_iter().flatten().filter(|id| !keep.contains(id)) {
+            for id in self.tombs_by_fingerprint.get(*fp).into_iter().flatten().filter(|id| !keep.contains(id) && !skip.contains(id)) {
                 let t = &self.tombs[id];
                 cands.push(Cand { id: *id, fp: t.fingerprint.clone(), prev: t.prev, next: t.next, from_tomb: true, used: false });
             }
@@ -443,6 +446,7 @@ impl View<'_> {
             }
             for &m in &run {
                 let Some(id) = np[m].id else { continue };
+                // No kept block before it to cut: the empty block is the head of the one after.
                 let moved_down = np[m].text.is_empty()
                     && np.get(m + 1).is_some_and(|q| !q.text.is_empty() && self.old_of_new(m + 1).is_some_and(|nj| self.old.paras[nj].text == q.text));
                 match np.get(m + 1).and_then(|q| q.id) {

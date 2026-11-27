@@ -56,8 +56,9 @@ pub enum EventKind {
     /// A new block. Also what Enter at offset 0 logs when the block above is empty.
     Created { id: BlockId },
     /// `from` was cut at `at_byte`: `head` holds the start of the text, `tail` the rest. One of
-    /// the two is `from`. A cut at offset 0 (empty `head`, new id) and Enter at offset 0 give
-    /// the same document and are logged the same way.
+    /// the two is `from`. Cutting a block at its end and pressing Enter at the start of the next
+    /// one give the same document: both are logged as a cut at the end, unless there is no block
+    /// before the new one, which is then logged as a cut of the next block at offset 0.
     Split { from: BlockId, head: BlockId, tail: BlockId, at_byte: usize },
     /// `absorbed` was joined into `into`, whose text now has the absorbed text at `at_byte`.
     Merged { absorbed: BlockId, into: BlockId, at_byte: usize },

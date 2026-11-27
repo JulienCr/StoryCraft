@@ -1,25 +1,40 @@
-//! SC-004a compatibility gate, conditions 1 and 2 at the session layer: ids through commands,
-//! undo and redo, the clipboard and the collaboration entry point `apply_remote`. Ids are set
-//! explicitly; the assertions that depend on the stamper test `cfg!(feature = "identity-stamp")`.
+//! SC-004: block and scene identity through the real `Session::run` (ADR-001, test plan).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use scriptcraft_doc::{BlockId, Pos, Script};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use scriptcraft_doc::{BlockId, Element, Para, Pos, Script};
 use serde_json::{Value, json};
+use storycraft_identity::{Cause, ConflictKind, EventKind, Revival, SceneId, scene_exists};
 
-use crate::{Selection, Session, cmd};
+use crate::{CmdError, CommandSpec, Registry, Selection, Session, cmd};
 
-const BASE: u128 = 1000;
-
-fn stamped_sample() -> Session {
-    let mut s = Session::sample();
-    for (i, p) in s.script.paras.iter_mut().enumerate() {
-        p.id = Some(BlockId(BASE + i as u128));
+/// Three scenes of five blocks. Block 0 of a scene is its heading; block 1 and 2 are actions.
+pub(crate) fn story() -> Script {
+    let mut v = Vec::new();
+    for (h, a1, a2, c, d) in [
+        ("INT. KITCHEN - DAY", "Mara pours the coffee.", "The kettle whistles.", "MARA", "Morning."),
+        ("EXT. PIER - DAWN", "Gulls circle the mast.", "A rope creaks.", "SAM", "Not again."),
+        ("INT. CAR - NIGHT", "Rain on the glass.", "The engine idles.", "LENA", "Drive."),
+    ] {
+        v.extend([
+            Para::new(Element::SceneHeading, h),
+            Para::new(Element::Action, a1),
+            Para::new(Element::Action, a2),
+            Para::new(Element::Character, c),
+            Para::new(Element::Dialogue, d),
+        ]);
     }
-    s
+    Script::from_paras(v).unwrap()
 }
 
-fn ids(s: &Script) -> Vec<Option<u128>> {
-    s.paras.iter().map(|p| p.id.map(|i| i.0)).collect()
+fn session() -> Session {
+    Session::new(story())
+}
+
+pub(crate) fn ids(s: &Script) -> Vec<BlockId> {
+    s.paras.iter().map(|p| p.id.expect("every paragraph has an id")).collect()
 }
 
 fn run(s: &mut Session, id: &str, v: Value) -> Value {
@@ -30,285 +45,757 @@ fn caret(s: &mut Session, para: usize, off: usize) {
     s.sel = Selection::caret(Pos::new(para, off));
 }
 
-fn duplicates(s: &Script) -> Vec<u128> {
-    let mut seen = std::collections::HashSet::new();
-    let mut dup: Vec<u128> = s.paras.iter().filter_map(|p| p.id).map(|i| i.0).filter(|i| !seen.insert(*i)).collect();
-    dup.sort_unstable();
-    dup.dedup();
-    dup
+fn select(s: &mut Session, a: (usize, usize), b: (usize, usize)) {
+    s.sel = Selection { anchor: Pos::new(a.0, a.1), focus: Pos::new(b.0, b.1) };
 }
 
-#[test]
-fn typing_enter_and_undo_keep_ids_with_their_text() {
-    let mut s = stamped_sample();
-    let original = s.script.clone();
-    let n = original.paras.len();
-    let target = 3;
-    let len = s.script.paras[target].text.len();
-    assert!(len > 2, "{:?}", s.script.paras[target].text);
+fn events(s: &Session) -> Vec<EventKind> {
+    s.identity_events().iter().map(|e| e.kind.clone()).collect()
+}
 
-    caret(&mut s, target, 1);
+fn count_events(s: &Session, from: usize) -> Vec<EventKind> {
+    s.identity_events()[from..].iter().map(|e| e.kind.clone()).collect()
+}
+
+fn assert_valid(s: &Session) {
+    let v = ids(&s.script);
+    let set: HashSet<_> = v.iter().collect();
+    assert_eq!(set.len(), v.len(), "ids are unique");
+    for id in &v {
+        assert!(!s.identity.is_retired(*id), "a live id is never retired: {id}");
+    }
+}
+
+fn text_of(s: &Session, id: BlockId) -> String {
+    s.script.paras.iter().find(|p| p.id == Some(id)).map(|p| p.text.clone()).expect("id is live")
+}
+
+// ---- open, import, new ----
+
+#[test]
+fn ids_are_stamped_once_on_open_and_import_and_never_written_to_fountain() {
+    let mut s = session();
+    assert_valid(&s);
+    assert_eq!(events(&s), [EventKind::Stamped { count: 15 }]);
+    run(&mut s, "caret.set", json!({"para": 1, "off": 2}));
     run(&mut s, "text.insert", json!({"text": "x"}));
-    assert_eq!(ids(&s.script), ids(&original), "typing inside a block keeps every id");
+    assert_eq!(events(&s).len(), 1, "a command stamps nothing: typing logs no event");
 
-    caret(&mut s, target, 2);
-    run(&mut s, "text.enter", json!({}));
-    assert_eq!(s.script.paras.len(), n + 1);
-    assert_eq!(s.script.paras[target].id, original.paras[target].id, "the head keeps the id");
-    assert_eq!(s.script.paras[target + 1].id.is_some(), cfg!(feature = "identity-stamp"), "the tail is a new block");
-    assert_eq!(s.script.paras[target + 2].id, original.paras[target + 1].id, "later blocks are untouched");
-
-    run(&mut s, "edit.undo", json!({}));
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(s.script, original, "undo restores ids with the text");
-    run(&mut s, "edit.redo", json!({}));
-    run(&mut s, "edit.redo", json!({}));
-    assert_eq!(s.script.paras.len(), n + 1);
-    assert_eq!(s.script.paras[target].id, original.paras[target].id);
-}
-
-#[test]
-fn enter_at_the_start_of_a_block_keeps_the_id_on_the_original_text() {
-    let mut s = stamped_sample();
-    let original = s.script.clone();
-    caret(&mut s, 3, 0);
-    run(&mut s, "text.enter", json!({}));
-    let moved = s.script.paras.iter().position(|p| p.id == original.paras[3].id).expect("id still present");
-    assert_eq!(s.script.paras[moved].text, original.paras[3].text, "the id stays on its text");
-}
-
-#[test]
-fn scene_move_and_its_undo_carry_ids_with_the_scene() {
-    let mut s = stamped_sample();
-    let original = s.script.clone();
-    run(&mut s, "scene.move", json!({"from": 1, "to": 3}));
-    let mut after = ids(&s.script);
-    let mut before = ids(&original);
-    assert_ne!(after, before);
-    after.sort();
-    before.sort();
-    assert_eq!(after, before, "the same ids, in another order");
-    for p in &s.script.paras {
-        let o = original.paras.iter().find(|o| o.id == p.id).expect("id from the original");
-        assert_eq!(o.text, p.text, "an id never changes text on a move");
+    let fountain = run(&mut s, "document.export", json!({"format": "fountain"}));
+    let fdx = run(&mut s, "document.export", json!({"format": "fdx"}));
+    let uuid = |text: &str| text.split(|c: char| !(c.is_ascii_hexdigit() || c == '-')).any(|w| w.len() == 36 && w.matches('-').count() == 4);
+    for (name, v) in [("fountain", &fountain), ("fdx", &fdx)] {
+        let bytes = crate::b64::decode(v["data"].as_str().unwrap()).unwrap();
+        assert!(!uuid(&String::from_utf8_lossy(&bytes)), "{name} export carries no id");
     }
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(s.script, original);
+
+    let mut t = Session::new(Script::new());
+    for (name, key, data) in [("a.fountain", "text", json!("INT. A - DAY\n\nHi.\n\nBYE\nBye.")), ("b.fdx", "data", fdx["data"].clone())] {
+        run(&mut t, "file.load", json!({"name": name, key: data}));
+        assert_valid(&t);
+        assert_eq!(events(&t).len(), 1, "{name}: one stamp at open");
+        assert!(matches!(events(&t)[0], EventKind::Stamped { count } if count == t.script.paras.len()), "{name}");
+    }
+    run(&mut t, "file.sample", json!({}));
+    assert_valid(&t);
+    run(&mut t, "file.new", json!({}));
+    assert_valid(&t);
+    assert_eq!(t.script.paras.len(), 1);
 }
 
 #[test]
-fn selection_delete_across_blocks_hands_the_id_to_the_surviving_text() {
-    let mut s = stamped_sample();
-    let heads: Vec<usize> =
-        s.script.paras.iter().enumerate().filter(|(_, p)| p.element == scriptcraft_doc::Element::SceneHeading).map(|(i, _)| i).collect();
-    let (a, b) = (heads[0], heads[1]);
-    let (id_a, id_b) = (s.script.paras[a].id, s.script.paras[b].id);
-    let text_b = s.script.paras[b].text.clone();
-    s.sel = Selection { anchor: Pos::new(a, 0), focus: Pos::new(b, 0) };
+fn opening_a_script_that_carries_ids_keeps_them_and_flags_the_missing_ones() {
+    let mut script = story();
+    for (i, p) in script.paras.iter_mut().enumerate() {
+        p.id = Some(BlockId(100 + i as u128));
+    }
+    let json = serde_json::to_string(&script).unwrap().replacen("00000000-0000-0000-0000-000000000064", "not-an-id", 1);
+    let loaded: Script = serde_json::from_str(&json).expect("a malformed id does not reject the document");
+    assert_eq!(loaded.paras.len(), script.paras.len());
+    assert_eq!(loaded.paras[0].id, None);
+    let mut s = Session::new(Script::new());
+    s.replace_script(loaded);
+    assert_valid(&s);
+    assert_eq!(s.script.paras[1].id, Some(BlockId(101)), "ids that were fine are kept");
+    assert!(matches!(&events(&s)[..], [EventKind::MissingIdOnLoad { para: 0, .. }]), "{:?}", events(&s));
+    assert_eq!(s.identity.attention().count(), 1);
+}
+
+#[test]
+fn a_duplicate_id_in_a_loaded_script_is_repaired_and_flagged() {
+    let mut script = story();
+    script.paras[0].id = Some(BlockId(7));
+    script.paras[3].id = Some(BlockId(7));
+    let s = Session::new(script);
+    assert_valid(&s);
+    assert!(events(&s).iter().any(|e| matches!(e, EventKind::Conflict { kind: ConflictKind::DuplicateOnLoad, .. })));
+}
+
+#[test]
+fn document_inspect_exposes_the_block_id() {
+    let mut s = session();
+    let v = run(&mut s, "document.inspect", json!({}));
+    for (i, p) in v["paragraphs"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(p["id"], s.script.paras[i].id.unwrap().to_string());
+    }
+}
+
+#[test]
+fn accessors_find_blocks_and_scenes() {
+    let s = session();
+    let first = s.script.paras[1].id.unwrap();
+    assert_eq!(s.block_id_at(Pos::new(1, 5)), Some(first));
+    assert_eq!(s.block_id_at(Pos::new(99, 0)), None);
+    assert_eq!(s.resolve(first), Some(Pos::new(1, 0)));
+    assert_eq!(s.resolve(BlockId(1)), None);
+    let scene2 = SceneId(s.script.paras[5].id.unwrap());
+    assert_eq!(s.scene_id_of(7), Some(scene2));
+    assert_eq!(s.scene_id_of(5), Some(scene2));
+    assert!(scene_exists(&s.script, scene2));
+    let m = s.identity_mapping();
+    assert_eq!(m.blocks.len(), 15);
+    assert_eq!(m.blocks[7].scene_id, Some(scene2));
+    assert!(m.blocks[7].fingerprint.as_str().starts_with("v1:"));
+}
+
+// ---- typing, split, join ----
+
+#[test]
+fn typing_keeps_every_id() {
+    let mut s = session();
+    let before = ids(&s.script);
+    caret(&mut s, 1, 3);
+    for ch in ["a", "b", "c"] {
+        run(&mut s, "text.insert", json!({"text": ch}));
+    }
+    run(&mut s, "text.backspace", json!({}));
+    select(&mut s, (2, 1), (2, 5));
     run(&mut s, "text.delete", json!({}));
-    let survivor = &s.script.paras[a];
-    assert_eq!(survivor.text, text_b);
-    assert_eq!(survivor.id, id_b, "heading-to-heading delete: the id follows the surviving text");
-    assert!(!s.script.paras.iter().any(|p| p.id == id_a), "the removed block's id is gone");
+    assert_eq!(ids(&s.script), before);
+    assert_eq!(events(&s).len(), 1);
 }
 
-/// Consequence to know: the clipboard paths leave duplicate ids for the central completion to
-/// resolve. Copy/Paste clones ids (the ADR's `paste_paras` point is not implemented here); a cut
-/// leaves an emptied or half-cut block that keeps the id the pasted copy also carries.
 #[test]
-fn clipboard_round_trips_leave_duplicate_ids_for_the_completion_to_resolve() {
-    let mut s = stamped_sample();
-    s.sel = Selection { anchor: Pos::new(1, 0), focus: Pos::new(3, 2) };
-    let clip = run(&mut s, "edit.copy", json!({}));
-    caret(&mut s, 6, 0);
+fn split_in_the_middle_keeps_the_id_on_the_first_half() {
+    let mut s = session();
+    let before = ids(&s.script);
+    caret(&mut s, 1, 4);
+    run(&mut s, "text.enter", json!({}));
+    let after = ids(&s.script);
+    assert_eq!(after[1], before[1], "the head keeps the id");
+    assert!(!before.contains(&after[2]), "the tail is a new block");
+    assert_eq!(after[3..], before[2..]);
+    assert_eq!(text_of(&s, after[2]), " pours the coffee.");
+    assert_valid(&s);
+}
+
+#[test]
+fn split_event_carries_the_byte_offset() {
+    let mut s = session();
+    let n = s.identity_events().len();
+    let from = s.script.paras[1].id.unwrap();
+    caret(&mut s, 1, 4);
+    run(&mut s, "text.enter", json!({}));
+    let tail = s.script.paras[2].id.unwrap();
+    assert_eq!(count_events(&s, n), [EventKind::Split { from, head: from, tail, at_byte: 4 }]);
+}
+
+#[test]
+fn split_at_the_end_leaves_the_id_in_place() {
+    let mut s = session();
+    let before = ids(&s.script);
+    let end = s.script.paras[2].text.len();
+    caret(&mut s, 2, end);
+    run(&mut s, "text.enter", json!({}));
+    let after = ids(&s.script);
+    assert_eq!(after[2], before[2]);
+    assert!(!before.contains(&after[3]));
+    assert!(s.script.paras[3].text.is_empty());
+    assert!(matches!(count_events(&s, 1)[..], [EventKind::Split { at_byte, .. }] if at_byte == end));
+}
+
+#[test]
+fn split_at_the_start_moves_the_id_with_the_text() {
+    let mut s = session();
+    let before = ids(&s.script);
+    caret(&mut s, 1, 0);
+    run(&mut s, "text.insert", json!({"text": "\n"}));
+    let after = ids(&s.script);
+    assert!(s.script.paras[1].text.is_empty());
+    assert!(!before.contains(&after[1]), "the empty first half is new");
+    assert_eq!(after[2], before[1], "the id stays on its text");
+    assert!(matches!(count_events(&s, 1)[..], [EventKind::Split { .. }]), "logged as a cut");
+}
+
+#[test]
+fn enter_at_the_start_of_a_block_adds_an_empty_block_above() {
+    let mut s = session();
+    let before = ids(&s.script);
+    caret(&mut s, 2, 0);
+    run(&mut s, "text.enter", json!({}));
+    let after = ids(&s.script);
+    assert_eq!(after[3], before[2], "the original text keeps its id");
+    assert!(!before.contains(&after[2]));
+    assert_valid(&s);
+}
+
+#[test]
+fn join_keeps_the_first_block_and_tombstones_the_second_as_merged() {
+    let mut s = session();
+    let before = ids(&s.script);
+    let first_len = s.script.paras[1].text.len();
+    caret(&mut s, 2, 0);
+    run(&mut s, "text.backspace", json!({}));
+    let after = ids(&s.script);
+    assert_eq!(s.script.paras[1].text, "Mara pours the coffee.The kettle whistles.");
+    assert_eq!(after[1], before[1]);
+    assert!(!after.contains(&before[2]));
+    let t = s.identity.tombstone(before[2]).expect("the absorbed block is retired");
+    assert_eq!(t.reason, storycraft_identity::Retirement::MergedInto { into: before[1], at_byte: first_len });
+    assert!(count_events(&s, 1).contains(&EventKind::Merged { absorbed: before[2], into: before[1], at_byte: first_len }), "merge event carries the offset");
+    assert_valid(&s);
+}
+
+#[test]
+fn join_with_empty_first_block_keeps_the_second() {
+    let mut s = session();
+    let len = s.script.paras[1].text.len();
+    select(&mut s, (1, 0), (1, len));
+    run(&mut s, "text.delete", json!({}));
+    assert!(s.script.paras[1].text.is_empty());
+    let before = ids(&s.script);
+    caret(&mut s, 2, 0);
+    run(&mut s, "text.backspace", json!({}));
+    let after = ids(&s.script);
+    assert_eq!(s.script.paras.len(), 14);
+    assert_eq!(s.script.paras[1].text, "The kettle whistles.");
+    assert_eq!(after[1], before[2], "the survivor is the block whose text survives");
+    assert!(s.identity.is_retired(before[1]));
+    assert_valid(&s);
+}
+
+#[test]
+fn delete_range_heading_to_heading_follows_surviving_text() {
+    let mut s = session();
+    let before = ids(&s.script);
+    select(&mut s, (0, 0), (5, 0));
+    run(&mut s, "text.delete", json!({}));
+    let after = ids(&s.script);
+    assert_eq!(s.script.paras[0].text, "EXT. PIER - DAWN");
+    assert_eq!(after[0], before[5], "the second heading's id follows its text");
+    for gone in &before[..5] {
+        assert!(s.identity.is_retired(*gone), "{gone}");
+    }
+    assert!(!s.identity.attention().any(|e| matches!(e.kind, EventKind::Conflict { .. })), "no exchange is flagged");
+    assert_valid(&s);
+}
+
+// ---- moves, clipboard, deletion ----
+
+fn text_by_id(s: &Session) -> std::collections::HashMap<BlockId, String> {
+    s.script.paras.iter().map(|p| (p.id.unwrap(), p.text.clone())).collect()
+}
+
+#[test]
+fn move_scene_keeps_all_ids_and_content_alone_follows_it() {
+    let mut s = session();
+    let before = ids(&s.script);
+    let texts = text_by_id(&s);
+    run(&mut s, "scene.move", json!({"from": 0, "to": 2}));
+    let after = ids(&s.script);
+    assert_eq!(after[..10], before[5..], "scenes 1 and 2 move up with their ids");
+    assert_eq!(after[10..], before[..5]);
+    assert_eq!(text_by_id(&s), texts, "no id changed text");
+    assert_eq!(events(&s).len(), 1, "no event: nothing was created or retired");
+}
+
+#[test]
+fn move_scene_keeps_ids_when_two_scenes_have_identical_content() {
+    let mut paras = story().paras;
+    let twin: Vec<Para> = paras[..5].to_vec();
+    paras.splice(5..5, twin);
+    let mut s = Session::new(Script::from_paras(paras).unwrap());
+    let before = ids(&s.script);
+    run(&mut s, "scene.move", json!({"from": 0, "to": 3}));
+    let after = ids(&s.script);
+    let expected: Vec<BlockId> = [&before[5..10], &before[10..15], &before[15..20], &before[0..5]].concat();
+    assert_eq!(after, expected, "the permutation follows the ids, not the text");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(ids(&s.script), before);
+}
+
+#[test]
+fn outline_moves_keep_ids() {
+    let mut s = session();
+    let before = ids(&s.script);
+    let sorted = |v: &[BlockId]| {
+        let mut v = v.to_vec();
+        v.sort();
+        v
+    };
+    run(&mut s, "outline.move", json!({"from": 0, "to": 2}));
+    assert_eq!(sorted(&ids(&s.script)), sorted(&before));
+    assert_eq!(events(&s).len(), 1);
+}
+
+fn copy_scene(s: &mut Session, scene: usize) -> Value {
+    let (a, b) = (scene * 5, scene * 5 + 4);
+    let end = s.script.paras[b].text.len();
+    select(s, (a, 0), (b, end));
+    run(s, "edit.copy", json!({}))
+}
+
+#[test]
+fn copy_paste_of_a_scene_gets_new_ids_even_before_the_original() {
+    for target in [0usize, 5, 15] {
+        let mut s = session();
+        let before = ids(&s.script);
+        let clip = copy_scene(&mut s, 1);
+        caret(&mut s, target, 0);
+        run(&mut s, "edit.paste", json!({"text": clip["text"]}));
+        assert_valid(&s);
+        let after = ids(&s.script);
+        let mut texts = text_by_id(&s);
+        texts.retain(|id, _| before.contains(id));
+        assert_eq!(texts.len(), 15);
+        let originals: Vec<BlockId> = after.iter().copied().filter(|i| before.contains(i)).collect();
+        assert_eq!(originals.len(), 15, "every original keeps its id once (target {target})");
+        let copies: Vec<&BlockId> = after.iter().filter(|i| !before.contains(i)).collect();
+        assert!(copies.len() >= 5, "the copy has its own ids (target {target})");
+        for (i, id) in before.iter().enumerate() {
+            assert_eq!(text_of(&s, *id), story().paras[i].text, "an original keeps its text");
+        }
+    }
+}
+
+#[test]
+fn cut_and_paste_is_a_move_that_revives_the_same_ids() {
+    let mut s = session();
+    let before = ids(&s.script);
+    let clip = copy_scene(&mut s, 1);
+    run(&mut s, "edit.cut", json!({}));
+    assert!(s.identity.is_retired(before[6]), "the cut body is retired");
+    let n = s.identity_events().len();
+    caret(&mut s, 5, 0);
     run(&mut s, "edit.paste", json!({"text": clip["text"]}));
-    let dup = duplicates(&s.script);
-    assert!(!dup.is_empty(), "copy/paste produced no duplicate id; the ADR point may be covered");
-    assert!(dup.iter().all(|d| (BASE..BASE + 20).contains(d)));
-
-    let mut partial = stamped_sample();
-    partial.sel = Selection { anchor: Pos::new(1, 0), focus: Pos::new(3, 2) };
-    let clip = run(&mut partial, "edit.cut", json!({}));
-    caret(&mut partial, 3, 0);
-    run(&mut partial, "edit.paste", json!({"text": clip["text"]}));
-    assert_eq!(duplicates(&partial.script), [BASE + 3], "the block cut in two");
-
-    let mut whole = stamped_sample();
-    let end = whole.script.paras[3].text.len();
-    whole.sel = Selection { anchor: Pos::new(1, 0), focus: Pos::new(3, end) };
-    let clip = run(&mut whole, "edit.cut", json!({}));
-    caret(&mut whole, 3, 0);
-    run(&mut whole, "edit.paste", json!({"text": clip["text"]}));
-    assert_eq!(duplicates(&whole.script), [BASE + 1], "the emptied first block of the cut");
+    assert_valid(&s);
+    for id in &before[5..10] {
+        assert!(s.script.paras.iter().any(|p| p.id == Some(*id)), "{id} is back");
+    }
+    assert!(count_events(&s, n).iter().any(|e| matches!(e, EventKind::Revived { id, how: Revival::Fingerprint } if *id == before[6])));
 }
 
-/// No command in the catalogue may leave two paragraphs with one id, whatever the parameters.
 #[test]
-fn no_catalogue_command_leaves_a_duplicate_id() {
-    let junk = [
-        json!({}),
-        json!({"text": "a\nb\n\nc", "para": 1, "off": 1, "index": 1, "from": 0, "to": 2, "element": "action"}),
-        json!({"text": "INT. X - DAY\n\nHello.", "from": 3, "to": 1}),
-    ];
-    let mut offenders: Vec<String> = Vec::new();
-    for spec in cmd::registry().all() {
-        if spec.id.starts_with("file.") || spec.id.starts_with("collab.") {
-            continue;
-        }
-        for (k, j) in junk.iter().enumerate() {
-            for (anchor, focus) in [(Pos::new(1, 0), Pos::new(1, 0)), (Pos::new(1, 2), Pos::new(4, 3))] {
-                let mut s = stamped_sample();
-                s.sel = Selection { anchor, focus };
-                let _ = s.run(spec.id, j);
-                if !duplicates(&s.script).is_empty() {
-                    offenders.push(format!("{} (params {k})", spec.id));
-                }
-            }
-        }
-    }
-    offenders.sort();
-    offenders.dedup();
-    assert_eq!(offenders, Vec::<String>::new(), "commands that leave duplicate ids");
+fn a_partial_cut_and_paste_never_duplicates_an_id() {
+    let mut s = session();
+    select(&mut s, (1, 5), (3, 2));
+    let clip = run(&mut s, "edit.cut", json!({}));
+    caret(&mut s, 8, 0);
+    run(&mut s, "edit.paste", json!({"text": clip["text"]}));
+    assert_valid(&s);
 }
 
-fn without_ids(s: &Script) -> Script {
-    let mut c = s.clone();
-    for p in &mut c.paras {
-        p.id = None;
-    }
-    c
-}
-
-/// Identity must not change what a command means: the same command on the same content, with
-/// and without ids, gives the same result, content, selection, undo availability and dirty flag.
 #[test]
-fn every_catalogue_command_behaves_the_same_with_and_without_ids() {
-    let junk = [
-        json!({}),
-        json!({"text": "a
-b
+fn a_clipboard_from_another_document_never_brings_its_ids() {
+    let mut s = session();
+    let clip = copy_scene(&mut s, 1);
+    let foreign: HashSet<BlockId> = s.script.paras[5..10].iter().map(|p| p.id.unwrap()).collect();
+    s.replace_script(story());
+    let mine: HashSet<BlockId> = s.script.paras.iter().map(|p| p.id.unwrap()).collect();
+    assert!(foreign.is_disjoint(&mine));
+    caret(&mut s, 0, 0);
+    run(&mut s, "edit.paste", json!({"text": clip["text"]}));
+    assert_valid(&s);
+    assert!(s.script.paras.iter().all(|p| !foreign.contains(&p.id.unwrap())), "no foreign id entered the document");
+    assert!(s.script.paras.len() > 15);
+}
 
-c", "para": 1, "off": 1, "index": 1, "from": 0, "to": 2, "element": "action"}),
-        json!({"text": "INT. X - DAY
+#[test]
+fn a_foreign_id_inside_a_command_is_refused_and_flagged() {
+    let mut s = session();
+    let n = s.identity_events().len();
+    let mut p = Para::new(Element::Action, "Smuggled.");
+    p.id = Some(BlockId(0xdead));
+    s.clip = Some(("Smuggled.\n\nMore.".into(), vec![p, Para::new(Element::Action, "More.")]));
+    caret(&mut s, 1, 0);
+    run(&mut s, "edit.paste", json!({"text": "Smuggled.\n\nMore."}));
+    assert!(s.script.paras.iter().all(|p| p.id != Some(BlockId(0xdead))));
+    assert!(count_events(&s, n).iter().any(|e| matches!(e, EventKind::Foreign { refused, .. } if *refused == BlockId(0xdead))));
+}
 
-Hello.", "from": 3, "to": 1}),
-        json!({"text": "x"}),
-    ];
-    let mut diverging: Vec<String> = Vec::new();
-    let (mut runs, mut changed) = (0, 0);
-    for spec in cmd::registry().all() {
-        if spec.id.starts_with("file.") || spec.id.starts_with("collab.") {
-            continue;
-        }
-        for (k, j) in junk.iter().enumerate() {
-            for (anchor, focus) in [(Pos::new(1, 0), Pos::new(1, 0)), (Pos::new(1, 2), Pos::new(4, 3)), (Pos::new(0, 0), Pos::new(9, 0))] {
-                let mut with = stamped_sample();
-                let mut plain = Session::sample();
-                plain.script = without_ids(&plain.script);
-                for s in [&mut with, &mut plain] {
-                    s.sel = Selection { anchor, focus };
-                }
-                let (a, b) = (with.run(spec.id, j), plain.run(spec.id, j));
-                runs += 1;
-                changed += usize::from(a.is_ok() && with.can_undo());
-                let same = a.as_ref().ok() == b.as_ref().ok()
-                    && a.is_ok() == b.is_ok()
-                    && without_ids(&with.script) == without_ids(&plain.script)
-                    && with.sel == plain.sel
-                    && with.can_undo() == plain.can_undo()
-                    && with.dirty == plain.dirty;
-                if !same {
-                    diverging.push(format!("{} (params {k})", spec.id));
-                }
-            }
+#[test]
+fn deleting_a_scene_tombstones_it_and_its_ids_are_never_reused() {
+    let mut s = session();
+    let before = ids(&s.script);
+    select(&mut s, (5, 0), (10, 0));
+    run(&mut s, "text.delete", json!({}));
+    assert_eq!(s.script.paras.len(), 10);
+    for gone in &before[5..10] {
+        assert!(s.identity.is_retired(*gone));
+    }
+    assert!(!scene_exists(&s.script, SceneId(before[5])), "the scene no longer exists");
+    for i in 0..30 {
+        caret(&mut s, 1, 0);
+        run(&mut s, "text.insert", json!({"text": "\n"}));
+        assert!(i == 0 || s.script.paras.len() > 10);
+    }
+    let live: HashSet<_> = ids(&s.script).into_iter().collect();
+    for gone in &before[5..10] {
+        assert!(!live.contains(gone), "a retired id is never given to new content");
+    }
+}
+
+// ---- undo, redo ----
+
+#[test]
+fn undo_and_redo_restore_exact_ids_without_minting() {
+    let mut s = session();
+    let start = ids(&s.script);
+    let mut trail = vec![start.clone()];
+    caret(&mut s, 1, 4);
+    run(&mut s, "text.enter", json!({}));
+    trail.push(ids(&s.script));
+    caret(&mut s, 3, 0);
+    run(&mut s, "text.backspace", json!({}));
+    trail.push(ids(&s.script));
+    run(&mut s, "scene.move", json!({"from": 0, "to": 2}));
+    trail.push(ids(&s.script));
+    select(&mut s, (0, 0), (5, 0));
+    run(&mut s, "text.delete", json!({}));
+    trail.push(ids(&s.script));
+    let minted = s.identity_events().len();
+    for want in trail.iter().rev().skip(1) {
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(&ids(&s.script), want);
+        assert_valid(&s);
+    }
+    for want in trail.iter().skip(1) {
+        run(&mut s, "edit.redo", json!({}));
+        assert_eq!(&ids(&s.script), want);
+        assert_valid(&s);
+    }
+    let after = count_events(&s, minted);
+    assert!(!after.iter().any(|e| matches!(e, EventKind::Created { .. } | EventKind::Foreign { .. } | EventKind::Duplicate { .. })), "{after:?}");
+    assert!(after.iter().any(|e| matches!(e, EventKind::Revived { how: Revival::History, .. })));
+}
+
+#[test]
+fn coalesced_typing_and_the_undo_limit_keep_ids_exact() {
+    let mut s = session();
+    let start = ids(&s.script);
+    caret(&mut s, 1, 0);
+    for _ in 0..600 {
+        run(&mut s, "text.enter", json!({}));
+        caret(&mut s, 1, 0);
+    }
+    let end = ids(&s.script);
+    let mut n = 0;
+    while s.can_undo() {
+        run(&mut s, "edit.undo", json!({}));
+        n += 1;
+    }
+    assert_eq!(n, 500, "the undo limit");
+    assert_valid(&s);
+    while s.can_redo() {
+        run(&mut s, "edit.redo", json!({}));
+    }
+    assert_eq!(ids(&s.script), end);
+    assert_ne!(start, end);
+}
+
+#[test]
+fn dictation_is_one_undo_step_with_exact_ids() {
+    let mut s = session();
+    let start = ids(&s.script);
+    caret(&mut s, 2, 3);
+    run(&mut s, "dictation.insert", json!({"text": "She runs new line he waits period"}));
+    assert_valid(&s);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(ids(&s.script), start);
+}
+
+// ---- headings and scenes ----
+
+#[test]
+fn demoting_and_promoting_a_heading_keeps_the_block_and_revives_the_scene() {
+    let mut s = session();
+    let before = ids(&s.script);
+    let scene = SceneId(before[5]);
+    caret(&mut s, 5, 0);
+    run(&mut s, "element.action", json!({}));
+    assert_eq!(ids(&s.script), before, "the block keeps its id");
+    assert!(!scene_exists(&s.script, scene), "the scene ceased to exist");
+    assert_eq!(s.scene_id_of(6), Some(SceneId(before[0])), "its blocks join the previous scene");
+    run(&mut s, "element.sceneHeading", json!({}));
+    assert!(scene_exists(&s.script, scene), "the same scene id is back");
+    caret(&mut s, 7, 0);
+    run(&mut s, "element.sceneHeading", json!({}));
+    assert_eq!(s.scene_id_of(7), Some(SceneId(before[7])), "a scene is born with the id of its block");
+    assert_eq!(events(&s).len(), 1, "no mint, no retirement");
+}
+
+#[test]
+fn merging_a_heading_into_the_previous_block_dissolves_its_scene() {
+    let mut s = session();
+    let before = ids(&s.script);
+    let scene = SceneId(before[5]);
+    caret(&mut s, 5, 0);
+    run(&mut s, "text.backspace", json!({}));
+    assert!(!scene_exists(&s.script, scene));
+    assert_eq!(s.scene_id_of(4), Some(SceneId(before[0])));
+    assert!(s.identity.is_retired(before[5]));
+    assert_valid(&s);
+}
+
+#[test]
+fn renumbering_scenes_never_changes_scene_ids() {
+    let mut s = session();
+    let before = ids(&s.script);
+    run(&mut s, "scene.numberAll", json!({}));
+    assert_eq!(ids(&s.script), before);
+    run(&mut s, "scene.setNumber", json!({"index": 1, "number": "12A"}));
+    assert_eq!(ids(&s.script), before);
+    run(&mut s, "scene.clearNumbers", json!({}));
+    assert_eq!(ids(&s.script), before);
+    assert_eq!(events(&s).len(), 1);
+}
+
+// ---- commands that replace or recreate paragraphs ----
+
+#[test]
+fn replacing_the_whole_script_inside_a_command_falls_back_to_the_content_matcher() {
+    let mut s = session();
+    let before = ids(&s.script);
+    let mut text = run(&mut s, "document.fountain", json!({}))["text"].as_str().unwrap().to_string();
+    text = text.replace("The kettle whistles.", "The kettle screams.");
+    run(&mut s, "document.setFountain", json!({"text": text}));
+    assert_valid(&s);
+    let after = ids(&s.script);
+    let kept: usize = after.iter().filter(|i| before.contains(i)).count();
+    assert!(kept >= 12, "unchanged blocks keep their ids ({kept} of 15)");
+    for (i, p) in s.script.paras.iter().enumerate() {
+        if let Some(j) = before.iter().position(|b| Some(*b) == p.id) {
+            assert_eq!(p.text, story().paras[j].text, "an id never moves to other content (para {i})");
         }
     }
-    diverging.sort();
-    diverging.dedup();
-    assert!(runs > 1000 && changed > 100, "{runs} runs, {changed} that edited the script");
-    assert_eq!(diverging, Vec::<String>::new(), "commands whose behaviour depends on ids");
+    assert!(!before.contains(&after[2]) || s.script.paras[2].text == "Mara pours the coffee.");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(ids(&s.script), before);
+}
+
+#[test]
+fn set_fdx_keeps_the_ids_of_unchanged_blocks() {
+    let mut s = session();
+    let before = ids(&s.script);
+    let xml = run(&mut s, "document.fdx", json!({}))["xml"].as_str().unwrap().to_string();
+    run(&mut s, "document.setFdx", json!({"xml": xml}));
+    assert_valid(&s);
+    assert_eq!(ids(&s.script), before, "same content: same ids");
+}
+
+#[test]
+fn a_failing_command_changes_nothing_ids_included() {
+    let mut s = session();
+    let before = s.script.clone();
+    let events_before = events(&s);
+    let reg = Registry::new(vec![CommandSpec::new("test.splitThenFail", "x", "x", |s, _| {
+        s.script.split(Pos::new(1, 3), Element::Action).unwrap();
+        s.script.paras[0].id = None;
+        Err(CmdError::Failed("boom".into()))
+    })]);
+    s.registry = Arc::new(reg);
+    assert!(s.run("test.splitThenFail", &json!({})).is_err());
+    assert_eq!(s.script, before, "script and ids are as they were");
+    assert_eq!(events(&s), events_before);
+    assert!(!s.can_undo());
+}
+
+#[test]
+fn a_command_that_panics_changes_nothing_ids_included() {
+    let mut s = session();
+    let before = s.script.clone();
+    s.registry = Arc::new(Registry::new(vec![CommandSpec::new("test.panic", "x", "x", |s, _| {
+        s.script.paras.remove(2);
+        panic!("boom")
+    })]));
+    assert!(s.run("test.panic", &json!({})).is_err());
+    assert_eq!(s.script, before);
+}
+
+#[test]
+fn track_change_reject_revives_the_same_ids() {
+    let mut s = session();
+    s.author = "Ana".into();
+    let before = ids(&s.script);
+    run(&mut s, "track.toggle", json!({"on": true}));
+    let end = s.script.paras[2].text.len();
+    select(&mut s, (1, 0), (2, end));
+    run(&mut s, "text.delete", json!({}));
+    assert!(s.identity.is_retired(before[2]), "the deleted block is retired while the deletion is tracked");
+    run(&mut s, "track.rejectAll", json!({}));
+    assert_eq!(s.script.paras.len(), 15);
+    let after = ids(&s.script);
+    assert_eq!(after, before, "rejecting the deletion brings the same ids back");
+    assert!(events(&s).iter().any(|e| matches!(e, EventKind::Revived { id, how: Revival::Fingerprint } if *id == before[2])));
+    assert!(!s.identity.is_retired(before[2]));
+}
+
+#[test]
+fn rejecting_a_tracked_join_revives_the_absorbed_block() {
+    let mut s = session();
+    s.author = "Ana".into();
+    let before = ids(&s.script);
+    run(&mut s, "track.toggle", json!({"on": true}));
+    caret(&mut s, 2, 0);
+    run(&mut s, "text.backspace", json!({}));
+    run(&mut s, "track.rejectAll", json!({}));
+    assert_eq!(ids(&s.script), before);
+}
+
+// ---- ambiguity and history ----
+
+/// A test-only command that clones paragraph 1 right after itself, as an unmanaged clone path would.
+fn clone_registry() -> Arc<Registry> {
+    let mut specs = cmd::registry().all().to_vec();
+    specs.push(CommandSpec::new("test.cloneBlock", "x", "x", |s, _| {
+        let p = s.script.paras[1].clone();
+        s.script.paras.insert(2, p);
+        Ok(json!({}))
+    }));
+    Arc::new(Registry::new(specs))
+}
+
+#[test]
+fn an_uninstrumented_clone_path_is_resolved_by_context_or_flagged() {
+    let mut s = session();
+    s.registry = clone_registry();
+    let before = ids(&s.script);
+    let n = s.identity_events().len();
+    run(&mut s, "test.cloneBlock", json!({}));
+    assert_valid(&s);
+    let after = ids(&s.script);
+    assert_ne!(after[1], after[2]);
+    let ev = count_events(&s, n);
+    assert!(ev.iter().any(|e| matches!(e, EventKind::Ambiguous { old: Some(o), .. } if *o == before[1])), "adjacent identical copies cannot be told apart: {ev:?}");
+    assert!(s.identity.is_retired(before[1]), "the original id is retained as a tombstone");
+    assert!(!after.contains(&before[1]));
+}
+
+#[test]
+fn a_clone_with_different_content_keeps_the_id_on_the_original_position() {
+    let mut s = session();
+    let mut specs = cmd::registry().all().to_vec();
+    specs.push(CommandSpec::new("test.cloneFar", "x", "x", |s, _| {
+        let mut p = s.script.paras[1].clone();
+        p.text.push('!');
+        s.script.paras.insert(9, p);
+        Ok(json!({}))
+    }));
+    s.registry = Arc::new(Registry::new(specs));
+    let before = ids(&s.script);
+    run(&mut s, "test.cloneFar", json!({}));
+    assert_valid(&s);
+    assert_eq!(s.script.paras[1].id, Some(before[1]), "the occurrence at the old position keeps the id");
+    assert!(!before.contains(&s.script.paras[9].id.unwrap()));
+}
+
+#[test]
+fn undoing_an_ambiguous_clone_restores_the_original_ids() {
+    let mut s = session();
+    s.registry = clone_registry();
+    let before = ids(&s.script);
+    run(&mut s, "test.cloneBlock", json!({}));
+    let cloned = ids(&s.script);
+    assert!(!cloned.contains(&before[1]), "ambiguity: neither copy keeps the id");
+    let n = s.identity_events().len();
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(ids(&s.script), before, "the exact original ids are back");
+    let ev = count_events(&s, n);
+    assert!(ev.contains(&EventKind::Revived { id: before[1], how: Revival::History }), "{ev:?}");
+    assert!(!ev.iter().any(|e| matches!(e, EventKind::Foreign { .. } | EventKind::Created { .. })), "restoration is trusted, never foreign: {ev:?}");
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(ids(&s.script), cloned, "redo restores the ids of the clone");
+    assert_valid(&s);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(ids(&s.script), before);
+}
+
+#[test]
+fn a_script_edited_outside_a_command_is_stamped_late_and_flagged() {
+    let mut s = session();
+    s.script.paras.push(Para::new(Element::Action, "Pushed from outside."));
+    caret(&mut s, 1, 1);
+    run(&mut s, "text.insert", json!({"text": "x"}));
+    assert_valid(&s);
+    assert!(events(&s).iter().any(|e| matches!(e, EventKind::LateStamp { count: 1 })));
+    let after = ids(&s.script);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.script.paras.len(), 16);
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(ids(&s.script), after);
+}
+
+#[test]
+fn a_no_op_command_keeps_the_ids_and_adds_no_undo_step() {
+    let mut s = session();
+    let before = ids(&s.script);
+    run(&mut s, "scene.numberAll", json!({}));
+    run(&mut s, "scene.clearNumbers", json!({}));
+    let _ = s.run("edit.replace", &json!({"find": "zzzzzz", "replace": "y"}));
+    assert_eq!(ids(&s.script), before);
 }
 
 // ---- collaboration entry point ----
 
-/// Consequence to know: a remote script that differs only by ids is not "no change": it replaces
-/// the local script (ids included) and marks it dirty.
 #[test]
-fn apply_remote_with_an_id_only_difference_replaces_the_script_and_marks_it_dirty() {
-    let mut s = stamped_sample();
-    s.dirty = false;
+fn apply_remote_keeps_ids_and_rebases_undo_snapshots_with_ids() {
+    let mut s = session();
+    let before = ids(&s.script);
+    caret(&mut s, 1, 0);
+    run(&mut s, "text.insert", json!({"text": "A"}));
+    let mut remote = s.script.clone();
+    remote.paras[4].text.push('!');
+    s.apply_remote(remote);
+    assert_eq!(ids(&s.script), before);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(ids(&s.script), before);
+    assert!(s.script.paras[4].text.ends_with('!'), "the remote edit survives my undo");
+}
+
+#[test]
+fn apply_remote_adopts_ids_from_the_host_and_completes_the_ones_it_lacks() {
+    let mut s = session();
+    let mut remote = s.script.clone();
+    let host_id = BlockId(0xbeef);
+    let mut extra = Para::new(Element::Action, "Added by the host.");
+    extra.id = Some(host_id);
+    remote.paras.insert(3, extra);
+    remote.paras.insert(5, Para::new(Element::Action, "No id from this peer."));
+    s.apply_remote(remote);
+    assert_valid(&s);
+    assert_eq!(s.script.paras[3].id, Some(host_id), "an id from the host is adopted");
+    assert!(events(&s).iter().any(|e| matches!(e, EventKind::Adopted { id } if *id == host_id)));
+    assert!(events(&s).iter().any(|e| matches!(e, EventKind::MissingIdOnLoad { .. })));
+}
+
+#[test]
+fn an_id_less_peer_does_not_strip_ids_from_unchanged_blocks() {
+    let mut s = session();
+    let before = ids(&s.script);
     let mut remote = s.script.clone();
     for p in &mut remote.paras {
         p.id = None;
     }
     s.apply_remote(remote);
-    assert!(s.dirty);
-    assert!(s.script.paras.iter().all(|p| p.id.is_none()), "the id-less remote script won");
+    assert_eq!(ids(&s.script), before, "unchanged non-empty blocks are matched by content and position");
 }
 
 #[test]
-fn apply_remote_keeps_ids_and_rebases_undo_snapshots_with_ids() {
-    let mut s = stamped_sample();
-    caret(&mut s, 3, 0);
-    run(&mut s, "text.insert", json!({"text": "Local "}));
-    let mut remote = s.script.clone();
-    remote.insert_text(Pos::new(1, 0), "Remote ").unwrap();
-    let remote_text = remote.paras[1].text.clone();
-    let local_text = s.script.paras[3].text.clone();
-    s.apply_remote(remote);
-    assert_eq!(ids(&s.script).iter().filter(|i| i.is_some()).count(), s.script.paras.len());
-    assert_eq!(s.script.paras[1].text, remote_text);
-    assert_eq!(s.script.paras[3].text, local_text);
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(s.script.paras[1].text, remote_text, "undo only undoes the local edit");
-    assert_ne!(s.script.paras[3].text, local_text);
-    assert_eq!(s.script.paras[3].id, Some(BlockId(BASE + 3)));
-    assert!(duplicates(&s.script).is_empty());
-}
-
-// ---- the stamper (condition 2) ----
-
-#[cfg(feature = "identity-stamp")]
-mod stamper {
-    use super::*;
-
-    #[test]
-    fn every_paragraph_has_a_unique_uuid_v7_after_a_command() {
-        let mut s = Session::sample();
-        for p in &mut s.script.paras {
-            p.id = None;
-        }
-        caret(&mut s, 3, 1);
-        run(&mut s, "text.insert", json!({"text": "x"}));
-        run(&mut s, "text.enter", json!({}));
-        assert!(s.script.paras.iter().all(|p| p.id.is_some()));
-        assert!(duplicates(&s.script).is_empty());
-        for p in &s.script.paras {
-            let text = p.id.unwrap().to_string();
-            assert_eq!(text.as_bytes()[14], b'7', "{text}: version nibble of a UUIDv7");
-        }
-    }
-
-    /// Consequence to know: stamping on the first command changes the document even when the
-    /// command fails, so a snapshot taken before is no longer equal. Stamping at open avoids it.
-    #[test]
-    fn lazy_stamping_makes_a_failed_command_look_like_a_change() {
-        let mut s = Session::sample();
-        for p in &mut s.script.paras {
-            p.id = None;
-        }
-        let before = s.script.clone();
-        assert!(s.run("no.such.command", &json!({})).is_err());
-        assert_eq!(s.script, before, "an unknown command is rejected before anything runs");
-        assert!(s.run("element.set", &json!({"element": "bogus"})).is_err());
-        assert_ne!(s.script, before);
-        assert!(s.script.paras.iter().all(|p| p.id.is_some()));
-        let mut eager = before.clone();
-        for (i, p) in eager.paras.iter_mut().enumerate() {
-            p.id = Some(BlockId(i as u128 + 1));
-        }
-        let mut t = Session::new(eager.clone());
-        assert!(t.run("element.set", &json!({"element": "bogus"})).is_err());
-        assert_eq!(t.script, eager, "stamped at open: a failing command changes nothing");
-    }
+fn history_cause_is_trusted() {
+    let mut s = session();
+    let mut old = s.script.clone();
+    let mut new = old.clone();
+    new.paras[2].id = Some(BlockId(0xabc));
+    s.identity.complete(&mut old, &mut new, Cause::History);
+    assert_eq!(new.paras[2].id, Some(BlockId(0xabc)), "an id restored from history is adopted, never refused");
 }
