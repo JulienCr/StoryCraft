@@ -19,6 +19,7 @@
 | **D-011** | `craft-libs` s'intègre de façon **sélective** | Décalage egui, risques de duplication | Retenue |
 | **D-012** | Pas de rebranding massif des crates `scriptcraft-*` pour l'instant | Simplifier les mises à jour upstream | Retenue |
 | **D-013** | Synchronisation amont via Git merge sur branche dédiée | Historique préservé, revue et tests | Retenue |
+| **D-014** | Identité portée par un champ opaque `id` sur `Para` amont, état d'identité (tombstones, ambiguïtés, journal) dans StoryCraft | Porteur stable sans pile d'indices parallèle ; porte SC-004a passée (PR #20), réserves reprises par SC-004 | Retenue (ADR-001) |
 
 Aucune des décisions ci-dessus ne signifie que chaque fonction mentionnée est déjà implémentée. **« Retenue » est une décision d'architecture/produit**, pas un statut de livraison.
 
@@ -26,7 +27,7 @@ Aucune des décisions ci-dessus ne signifie que chaque fonction mentionnée est 
 
 | Question | Options raisonnables | Décision provisoire / expérience requise | Deadline logique |
 | --- | --- | --- | --- |
-| **Q-001 Identifiants** | Champs `Para`, registre annexe, hybride événementiel | Registre hors `Para` + commandes traçables en premier ; tests undo/collab | Avant E02 |
+| **Q-001 Identifiants** | Champs `Para`, registre annexe, hybride événementiel | Tranché 2026-11-27 : champ `id: Option<BlockId>` sur `Para` + registre StoryCraft (ADR-001, PR #6/#20) | Avant E02 |
 | **Q-002 Édition source lossless** | CST lossless, patch minimal, double représentation | Tester patch minimal et parser lossless auxiliaire sans casser ScriptCraft | Avant E03 |
 | **Q-003 Projet** | Dossier `.storycraft/`, archive, document + sidecar | Dossier lisible et portable avec manifest + SQLite ; tester migrations | Avant E04 |
 | **Q-004 Undo transversal** | Snapshot entier, événements, transaction composite | Commandes avec patch compensatoire; tester scénario + bible dans même action | Avant E04 |
