@@ -119,6 +119,7 @@ impl Project {
 
     /// Write the autosave of `doc_id`, built on the document's current revision.
     pub fn write_autosave(&self, doc_id: &str, req: &SaveRequest) -> Result<()> {
+        self.ensure_writable()?;
         let state = self.doc_state(doc_id)?;
         let rec = AutosaveRecord {
             project_id: self.project_id().to_string(),
@@ -139,6 +140,7 @@ impl Project {
     }
 
     pub fn discard_autosave(&self, doc_id: &str) -> Result<bool> {
+        self.ensure_writable()?;
         remove(self.autosave_root()?, self.project_id(), doc_id)
     }
 }

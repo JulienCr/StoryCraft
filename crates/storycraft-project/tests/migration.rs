@@ -203,8 +203,9 @@ fn a_migrated_project_saves_normally() {
     assert_eq!(read_target(dir.path()), Some(new_text()));
 }
 
+/// X4 (ADR-003 section 11.2).
 #[test]
-fn a_database_that_is_not_ours_is_reported_corrupt() {
+fn a_garbled_database_is_reported_as_corrupt_not_opened() {
     let dir = tempfile::tempdir().unwrap();
     v1_package(dir.path());
     let big = fs::read(dir.path().join(DB_FILE)).unwrap();

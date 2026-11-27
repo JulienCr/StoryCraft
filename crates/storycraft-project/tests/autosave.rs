@@ -86,12 +86,13 @@ fn autosave_names_are_validated_and_the_directory_must_be_set() {
 }
 
 #[test]
-fn an_autosave_works_on_a_package_opened_read_only() {
+fn a_package_opened_read_only_neither_writes_nor_discards_autosaves() {
     let dir = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     drop(seeded(dir.path()));
     let mut p = Project::open(dir.path(), &OpenOptions { read_only: true, ..OpenOptions::default() }).unwrap();
     p.set_autosave_dir(data.path());
-    p.write_autosave(DOC, &unsaved_edit()).unwrap();
-    assert!(p.read_autosave(DOC).unwrap().is_some());
+    assert!(matches!(p.write_autosave(DOC, &unsaved_edit()), Err(Error::ReadOnlyProject)));
+    assert!(matches!(p.discard_autosave(DOC), Err(Error::ReadOnlyProject)));
+    assert_eq!(p.read_autosave(DOC).unwrap(), None);
 }

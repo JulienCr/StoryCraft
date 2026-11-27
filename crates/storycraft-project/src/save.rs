@@ -270,7 +270,7 @@ impl Project {
             let kind = if observed.as_deref() == Some(journal.after.as_str()) { RecoveryAction::Finished } else { RecoveryAction::Redone };
             match self.complete(&journal) {
                 Ok(()) => report.actions.push((id, kind)),
-                Err(Error::Diverged { .. }) => report.actions.push((id, RecoveryAction::Diverged)),
+                Err(Error::Diverged { .. } | Error::ExternalChange { .. }) => report.actions.push((id, RecoveryAction::Diverged)),
                 Err(e) => return Err(e),
             }
         }
@@ -290,9 +290,7 @@ impl Project {
 
     /// Delete the pristine copy once the author confirmed the lossy save or the session ended cleanly.
     pub fn discard_pristine(&self, doc_id: &str) -> Result<bool> {
-        if self.read_only {
-            return Err(Error::ReadOnlyProject);
-        }
+        self.ensure_writable()?;
         crate::ids::validate_id("document id", doc_id)?;
         match fs::remove_file(self.root.join(pristine_rel(doc_id))) {
             Ok(()) => Ok(true),
@@ -370,14 +368,21 @@ impl Project {
             if let Some(dir) = target.parent() {
                 fs::create_dir_all(dir)?;
             }
-            self.write_document(&target, &j.text)?;
+            match self.write_document(&target, &j.text, j.before.as_deref()) {
+                Err(e @ Error::ExternalChange { .. }) => {
+                    self.set_diverged(j)?;
+                    return Err(e);
+                }
+                other => other?,
+            }
             reach(&mut self.fault, Step::DirSynced)?;
         } else {
             return self.mark_diverged(j);
         }
+        // Stat first, then hash: the cached mtime belongs to our bytes or is dropped (ADR-003 section 12).
         let md = fs::metadata(&target)?;
-        // A stat cache entry is only trusted when the size is the one we wrote.
-        let (size, mtime) = (md.len() as i64, if md.len() == j.text.len() as u64 { mtime_ns(&md) } else { 0 });
+        let ours = md.len() == j.text.len() as u64 && hash_file(&target)?.as_deref() == Some(j.after.as_str());
+        let (size, mtime) = (md.len() as i64, if ours { mtime_ns(&md) } else { 0 });
 
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let n = tx.execute(
@@ -410,11 +415,30 @@ impl Project {
         reach(&mut self.fault, Step::Committed)
     }
 
-    /// `atomic_write` of the document, with the crash points that live inside it armed when asked.
-    fn write_document(&mut self, target: &Path, bytes: &[u8]) -> Result<()> {
+    /// `atomic_write_with` of the document. The last check re-hashes the target after the temporary is
+    /// flushed and refuses to replace a file that is no longer `before` (ADR-003 section 10.2 step 4).
+    fn write_document(&mut self, target: &Path, bytes: &[u8], before: Option<&str>) -> Result<()> {
         #[cfg(feature = "fault-injection")]
         let armed = crate::fault_fs::arm(&self.fault, target);
-        let result = atomic_write(target, bytes);
+        #[cfg(feature = "fault-injection")]
+        let pause = self.replace_hook.take();
+        let changed: std::cell::RefCell<Option<Option<String>>> = std::cell::RefCell::new(None);
+        let result = storycraft_fs::atomic_write_with(target, bytes, || {
+            #[cfg(feature = "fault-injection")]
+            if let Some(hook) = pause {
+                hook();
+            }
+            let io = |source| storycraft_fs::WriteError::Io { path: target.to_path_buf(), source };
+            let found = hash_file(target).map_err(io)?;
+            if found.as_deref() != before {
+                *changed.borrow_mut() = Some(found);
+                return Err(io(std::io::Error::other("the target changed since it was read")));
+            }
+            Ok(())
+        });
+        if let Some(found) = changed.into_inner() {
+            return Err(Error::ExternalChange { expected: before.map(str::to_string), found });
+        }
         #[cfg(feature = "fault-injection")]
         if let Some(armed) = armed
             && let Err(storycraft_fs::WriteError::Io { source, .. }) = &result
@@ -426,8 +450,13 @@ impl Project {
         Ok(result?)
     }
 
-    fn mark_diverged(&mut self, j: &Journal) -> Result<()> {
+    fn set_diverged(&self, j: &Journal) -> Result<()> {
         self.conn.execute("UPDATE save_journal SET state = 'diverged' WHERE doc_id = ?1", [&j.doc_id])?;
+        Ok(())
+    }
+
+    fn mark_diverged(&mut self, j: &Journal) -> Result<()> {
+        self.set_diverged(j)?;
         Err(Error::Diverged { doc_id: j.doc_id.clone() })
     }
 

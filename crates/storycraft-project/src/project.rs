@@ -92,6 +92,8 @@ pub struct Project {
     pub(crate) migrations: &'static [Migration],
     pub(crate) autosave_dir: Option<PathBuf>,
     pub(crate) fault: crate::fault::Slot,
+    #[cfg(feature = "fault-injection")]
+    pub(crate) replace_hook: Option<Box<dyn FnOnce()>>,
 }
 
 impl Project {
@@ -152,7 +154,7 @@ impl Project {
         }
         let mut project = Project::assemble(root, conn, manifest, opts, false);
         if migrated {
-            project.write_manifest_checkpoint()?;
+            project.checkpoint_manifest()?;
         }
         Ok(project)
     }
@@ -168,6 +170,8 @@ impl Project {
             migrations: opts.migrations,
             autosave_dir: None,
             fault: Default::default(),
+            #[cfg(feature = "fault-injection")]
+            replace_hook: None,
         }
     }
 
@@ -293,6 +297,12 @@ impl Project {
 
     /// Refresh the manifest's document list and hash hints from the database.
     pub fn write_manifest_checkpoint(&mut self) -> Result<()> {
+        self.ensure_writable()?;
+        self.checkpoint_manifest()
+    }
+
+    /// The ungated write: `open` stamps the manifest after a migration, before recovery has run.
+    fn checkpoint_manifest(&mut self) -> Result<()> {
         if self.read_only {
             return Err(Error::ReadOnlyProject);
         }
@@ -315,6 +325,13 @@ impl Project {
     #[cfg(feature = "fault-injection")]
     pub fn inject_fault(&mut self, fault: Option<crate::fault::Fault>) {
         self.fault = fault;
+    }
+
+    /// Run `hook` once, between the flush of the temporary file and its rename onto the document
+    /// (`fault-injection` only): the window in which another program can overwrite the target.
+    #[cfg(feature = "fault-injection")]
+    pub fn inject_before_replace(&mut self, hook: impl FnOnce() + 'static) {
+        self.replace_hook = Some(Box::new(hook));
     }
 }
 

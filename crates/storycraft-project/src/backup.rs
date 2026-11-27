@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::ids::validate_id;
 use crate::project::Project;
 use crate::schema::backup_database;
@@ -48,9 +48,7 @@ impl Project {
     /// Rotate the text copies of `doc_id`: the `keep_recent` newest, then the newest of each of the last
     /// `daily_days` days. Files that do not follow the naming scheme are left alone. Returns what was removed.
     pub fn rotate_text_backups(&self, doc_id: &str, policy: &BackupPolicy, now_ms: i64) -> Result<Vec<PathBuf>> {
-        if self.read_only {
-            return Err(Error::ReadOnlyProject);
-        }
+        self.ensure_writable()?;
         validate_id("document id", doc_id)?;
         let dir = self.root.join("backups").join("texts").join(doc_id);
         let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(Vec::new()) };
@@ -78,9 +76,7 @@ impl Project {
     /// Take a `VACUUM INTO` snapshot unless one younger than a day exists, then keep the newest few.
     /// Returns the new snapshot, if one was taken.
     pub fn snapshot_database(&self, policy: &BackupPolicy, now_ms: i64) -> Result<Option<PathBuf>> {
-        if self.read_only {
-            return Err(Error::ReadOnlyProject);
-        }
+        self.ensure_writable()?;
         let dir = self.root.join("backups").join("db");
         let existing = |dir: &std::path::Path| -> Vec<(i64, PathBuf)> {
             let mut v: Vec<_> = std::fs::read_dir(dir)

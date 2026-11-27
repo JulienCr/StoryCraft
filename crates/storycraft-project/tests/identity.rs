@@ -15,8 +15,9 @@ fn err_text(r: Result<(), Error>) -> String {
     r.expect_err("must be refused").to_string()
 }
 
+/// X6 (ADR-003 section 11.2).
 #[test]
-fn x6_identity_guards_reject_silent_loss_and_reuse() {
+fn identity_guards_reject_silent_loss_and_reuse() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = seeded(dir.path());
 
