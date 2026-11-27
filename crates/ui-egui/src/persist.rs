@@ -344,7 +344,7 @@ mod tests {
     #[test]
     fn prefs_recovery_backups() {
         let dir = tmp("state");
-        let folders = scriptcraft_control_key::Folders { config: Some(dir.clone()), data: Some(dir.clone()), rule: "test".into(), legacy: None };
+        let folders = scriptcraft_control_key::Folders { config: Some(dir.clone()), data: Some(dir.clone()), rule: "test".into(), legacy: None, ..Default::default() };
         let (mut store, report) = open_settings(&folders);
         assert!(!report.has_problems());
         assert_eq!(store.get(), &Prefs::default());
@@ -409,6 +409,7 @@ mod tests {
             data: Some(dir.join("data")),
             rule: "test".into(),
             legacy: Some(old.clone()),
+            ..Default::default()
         };
         let (store, report) = open_settings(&folders);
         assert!(matches!(report.source, craft_settings::Source::Legacy(_)), "{report:?}");
@@ -421,7 +422,7 @@ mod tests {
         assert!(old.join(LEGACY_PREFS).exists(), "the old file is left in place");
         assert!(parse_legacy_prefs(b"not json").is_err());
         // Isolated (no config folder): nothing is read or written.
-        let iso = scriptcraft_control_key::Folders { config: None, data: None, rule: "isolated".into(), legacy: Some(old) };
+        let iso = scriptcraft_control_key::Folders { config: None, data: None, rule: "isolated".into(), legacy: Some(old), ..Default::default() };
         let (mut store, _) = open_settings(&iso);
         assert!(!store.is_persistent());
         assert_eq!(store.get(), &Prefs::default());

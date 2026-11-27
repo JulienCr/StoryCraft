@@ -172,7 +172,7 @@ fn main() -> eframe::Result<()> {
                 app.resume_open(f);
             }
             app.dark = cc.egui_ctx.system_theme() == Some(egui::Theme::Dark);
-            let folders = scriptcraft_control_key::folders(config_dir);
+            let folders = scriptcraft_control_key::folders_migrated(config_dir);
             let data = folders.data.clone();
             app = app.with_folders(folders);
             // Read aloud with the system's voices (and whisper.cpp dictation when installed).

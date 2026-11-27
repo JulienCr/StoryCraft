@@ -364,7 +364,7 @@ impl ScriptApp {
 
     /// Keep settings and data in one folder (tests, demos).
     pub fn with_state_dir(self, dir: std::path::PathBuf) -> Self {
-        self.with_folders(scriptcraft_control_key::Folders { config: Some(dir.clone()), data: Some(dir), rule: "override".into(), legacy: None })
+        self.with_folders(scriptcraft_control_key::Folders { config: Some(dir.clone()), data: Some(dir), rule: "override".into(), legacy: None, ..Default::default() })
     }
 
     /// Show loaded settings.
