@@ -85,6 +85,12 @@ fn file_name(path: &std::path::Path) -> String {
     path.file_name().and_then(|n| n.to_str()).unwrap_or("the file").to_string()
 }
 
+/// Write the script, native data included, to `path` as FDX. A project never saves elsewhere than its own folder: it exports a copy.
+pub fn save_fdx_copy(app: &mut ScriptApp, path: &str) -> Result<Value, CmdError> {
+    let id = if app.session.project_root().is_some() { "file.exportFdx" } else { "file.saveAs" };
+    app.execute(id, json!({"path": path}))
+}
+
 /// What an answer does, by button index (the buttons are listed in [`buttons`]).
 pub fn answer(app: &mut ScriptApp, choice: usize) {
     let Some(w) = app.fountain.waiting.take() else { return };
@@ -119,7 +125,7 @@ pub fn answer(app: &mut ScriptApp, choice: usize) {
         (Pending::NativeFields { path, .. }, 0) => {
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
             if let Some(fdx) = app.pick(true, "Save Script", &["fdx"], &format!("{stem}.fdx")) {
-                let _ = app.execute("file.saveAs", json!({"path": fdx}));
+                let _ = save_fdx_copy(app, &fdx);
             }
         }
         (Pending::NativeFields { .. }, 1) => retry(app, "allowNative", json!(true)),

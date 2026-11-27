@@ -197,3 +197,15 @@ fn collaboration_is_refused_while_a_project_is_open() {
     assert!(h.state().status_message().unwrap_or("").contains("project"), "{:?}", h.state().status_message());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_fdx_answer_of_the_native_data_dialog_works_inside_a_project() {
+    let dir = scratch("fdx");
+    let (mut h, root) = project_window(&dir);
+    let fdx = dir.join("copy.fdx");
+    assert!(h.state_mut().execute("file.saveAs", json!({"path": fdx.to_str().unwrap()})).is_err(), "a project never saves as elsewhere");
+    fountain_dialogs::save_fdx_copy(h.state_mut(), fdx.to_str().unwrap()).unwrap();
+    assert!(std::fs::read_to_string(&fdx).unwrap().contains("FinalDraft"), "the copy is an FDX");
+    assert_eq!(h.state().session.project_root().as_deref(), Some(root.as_path()), "the project stays open");
+    let _ = std::fs::remove_dir_all(&dir);
+}
