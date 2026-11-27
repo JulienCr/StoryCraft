@@ -1,10 +1,10 @@
 # ADR-004 : Annulation transversale (texte, identité, bible, notes, propositions IA)
 
-- **Statut :** Proposé
+- **Statut :** Accepté (2026-11-27, orchestrateur)
 - **Date :** 2026-11-27
 - **Tâche :** SC-008b · **Questions :** Q-004 · **Exigences :** UX-014, ARCH-010, ARCH-012, ARCH-021, AI-032, AI-072, DATA-003, DATA-007, DATA-021, DATA-024, DATA-025, DATA-031, QA-010, QA-020
 - **Code cité :** commit `f5dc34b` de `main` (`fichier:ligne` dérivent avec les merges upstream).
-- **Preuve :** spike [`poc/undo-spike/`](../../poc/undo-spike/) (crate autonome, 25 tests, Windows 11 seulement) et patch validé [`poc/undo-spike/upstream/engine-undo-groups.patch`](../../poc/undo-spike/upstream/engine-undo-groups.patch).
+- **Preuve :** spike [`poc/undo-spike/`](../../poc/undo-spike/) (crate autonome, 26 tests, Windows 11 seulement) et patch validé [`poc/undo-spike/upstream/engine-undo-groups.patch`](../../poc/undo-spike/upstream/engine-undo-groups.patch).
 - **ADR voisins :** [ADR-001](ADR-001-document-identity.md) (identité, accepté), [ADR-002](ADR-002-lossless-fountain.md) (Fountain sans perte), [ADR-003](ADR-003-project-package.md) (paquet de projet, §16 « exigences sur ADR-004 »).
 
 ## Contexte
@@ -67,19 +67,19 @@ Quatre options, plus une variante de la troisième. « Amont » compte les ligne
 - *Coûte* : il faut un inverse exact pour une centaine de commandes mutantes (ADR-001 en compte ≈ 100, dont une vingtaine structurelles), et chaque commande amont future. C'est refaire l'historique amont : fusions upstream douloureuses, risque de régression sur la frappe (QA-020). **Écartée** : aucune exigence de la spec n'impose cette réécriture.
 
 **3. Transaction composite enveloppant la commande et les patchs des stores comme un seul pas.** Deux réalisations :
-- **3a. Pile parallèle côté StoryCraft**, alignée sur celle de `Session` (une entrée par pas amont), le serveur d'actions routant `edit.undo`. Zéro ligne amont, mais l'alignement par index est exactement le piège que l'amont n'évite pas lui-même : **mesuré** sur le vrai moteur, une dictée prend 4 pas d'annulation au lieu de 1 quand l'historique est plein, parce que `squash_history` lit une longueur que l'élagage fait stagner ([issue #37](https://github.com/JulienCr/StoryCraft/issues/37)). Une pile parallèle hériterait du même défaut à chaque élagage, `replace_script` ou `rebase_history` qu'elle ne verrait pas.
+- **3a. Pile parallèle côté StoryCraft**, alignée sur celle de `Session` (une entrée par pas amont), le serveur d'actions routant `edit.undo`. Zéro ligne amont, mais l'alignement par index est exactement le piège que l'amont n'évite pas lui-même : **mesuré** sur le vrai moteur, une dictée prend 4 pas d'annulation au lieu de 1 quand l'historique est plein, parce que `squash_history` lit une longueur que l'élagage fait stagner ([issue #37](https://github.com/JulienCr/StoryCraft/issues/37) ; preuve rejouable : `poc/undo-spike/tests/upstream_issue_37.rs`). Une pile parallèle hériterait du même défaut à chaque élagage, `replace_script` ou `rebase_history` qu'elle ne verrait pas.
 - **3b. Un seul pas porte les patchs** : voir l'option 4, qui en est la forme retenue.
 
 **4. Hybride : instantanés pour le script (amont conservé), patchs pour les stores StoryCraft, dans la même entrée.** Chaque pas de la pile amont peut porter un **effet latéral** : une paire de patchs `{ forward, inverse }`. Les actions composites sont des groupes : un seul pas, tout ou rien.
 - *Garantit* : un historique unique et chronologique ; exactitude (inverse dérivé des lignes observées) ; mémoire proportionnelle aux lignes touchées ; les ajouts hors pile survivent ; aucun chemin d'annulation à contourner (le pas porte son effet).
-- *Coûte* : ≈ 82 lignes amont, additives (mesuré, § Conséquences) ; une discipline sur les écrivains (règle d'appartenance des tables, § Décision 3) ; une garde sur les lignes modifiées ailleurs (conflit d'undo).
+- *Coûte* : ≈ 95 lignes amont ajoutées et 6 retirées, additives (mesuré par `git apply --numstat`, § Conséquences) ; une discipline sur les écrivains (règle d'appartenance des tables, § Décision 3) ; une garde sur les lignes modifiées ailleurs (conflit d'undo).
 
 | | 1 Instantanés | 2 Journal total | 3a Pile parallèle | **4 Hybride** |
 | --- | --- | --- | --- | --- |
 | Un seul historique chronologique | oui | oui | non (deux, à aligner) | **oui** |
 | Poids d'un pas | taille des stores | lignes touchées | lignes touchées | **lignes touchées** (1 761 octets pour un renommage, contre 1,79 Mo de stores : mesuré) |
 | Ajouts hors pile conservés | **non** | oui | oui | **oui** |
-| Amont | ≈ 20 | refonte | 0 | **≈ 82, additif** |
+| Amont | ≈ 20 | refonte | 0 | **≈ 95 (+6 retirées), additif** |
 | Défaut propre | efface les ajouts IA | coût et régressions | désalignement | conflit d'undo (détecté, pas silencieux) |
 
 ## Décision
@@ -98,17 +98,18 @@ Quatre options, plus une variante de la troisième. « Amont » compte les ligne
    | Famille | Exemples | Dans un patch et dans la pile ? |
    | --- | --- | --- |
    | **Écrit par l'auteur** | nom et alias, fiches, texte des notes, statut d'une proposition (accepter, refuser), fait promu au canon | **oui**, uniquement par une action |
-   | **Dérivé** | statut d'ancre (`resolved`, `orphaned`), empreintes, `block_map`, index de recherche, « proposition périmée » | **non** : recalculé depuis le script et le registre après chaque commande et chaque saut d'historique |
+   | **Dérivé** | statut d'ancre (`resolved`, `orphaned`), empreintes, `block_map`, index de recherche, « proposition périmée » | **non** : recalculé depuis le script et le registre après chaque commande et chaque saut d'historique, puis écrit au checkpoint (décision 5) |
    | **Ajouté par la machine** | création d'une proposition IA, import d'asset, enregistrement de révision, caches | **non** : jamais annulé, jamais modifié par un undo |
 
    Invariants (tests I1 à I3 du plan) : une écriture machine ne modifie jamais une ligne que des patchs d'action peuvent viser (elle en insère de nouvelles) ; « périmée » n'est jamais stocké ; un patch d'action ne touche jamais une table « ajoutée par la machine ». Le **transport d'une ancre par une commande connue** (offsets, citation, ex. un renommage) est un patch, parce qu'il est couplé au texte que l'action vient d'écrire ; pour la frappe ordinaire, le transport est dérivé (événements d'identité d'ADR-001, réparateur SC-015) et n'entre pas dans la pile.
 
-4. **Undo et redo.** L'effet latéral est appliqué **d'abord** (seule étape faillible), puis le script est échangé, puis l'observateur d'identité suit. Si l'effet est refusé (conflit : une ligne a été modifiée ailleurs), **rien ne bouge** : la pile et le script restent, `Session.status` porte la raison. Le pas n'est pas détruit.
+4. **Undo et redo.** L'effet latéral est appliqué **d'abord** (seule étape faillible), puis le script est échangé, puis l'observateur d'identité suit. Si l'effet est refusé (conflit : une ligne a été modifiée ailleurs), **rien ne bouge** : la pile et le script restent, `Session.status` porte la raison. Le pas n'est pas détruit. Un pas qui porte un effet alors qu'aucun crochet n'est installé (projet fermé) est refusé de la même façon : déplacer le script seul laisserait les stores en arrière.
 
 5. **Durabilité : le checkpoint, et lui seul.** La pile n'est pas persistée. Pour chaque ligne touchée depuis le dernier checkpoint, le store retient sa valeur **à ce checkpoint** ; l'ensemble `pending` est le diff net (une ligne revenue à sa valeur d'origine par un undo ne produit aucun patch). À l'enregistrement :
-   - le texte et `pending` entrent dans la ligne de journal d'ADR-003 (colonne **`side_json`**, à ajouter) ;
+   - le texte, `pending` et les données dérivées (ci-dessous) entrent dans la ligne de journal d'ADR-003 (colonne **`side_json`**, à ajouter) ;
    - la transaction B applique les patchs (rejeu idempotent, garde `revision = base`) et écrit l'enregistrement de révision avec ces patchs ;
    - le journal suffit au rejeu après un crash : la mémoire est perdue, les patchs sont dans la ligne.
+   - les **données dérivées stockées** (statut d'ancre `resolved`, `ambiguous`, `orphaned`, empreintes, `block_map`) ne sont jamais des patchs d'annulation : elles sont **recalculées au moment de la sauvegarde** depuis le script et le registre, puis écrites dans la même charge utile (`side_json.derived` : lignes finales, sans garde `expect`, écrasées en bloc) et rejouées par B comme les patchs. Le calcul a lieu avant la ligne de journal, qui contient donc les valeurs finales : la recovery ne recalcule rien (le registre en mémoire est perdu). À l'ouverture, ces lignes sont un cache : la réconciliation les recalcule (ADR-001, DATA-022). `side_json` vaut donc `{ patches, derived }`.
    Défaire après une sauvegarde ne réécrit rien : le diff net contre le dernier checkpoint est l'inverse de la révision précédente, et c'est une **révision N+1** (le numéro n'est jamais réutilisé). Aucun effet d'action n'est validé hors checkpoint en S1. L'autosave (ADR-003 §13) embarque `pending` en plus du texte et des lignes d'identité. L'indicateur « modifié » couvre les stores : texte différent du checkpoint **ou** `pending` non vide.
 
 6. **Un seul document par action en S1.** Une action dont les étapes de script visent plusieurs documents est refusée (`CrossDocument`). L'extension est le journal multi-documents d'ADR-003 (question 7), reportée à S2 (séries).
@@ -118,6 +119,12 @@ Quatre options, plus une variante de la troisième. « Amont » compte les ligne
 8. **Propositions IA et actions groupées (AI-072).** Accepter ou refuser une proposition est une action (un pas, annulable). La création d'une proposition par le pipeline n'en est pas une. Un lot (MCP, CLI, acceptation de plusieurs propositions) s'exécute **par défaut comme un seul groupe** (tout ou rien, un pas) ; l'appelant peut demander `per_item` (un pas par élément, un échec n'annule que son élément). Le MCP et la CLI appellent le même `apply` que l'interface (ARCH-021).
 
 9. **Bornes mémoire.** `UNDO_LIMIT = 500` inchangé. Une action est refusée au-delà de `MAX_PATCHES_PER_ACTION` et la pile est élaguée au-delà de `MAX_SIDE_BYTES` (le plus ancien pas part en entier). **Valeurs non mesurées** : proposées à 10 000 patchs et 32 Mio, à calibrer sur un projet réel avec SC-013.
+
+## Décisions de l'orchestrateur (2026-11-27)
+
+- **Édition de bible seule** : durable au checkpoint de sauvegarde uniquement. L'autosave et la recovery couvrent les crashes ; il n'existe pas de chemin de commit immédiat pour un effet annulable en S1.
+- **Patch amont** : il est la **première PR de SC-009**, après la fusion de SC-004. Un seul propriétaire de `session.rs` à la fois.
+- Les autres questions restent ouvertes, chacune avec son propriétaire (voir Questions ouvertes).
 
 ## Composition avec les autres décisions
 
@@ -181,11 +188,11 @@ Pourquoi `begin_group` ne réutilise pas `squash_history` et `rollback_history` 
 
 ## Ce que le spike prouve, et ce qu'il ne prouve pas
 
-`poc/undo-spike/` : `cargo test --locked --manifest-path poc/undo-spike/Cargo.toml` (25 tests). Le modèle d'historique est un **port** de `Session` (instantanés `Script` réels, coalescence de la frappe, plafond de 500, redo) auquel s'ajoutent l'effet latéral et le groupe. Raison du port : les groupes et les effets exigent un champ dans `Snapshot`, que le spike ne peut pas modifier dans `crates/engine` ; un test différentiel établit que le port se comporte comme le vrai `Session`.
+`poc/undo-spike/` : `cargo test --locked --manifest-path poc/undo-spike/Cargo.toml` (26 tests). Le modèle d'historique est un **port** de `Session` (instantanés `Script` réels, coalescence de la frappe, plafond de 500, redo) auquel s'ajoutent l'effet latéral et le groupe. Raison du port : les groupes et les effets exigent un champ dans `Snapshot`, que le spike ne peut pas modifier dans `crates/engine` ; un test différentiel établit que le port se comporte comme le vrai `Session`.
 
 **Prouve** :
 
-- *Fidélité du port* : 200 séquences aléatoires de 60 opérations (frappe, remplacement global, déplacement de curseur, undo, redo) comparées au vrai `Session` (script, `can_undo`, `can_redo` à chaque pas, puis déroulé complet), et le plafond de 500 pas.
+- *Fidélité du port* : 200 séquences aléatoires de 60 opérations (frappe, remplacement global, déplacement de curseur, undo, redo) comparées au vrai `Session` (script, `can_undo`, `can_redo`, `undo_label` à chaque pas, puis déroulé complet), et le plafond de 500 pas.
 - *Renommage composite* (script + alias de la bible + ancres de notes) : un seul pas ; undo, redo, undo, redo répétés restituent script et stores exacts, `StoryState` compris ; une note coupée par une occurrence passe à `ambiguous`, rien n'est revendiqué.
 - *Entrelacement avec la frappe* : frappe, action, frappe, puis trois undo puis trois redo, état par état ; une frappe qui suit un groupe ne s'y fond pas ; un groupe qui commence par de la frappe n'avale pas le pas de frappe précédent ; un échec laisse le pas de frappe entier.
 - *Échec en cours d'action* : erreur et panique injectées après chaque étape de script, avant et après l'application des patchs : script, stores, `pending`, pile, redo et registre sont inchangés. Une ligne modifiée entre l'aperçu et l'application est un `Conflict` ; un script modifié est un `StalePlan`.
@@ -196,15 +203,17 @@ Pourquoi `begin_group` ne réutilise pas `squash_history` et `rollback_history` 
 - *Checkpoint* : défaire après une sauvegarde produit la révision 2 (parent 1, patchs = inverse net de la révision 1, texte du hash d'origine), la révision 1 reste intacte, le redo suivi d'une sauvegarde produit la 3. Un renommage défait avant toute sauvegarde ne laisse rien à enregistrer. Un crash après le commit du journal, après l'écriture du fichier ou dans la transaction B est rejoué **depuis le journal seul**, les patchs des stores suivent le texte, le second `recover` ne fait rien. Une base de départ périmée n'écrit rien.
 - *Scène supprimée* et *proposition IA* : voir plus haut.
 - *Sensibilité des tests* : 13 mutations du code du spike (inverse non appliqué, série de frappe laissée ouverte, redo vidé par une étape de groupe, inverse non renversé, journal sans patchs, registre qui ne suit pas l'undo, plafond à 499, frappe sans coalescence…) font toutes échouer au moins un test. Le test de l'échec en cours d'action a révélé un vrai défaut de la première version (le redo était vidé par une étape de groupe, puis perdu à l'abandon).
-- *Patch amont* : appliqué sur une copie de `crates/engine`, il compile ; les 121 tests existants passent, plus 6 tests de groupe (un pas, pas sans changement de script, abandon, undo refusé, frappe de part et d'autre d'un groupe, groupe au plafond). Taille : `session.rs` +79 −5, `lib.rs` +3 −1.
+- *Patch amont* : appliqué sur une copie de `crates/engine`, il compile ; les 121 tests existants passent, plus 7 tests de groupe (un pas, pas sans changement de script, abandon, undo refusé, frappe de part et d'autre d'un groupe, groupe au plafond, pas qui porte un effet sans crochet pour l'exécuter : refusé, le script ne bouge pas). Clippy et rustfmt propres sur les fichiers touchés. Taille (`git apply --numstat`) : `session.rs` +92 −5, `lib.rs` +3 −1, soit +95 −6 hors tests ; `tests_group.rs` +171.
+- *Défaut de la dictée pleine* : `tests/upstream_issue_37.rs` mesure sur le vrai moteur 1 pas d'annulation sous le plafond et 4 au plafond. Ce test échoue exprès le jour où l'amont corrige l'issue #37.
 
 **Ne prouve pas** :
 
-- Les tests de composition tournent sur le **port**, pas sur le `Session` patché (seul le patch est validé sur le vrai moteur, avec ses six tests). SC-009 et SC-013 rejouent les tests du spike sur le vrai `Session`.
+- Les tests de composition tournent sur le **port**, pas sur le `Session` patché (seul le patch est validé sur le vrai moteur, avec ses sept tests). SC-009 et SC-013 rejouent les tests du spike sur le vrai `Session`.
 - Le registre est un **substitut** (identifiant dans `Para::bookmark`, comme la sonde d'ADR-001). Le vrai `id` et l'observateur sont SC-004.
 - SQLite est en mémoire et le `.fountain` est une chaîne : l'atomicité du fichier et les `fsync` sont le spike d'ADR-003. Windows seulement.
 - Le renommage cherche des sous-chaînes (pas de limites de mot) : l'aperçu des faux positifs de DATA-007 n'est pas traité.
 - La latence de frappe (QA-011) n'est pas mesurée : le chemin de frappe ajoute une condition (`group.is_none()`) et un champ `Option` par instantané.
+- La persistance des données dérivées (statut d'ancre écrit au checkpoint) n'est pas dans le spike : le statut y est recalculé dans les tests, jamais stocké.
 - Aucune mesure sur de vraies bibles ou de vrais scénarios ; les bornes mémoire de la décision 9 sont des propositions.
 
 ## Conséquences
@@ -217,7 +226,7 @@ Pourquoi `begin_group` ne réutilise pas `squash_history` et `rollback_history` 
 - Le journal d'ADR-003 suffit à rejouer les effets des stores après un crash.
 
 **Négatives et risques.**
-- **≈ 82 lignes amont** dans `session.rs` et `lib.rs`. Le risque de merge est localisé (cinq fonctions du même fichier) et visible à la compilation. SC-004 modifie les mêmes fonctions pour l'observateur (≈ +25 lignes) : **un seul PR doit toucher `session.rs` à la fois**, le second rebase. Recommandation : le patch d'effets et de groupes part dans la PR de SC-004 si elle n'est pas figée, sinon en tête de SC-009.
+- **≈ 95 lignes amont ajoutées, 6 retirées** dans `session.rs` et `lib.rs`. Le risque de merge est localisé (cinq fonctions du même fichier) et visible à la compilation. SC-004 modifie les mêmes fonctions pour l'observateur (≈ +25 lignes) : **un seul PR doit toucher `session.rs` à la fois**. Décision : le patch d'effets et de groupes est la première PR de SC-009, après la fusion de SC-004.
 - **Discipline d'écriture.** L'exactitude suppose que toute écriture sur une ligne « écrite par l'auteur » passe par une action. Une violation devient un conflit d'undo détecté, jamais une corruption silencieuse, mais l'auteur se retrouve avec un pas qu'il ne peut plus défaire (voir question 2).
 - **Un pas sans changement de script clone le script** (le pas porte un instantané). Acceptable (l'amont clone déjà à chaque commande), optimisable par un `Arc`.
 - **Mutations de bible non durables avant l'enregistrement.** Conséquence de la décision 5 : fermer sans enregistrer perd aussi une édition de bible seule. L'indicateur « modifié » et l'autosave doivent le couvrir.
@@ -233,6 +242,8 @@ Pourquoi `begin_group` ne réutilise pas `squash_history` et `rollback_history` 
 | --- | --- | --- |
 | `undo_across_a_save_creates_a_new_revision_and_never_rewrites_the_old_one` | ADR-003 §16, DATA-031 | ✔ |
 | `an_action_undone_before_any_save_leaves_nothing_to_save` | DATA-031 | ✔ |
+| `derived_anchor_status_is_recomputed_at_save_written_with_the_checkpoint_and_replayed_from_the_journal` | ADR-003 §16, DATA-023 | à écrire |
+| `anchor_status_after_undo_is_recomputed_never_restored_from_a_patch` | décision 3 | à écrire (SC-013 puis SC-015) |
 | `a_crash_after_the_journal_commit_is_replayed_with_the_store_patches` (3 points sur 10) | DATA-031, QA-014 | ✔ ; étendre à `crash_c0` à `crash_c9`, 3 variantes chacun, y compris l'`abort()` en processus fils |
 | `a_save_from_a_stale_base_writes_nothing` | ADR-003 X7 | ✔ |
 | `replaying_a_patch_that_already_ran_is_a_no_op_and_a_foreign_row_is_a_conflict` | idempotence du §16 | ✔ |
@@ -277,41 +288,41 @@ Pourquoi `begin_group` ne réutilise pas `squash_history` et `rollback_history` 
 
 | Test | Exigence | Statut |
 | --- | --- | --- |
-| six tests de groupe du patch (`tests_group.rs`) | décisions 2 et 4 | ✔ sur une copie du moteur |
+| sept tests de groupe du patch (`tests_group.rs`) | décisions 2 et 4 | ✔ sur une copie du moteur |
 | `observer_is_deferred_inside_a_group_and_called_once_at_commit` | ADR-001, décision 2 | à écrire |
 | `registry_follows_undo_redo_and_groups_without_a_tombstoned_live_id` | ADR-001 | à écrire (substitut ✔) |
 | `random_commands_with_groups_and_undo_keep_the_registry_consistent` (le test 150 × 40 d'ADR-001 avec des groupes mélangés) | critère S0 | à écrire |
-| `dictation_is_one_undo_step_when_the_history_is_full` | issue #37 | à écrire (corrige l'amont) |
+| `dictation_is_one_undo_step_when_the_history_is_full` | issue #37 | à écrire (corrige l'amont) ; la mesure existe : `upstream_issue_37_dictation_takes_several_undo_steps_when_the_history_is_full` ✔ (échoue exprès après correction) |
 
 ## Exigences placées sur les autres tâches
 
 - **SC-004** : observateur différé en groupe, appelé après chaque saut d'historique, infaillible ; un seul PR sur `session.rs` (voir Conséquences) ; `Session::run` appelle l'observateur avec l'état d'avant et l'état final du groupe.
-- **SC-009** : `save_journal.side_json` ; `pending` (valeur au checkpoint de chaque ligne touchée) dans la charge utile de `save` et de l'autosave ; indicateur « modifié » qui couvre les stores ; refus d'`apply` tant que `recover` n'a pas rendu la main ; événement `revived` accepté par le store ; plafonds de `side_json` ; étendre la matrice de crash.
+- **SC-009** : `save_journal.side_json` (`{ patches, derived }`, les valeurs dérivées calculées avant la ligne de journal) ; `pending` (valeur au checkpoint de chaque ligne touchée) dans la charge utile de `save` et de l'autosave ; indicateur « modifié » qui couvre les stores ; refus d'`apply` tant que `recover` n'a pas rendu la main ; événement `revived` accepté par le store ; plafonds de `side_json` ; étendre la matrice de crash.
 - **SC-013** : toute table de la bible se déclare « écrite par l'auteur » ou « ajoutée par la machine » ; une ligne supprimée par une action reste récupérable après sauvegarde (suppression logique avec `retired_at_revision`), sinon l'undo dans une session ultérieure est impossible (DATA-025, rétention) ; premières actions : renommer, fusionner, alias.
 - **SC-015** : le transport d'ancre d'une commande connue est un patch de l'action ; celui de la frappe est dérivé et hors pile.
 - **SC-020** : acceptation, refus et lot sont des actions ; la péremption est dérivée du hash du passage, jamais stockée.
 
 ## Questions ouvertes
 
-Arbitrages qui reviennent à l'orchestrateur (marqués ★) :
+Les questions 1 et 4 sont tranchées (voir § Décisions de l'orchestrateur). Les autres restent ouvertes, avec le propriétaire qui les ferme.
 
-1. ★ **Édition de bible seule : durable tout de suite ou au checkpoint ?** ADR-003 §16 autorise un `COMMIT` isolé pour les effets purement base. Le choix « checkpoint seulement » (décision 5) évite l'ordre inversé (une écriture immédiate d'une ligne que l'undo d'une action couplée au texte toucherait ensuite) et garde un seul chemin ; il perd une édition de bible si le programme est tué entre deux autosaves. À trancher avec SC-013 selon l'attente des auteurs.
-2. **Politique d'un conflit d'undo.** Aujourd'hui l'undo est refusé et le pas reste. Il faut sans doute un geste « oublier ce pas et les plus anciens » pour ne pas bloquer l'auteur ; non conçu.
-3. **Bornes** `MAX_PATCHES_PER_ACTION` et `MAX_SIDE_BYTES` : non mesurées. À calibrer sur un projet réel.
-4. ★ **Où atterrit le patch amont** (SC-004 ou SC-009) : voir Conséquences.
-5. **Qui peut défaire par le MCP.** Un agent peut-il annuler les pas de l'auteur ? Proposition : seulement les pas qu'il a lui-même créés, par un jeton de pas. Non conçu.
-6. **Acceptation partielle d'une proposition (AI-031)** : une action avec le sous-ensemble choisi, ou une action par changement indépendant ? Proposition : un sous-ensemble par clic.
-7. **`replace_script` après une modification externe** (DATA-032) : l'historique est vidé ; que devient `pending` (garder le texte local garde les patchs, importer les jette) ? À décrire avec SC-009.
-8. **Patchs non rattachés à un document** (fiche de bible partagée entre épisodes) : dans quelle transaction B montent-ils quand plusieurs documents sont sales ? S2 (séries).
-9. **Pas sans changement de script** : partager l'instantané (`Arc`) plutôt que le cloner.
-10. **Défaut de la dictée pleine** (#37) : à corriger dans l'amont, indépendamment de cet ADR.
-11. **`Send`** : `SideEffects` est `Send` ; l'état StoryCraft partagé entre le crochet et la façade passe par un `Arc<Mutex<…>>` ou équivalent. À vérifier avec les threads du serveur MCP.
+1. **Résolue.** Édition de bible seule : durable au checkpoint seulement, l'autosave couvre les crashes (§ Décisions de l'orchestrateur).
+2. **Politique d'un conflit d'undo.** Aujourd'hui l'undo est refusé et le pas reste. Il faut sans doute un geste « oublier ce pas et les plus anciens » pour ne pas bloquer l'auteur ; non conçu. Propriétaire : SC-013 (première action réelle).
+3. **Bornes** `MAX_PATCHES_PER_ACTION` et `MAX_SIDE_BYTES` : non mesurées. À calibrer sur un projet réel. Propriétaire : SC-013.
+4. **Résolue.** Le patch amont est la première PR de SC-009, après SC-004 (§ Décisions de l'orchestrateur).
+5. **Qui peut défaire par le MCP.** Un agent peut-il annuler les pas de l'auteur ? Proposition : seulement les pas qu'il a lui-même créés, par un jeton de pas. Non conçu. Propriétaire : SC-019 (permissions MCP).
+6. **Acceptation partielle d'une proposition (AI-031)** : une action avec le sous-ensemble choisi, ou une action par changement indépendant ? Proposition : un sous-ensemble par clic. Propriétaire : SC-020.
+7. **`replace_script` après une modification externe** (DATA-032) : l'historique est vidé ; que devient `pending` (garder le texte local garde les patchs, importer les jette) ? À décrire avec SC-009. Propriétaire : SC-009.
+8. **Patchs non rattachés à un document** (fiche de bible partagée entre épisodes) : dans quelle transaction B montent-ils quand plusieurs documents sont sales ? S2 (séries). Propriétaire : SC-023.
+9. **Pas sans changement de script** : partager l'instantané (`Arc`) plutôt que le cloner. Propriétaire : première PR de SC-009, si une mesure le justifie.
+10. **Défaut de la dictée pleine** (#37) : à corriger dans l'amont, indépendamment de cet ADR. Propriétaire : à assigner par l'orchestrateur.
+11. **`Send`** : `SideEffects` est `Send` ; l'état StoryCraft partagé entre le crochet et la façade passe par un `Arc<Mutex<…>>` ou équivalent. À vérifier avec les threads du serveur MCP. Propriétaire : première PR de SC-009.
 
 ## Reproduire
 
 ```sh
-cargo test --locked --manifest-path poc/undo-spike/Cargo.toml                    # 25 tests, dont le différentiel avec le vrai Session
+cargo test --locked --manifest-path poc/undo-spike/Cargo.toml                    # 26 tests, dont le différentiel avec le vrai Session
 git apply --check poc/undo-spike/upstream/engine-undo-groups.patch               # le patch amont, sans l'appliquer
 ```
 
-Pour exécuter le patch : l'appliquer sur une copie de l'espace de travail puis `cargo test -p scriptcraft-engine` (127 tests : les 121 existants et les 6 de groupe).
+Pour exécuter le patch : l'appliquer sur une copie de l'espace de travail puis `cargo test -p scriptcraft-engine` (128 tests : les 121 existants et les 7 de groupe).

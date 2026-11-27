@@ -44,7 +44,7 @@ impl Pair {
             Op::Type(t) => {
                 self.real.run("text.insert", &json!({"text": t})).expect("type");
                 self.port
-                    .edit("Type", true, |s| {
+                    .edit("Type Text", true, |s| {
                         let end = s.end();
                         s.insert_text(end, t).map(|_| ()).map_err(|e| e.to_string())
                     })
@@ -53,7 +53,7 @@ impl Pair {
             Op::Swap(a, b) => {
                 self.real.run("edit.replaceAll", &json!({"find": a, "replace": b, "matchCase": true})).expect("replaceAll");
                 self.port
-                    .edit("Replace all", false, |s| {
+                    .edit("Replace All", false, |s| {
                         replace_all(s, a, b);
                         Ok(())
                     })
@@ -77,6 +77,7 @@ impl Pair {
         assert_eq!(view(&self.real.script), view(&self.port.script), "{at}: script");
         assert_eq!(self.real.can_undo(), self.port.can_undo(), "{at}: can_undo");
         assert_eq!(self.real.can_redo(), self.port.can_redo(), "{at}: can_redo");
+        assert_eq!(self.real.undo_label(), self.port.undo_label(), "{at}: undo_label");
     }
 
     /// Undo everything, then redo everything, comparing after every step.

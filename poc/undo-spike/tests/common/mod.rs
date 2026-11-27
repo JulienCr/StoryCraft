@@ -62,7 +62,7 @@ pub fn text_of(s: &Script, id: &str) -> String {
 
 /// Type one character at the end of the last paragraph, as the keyboard does.
 pub fn type_char(s: &mut StorySession, c: &str) {
-    s.edit("Type", true, |sc| {
+    s.edit("Type Text", true, |sc| {
         let end = sc.end();
         sc.insert_text(end, c).map(|_| ()).map_err(|e| e.to_string())
     })

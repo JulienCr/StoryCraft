@@ -317,7 +317,7 @@ fn a_proposal_whose_passage_changed_is_refused_and_nothing_moves() {
     let (mut s, _db) = project();
     let seed = proposal(&s.state);
     s.state.apply(&seed, false).expect("proposal");
-    s.edit("Type", false, |sc| {
+    s.edit("Type Text", false, |sc| {
         let i = block_index(sc, "d2")?;
         sc.insert_text(scriptcraft_doc::Pos::new(i, 0), "Oh ").map(|_| ()).map_err(|e| e.to_string())
     })

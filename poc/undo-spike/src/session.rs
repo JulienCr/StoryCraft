@@ -259,7 +259,7 @@ impl StorySession {
 
     fn exec(&mut self, step: &ScriptStep) -> Result<(), ActionError> {
         let r = match step {
-            ScriptStep::ReplaceAll { find, with } => self.edit("Replace all", false, |s| {
+            ScriptStep::ReplaceAll { find, with } => self.edit("Replace All", false, |s| {
                 replace_all(s, find, with);
                 Ok(())
             }),
@@ -268,7 +268,7 @@ impl StorySession {
                 s.delete_range(Pos::new(i, *start), Pos::new(i, *end));
                 s.insert_text(Pos::new(i, *start), with).map(|_| ()).map_err(|e| e.to_string())
             }),
-            ScriptStep::InsertText { block, at, text } => self.edit("Type", true, |s| {
+            ScriptStep::InsertText { block, at, text } => self.edit("Type Text", true, |s| {
                 let i = block_index(s, block)?;
                 s.insert_text(Pos::new(i, *at), text).map(|_| ()).map_err(|e| e.to_string())
             }),

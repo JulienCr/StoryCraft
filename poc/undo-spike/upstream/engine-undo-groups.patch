@@ -85,7 +85,7 @@
          self.redo.push(cur);
          self.sel = snap.sel;
          self.after_change();
-@@ -250,13 +282,60 @@
+@@ -250,13 +282,66 @@
  
      pub fn redo(&mut self) -> bool {
          let Some(snap) = self.redo.pop() else { return false };
@@ -102,8 +102,14 @@
      }
  
 +    /// Run the side effect of a step before the script moves, the only part that can refuse.
++    /// A step that carries an effect with no hook to run it is refused: moving the script alone
++    /// would leave the stores behind.
 +    fn move_side(&mut self, side: &Option<SideEffect>, forward: bool) -> bool {
-+        let (Some(effect), Some(hook)) = (side, self.side_effects.as_mut()) else { return true };
++        let Some(effect) = side else { return true };
++        let Some(hook) = self.side_effects.as_mut() else {
++            self.status = "this step changed project data that is not open".into();
++            return false;
++        };
 +        match if forward { hook.reapply(effect) } else { hook.revert(effect) } {
 +            Ok(()) => true,
 +            Err(why) => {
@@ -147,7 +153,7 @@
      fn after_change(&mut self) {
          self.typing_open = false;
          self.invalidate();
-@@ -315,14 +394,16 @@
+@@ -315,14 +400,16 @@
                  }
                  let _ = self.script.normalize();
                  self.clamp_selection();
@@ -189,7 +195,7 @@
  mod tests_structure;
 --- /dev/null
 +++ b/crates/engine/src/tests_group.rs
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,171 @@
 +//! Undo groups and side effects carried by undo steps.
 +
 +use std::sync::{Arc, Mutex};
@@ -341,4 +347,23 @@
 +    assert_eq!(s.history_len(), 500, "one new step, the oldest dropped, none lost inside the group");
 +    assert!(s.undo());
 +    assert_eq!(s.script.paras.iter().map(|p| p.text.len()).sum::<usize>(), 500);
++}
++
++#[test]
++fn a_step_with_a_side_effect_is_refused_when_nothing_can_run_it() {
++    let (mut s, log, _) = session();
++    s.begin_group();
++    type_text(&mut s, "a");
++    s.commit_group("Compose", effect(5));
++    let done = text(&s);
++    s.side_effects = None;
++    assert!(!s.undo());
++    assert_eq!((text(&s), s.history_len()), (done.clone(), 1), "the script did not move alone");
++    assert!(!s.status.is_empty());
++    s.side_effects = Some(Box::new(Recorder { log: log.clone(), refuse: Arc::default() }));
++    assert!(s.undo());
++    assert_ne!(text(&s), done);
++    s.side_effects = None;
++    assert!(!s.redo(), "redo is refused the same way");
++    assert!(s.can_redo());
 +}
