@@ -175,6 +175,32 @@ fn a_row_changed_between_preview_and_apply_is_a_conflict_and_changes_nothing() {
 }
 
 #[test]
+fn undo_does_not_erase_what_a_machine_writer_appended_meanwhile() {
+    let (mut s, _db) = project();
+    let before = snapshot(&s);
+    s.apply(&rename()).expect("rename");
+    let appended = s.state.patch("proposals", "p9", Some(json!({"status": "pending"})));
+    s.state.apply(&[appended], false).expect("the AI pipeline appends a row");
+    assert_eq!(s.undo(), Ok(true));
+    assert_eq!(s.state.get("proposals", "p9"), Some(&json!({"status": "pending"})), "the appended row survives the undo");
+    assert_eq!(s.state.get("characters", "clara").expect("row")["name"], "Clara", "the renamed rows are back");
+    assert!(before.1.get("proposals", "p9").is_none(), "restoring a whole-state snapshot would have dropped the row");
+}
+
+#[test]
+fn an_undo_entry_weighs_what_the_action_touched_not_what_the_store_holds() {
+    let (mut s, _db) = project();
+    let bulk: Vec<Patch> = (0..10_000).map(|i| s.state.patch("bulk", &format!("r{i}"), Some(json!({"text": "x".repeat(150), "n": i})))).collect();
+    s.state.apply(&bulk, false).expect("bulk rows");
+    let plan = s.preview(&rename()).expect("plan");
+    let entry = serde_json::to_vec(&(&plan.patches, inverse_all(&plan.patches))).expect("json").len();
+    let store = serde_json::to_vec(s.state.all_rows()).expect("json").len();
+    eprintln!("undo entry: {entry} bytes for {} patches; whole store: {store} bytes", plan.patches.len());
+    assert!(entry < 4096, "{entry}");
+    assert!(store > 100 * entry, "{store} vs {entry}");
+}
+
+#[test]
 fn a_script_edited_between_preview_and_apply_makes_the_plan_stale() {
     let (mut s, _db) = project();
     let plan = s.preview(&rename()).expect("plan");
