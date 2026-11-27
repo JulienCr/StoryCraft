@@ -6,7 +6,7 @@
 
 ## Vision
 
-StoryCraft veut associer la simplicité d’écriture de **Fade In**, la continuité scénario → production d’**Adobe Story**, la base native **craft-libs / WordCraft**, et les fonctions d’analyse, de proposition et de cohérence d’un assistant IA.
+StoryCraft veut associer la simplicité d’écriture de **Fade In**, la continuité scénario → production d’**Adobe Story**, une base d'éditeur **ScriptCraft (Rust/egui)**, complétée au besoin par **craft-libs**, et les fonctions d’analyse, de proposition et de cohérence d’un assistant IA.
 
 L’objectif n’est **pas** un chatbot qui écrit à la place de l’auteur : le logiciel doit être un excellent éditeur même hors ligne, et l’IA doit agir comme un dramaturge / script doctor **sur demande**, avec propositions vérifiables, réversibles et acceptées explicitement.
 
@@ -19,15 +19,15 @@ L’objectif n’est **pas** un chatbot qui écrit à la place de l’auteur : l
 | **WordCraft / craft-libs** | Rust + egui, UI native, composants de pages/révisions, architecture par commandes pilotables par agents |
 | **theatre-reader** | Compatibilité Fountain, lecture comédien, TTS multi-rôles, répétitions et annotations |
 
-**POC actif :** branche [`poc/scriptcraft-foundation`](https://github.com/JulienCr/StoryCraft/tree/poc/scriptcraft-foundation) — upstream ScriptCraft figé en submodule, tests Rust, deux fichiers Fountain et [workflow CI](https://github.com/JulienCr/StoryCraft/actions/workflows/storycraft-poc.yml). Voir [les instructions POC](poc/README.md) et [le journal de bootstrap](docs/studies/05-BOOTSTRAP-POC.md). **Il s'agit d'une préparation de POC, pas encore d'un fork du code.**
+**Code Rust importé sur la branche [`bootstrap/scriptcraft-import`](https://github.com/JulienCr/StoryCraft/tree/bootstrap/scriptcraft-import)** : workspace Cargo à la racine, moteur ScriptCraft **directement modifiable**, historique Git amont préservé, licences conservées. [PR d'intégration #2](https://github.com/JulienCr/StoryCraft/pull/2) · [CI import : 101 tests réussis](https://github.com/JulienCr/StoryCraft/actions/runs/45969708045) · [instructions pour lancer](poc/README.md) · [journal d'import](docs/studies/06-IMPORT-SCRIPTCRAFT.md). **Cette branche n'est pas encore fusionnée à `main`.**
 
 ➡️ **[Études techniques (ScriptCraft, craft-libs, WordCraft)](docs/studies/README.md)** · **[Pré-cadrage Mermaid](docs/PRE-CADRAGE.md)** · **[Galerie de captures](docs/references/README.md)** · **[Inventaire des fonctionnalités](docs/FEATURES.md)**
 
 ### Orientation technique actualisée (27/11/2026)
 
-**ScriptCraft** ([projet Rust tiers](https://github.com/NoJuanNobody/scriptcraft), MIT / Apache-2.0) fournit déjà un éditeur scénaristique avec Fountain, FDX, PDF, pagination, Navigator, index cards, notes et MCP. Nous **privilégions un POC de fork/import de ScriptCraft**, en conservant `craft-libs` comme boîte à outils complémentaire. **WordCraft devient une référence d'implémentation / solution de repli**. Les zones de développement StoryCraft : **bible structurée, identités stables, IA dramaturgique, notes visuelles et répétition**.
+**ScriptCraft** ([projet Rust tiers](https://github.com/NoJuanNobody/scriptcraft), MIT / Apache-2.0) fournit déjà un éditeur scénaristique avec Fountain, FDX, PDF, pagination, Navigator, index cards, notes et MCP. Nous avons **importé le code amont sur une branche de travail en préservant son historique**, sans renommer les crates pour l'instant. `craft-libs` reste une boîte à outils complémentaire. **WordCraft devient une référence d'implémentation / solution de repli**. Les zones de développement StoryCraft : **bible structurée, identités stables, IA dramaturgique, notes visuelles et répétition**.
 
-La décision de dériver le code reste **conditionnelle à des tests**, notamment sur les pertes de métadonnées lors de l'export Fountain et les IDs de scènes. Aucun import de code ni fork n'a encore été réalisé. Lire [l'analyse de ScriptCraft](docs/studies/03-SCRIPTCRAFT.md) et [le protocole de POC](docs/studies/04-STRATEGIE-POC.md).
+Le **POC technique est validé en CI sur Linux** : 96 tests du moteur + 5 tests d'intégration. La décision d'en faire notre base définitive reste conditionnée à la qualité de l'UX sur desktop, aux pertes de métadonnées Fountain et aux IDs de scènes. Lire [l'analyse de ScriptCraft](docs/studies/03-SCRIPTCRAFT.md) et [le protocole de POC](docs/studies/04-STRATEGIE-POC.md).
 
 ## Principes produit
 
@@ -43,10 +43,10 @@ La décision de dériver le code reste **conditionnelle à des tests**, notammen
 
 | Couche | Direction |
 | --- | --- |
-| Shell desktop | Rust + egui / eframe + composants `craft-ui` |
+| Shell desktop | Rust + egui / eframe de ScriptCraft (actuellement egui 0.36), `craft-ui` à évaluer plus tard |
 | Modèle scénaristique | AST Rust dédié, scènes et blocs à IDs stables |
 | Format | Fountain pour le texte, SQLite / fichiers pour bible, notes et média |
-| Édition / pagination | Étudier l’extraction/adaptation du moteur WordCraft, avec `craft-pages` |
+| Édition / pagination | Moteur spécialisé `scriptcraft-engine` / `scriptcraft-layout` importé ; WordCraft reste une référence technique |
 | Révision | `craft-review` + propositions IA en diff explicite |
 | IA | Contrats `craft-ai-core` si adaptés + adaptateurs fournisseurs propres au projet |
 | Sauvegarde | `craft-atomic` + historique |

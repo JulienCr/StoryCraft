@@ -1,12 +1,21 @@
-name: StoryCraft — ScriptCraft foundation probe
+name: StoryCraft — Rust core and Fountain probe
 
 on:
   push:
     branches:
-      - 'poc/**'
+      - main
+      - 'bootstrap/**'
     paths:
-      - '.gitmodules'
-      - 'prototype/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**'
+      - 'poc/**'
+      - '.github/workflows/storycraft-poc.yml'
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**'
       - 'poc/**'
       - '.github/workflows/storycraft-poc.yml'
   workflow_dispatch:
@@ -15,21 +24,15 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+  rust-core:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - name: Verify upstream pin
-        run: |
-          test "$(git -C prototype/scriptcraft rev-parse HEAD)" = "fce1d3c57a1964742d989d6488df638fc97f089d"
-      - name: Test upstream parser, document and pagination crates
-        run: |
-          cargo test --manifest-path prototype/scriptcraft/Cargo.toml \
-            -p scriptcraft-doc -p scriptcraft-fountain -p scriptcraft-layout
-      - name: Run StoryCraft feasibility tests
-        run: cargo test --manifest-path poc/scriptcraft-probe/Cargo.toml
+      - name: Test imported screenplay core
+        run: cargo test --locked -p scriptcraft-doc -p scriptcraft-fountain -p scriptcraft-layout
+      - name: Test StoryCraft Fountain and scene identities
+        run: cargo test --locked --manifest-path poc/scriptcraft-probe/Cargo.toml
