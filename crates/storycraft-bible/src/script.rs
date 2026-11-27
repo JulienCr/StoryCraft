@@ -48,7 +48,7 @@ fn lower(c: char) -> String {
 }
 
 fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+    c.is_alphanumeric() || c == '_' || ('\u{300}'..='\u{36f}').contains(&c)
 }
 
 /// Whole-word, case-insensitive hits of `needle` in `text`, as byte ranges.

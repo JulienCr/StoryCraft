@@ -106,8 +106,9 @@ pub fn apply_text_edits(script: &mut Script, edits: &[TextEdit]) -> Result<()> {
     let mut ordered: Vec<&TextEdit> = edits.iter().collect();
     ordered.sort_by_key(|e| std::cmp::Reverse((e.para, e.start)));
     for e in ordered {
+        let style = script.paras[e.para].style_before(e.end);
         script.delete_range(Pos::new(e.para, e.start), Pos::new(e.para, e.end));
-        script.insert_text(Pos::new(e.para, e.start), &e.replacement).map_err(|err| BibleError::Invalid(err.to_string()))?;
+        script.insert_styled(Pos::new(e.para, e.start), &e.replacement, style).map_err(|err| BibleError::Invalid(err.to_string()))?;
     }
     Ok(())
 }

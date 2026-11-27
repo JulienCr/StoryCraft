@@ -142,6 +142,29 @@ fn a_rename_that_would_overflow_a_paragraph_is_refused_before_anything_is_edited
 }
 
 #[test]
+fn a_rename_keeps_the_style_of_the_name_it_replaces_and_stops_at_a_combining_accent() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.create_character(character("c-andre", "Andre")).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let italic = scriptcraft_doc::Style { italic: true, ..scriptcraft_doc::Style::PLAIN };
+    let plain = scriptcraft_doc::Style::PLAIN;
+    let runs = [("Dis ".to_string(), plain), ("Andre".to_string(), italic), (" puis Andre\u{301} entre.".to_string(), plain)];
+    let mut s = script(&[(Element::Action, "")]);
+    s.paras[0] = scriptcraft_doc::Para::styled(Element::Action, &runs);
+
+    let req = RenameRequest { new_name: "Andrew".into(), ..Default::default() };
+    let plan = bible.plan_rename("c-andre", &s, &req).unwrap();
+    assert_eq!(plan.edits.len(), 1, "the accented Andre is another name");
+    apply_text_edits(&mut s, &plan.edits).unwrap();
+    assert_eq!(texts(&s)[0], "Dis Andrew puis Andre\u{301} entre.");
+    let styles = s.paras[0].styles();
+    assert!(styles[4..10].iter().all(|st| st.italic), "the new name stays italic");
+    assert!(!styles[3].italic && !styles[10].italic);
+}
+
+#[test]
 fn a_rename_can_keep_the_old_name_as_an_alias_and_refuses_a_name_that_is_taken() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = new_project(dir.path());
