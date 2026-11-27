@@ -184,6 +184,12 @@ Colonnes : **Depends** = tâches/epics nécessaires pour démarrer sans créer d
 | **SC-031** | E15 | Planning/stripboard, disponibilités, conflits de ressources, call sheets et exports | SC-027, SC-030 | `TODO` | — | — |
 | **SC-032** | E15 | **Gate S4** : scénario de travail d'équipe, permissions/conflits testés, mode offline maintenu | SC-030, SC-031 | `TODO` | — | — |
 
+### Outillage personnel d'écriture (hors chemin critique)
+
+| Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
+| --- | --- | --- | --- | --- | --- | --- |
+| **SC-033** | E11 (prépa AI-050..054) | Base de connaissance d'écriture **personnelle** (McKee / Snyder) : crate `storycraft-craft-kb` (schéma de fiches + features `corpus`/`ollama`), `cargo xtask craft-kb`, skill `story-audit`, procédure de reconstruction dans `docs/craft-kb/`. **Les livres et la base restent hors dépôt** (`/docs/books/`, `/craft-kb/` ignorés) ; les fiches livrées dans le produit restent des formulations originales (D-007). Done = audit de 3 scènes d'une pièce test, noté par l'auteur | — (indépendant de S0) | `IN_PROGRESS` | session `storycraft-98` | design : `docs/superpowers/specs/2026-11-27-craft-kb-design.md` (branche à venir) |
+
 ### Maintenance continue (non bloquante pour les epics)
 
 | ID | Sujet | Règle | État |
@@ -288,6 +294,7 @@ Ajouter **une ligne par changement significatif de statut**, sans réécrire les
 | **2026-11-27** | SC-007a | crate fusionnée | [PR #17](https://github.com/JulienCr/StoryCraft/pull/17) : patch minimal vérifié par relecture + garde boneyards indépendante, diff en plages disjointes, repli avec rapport de pertes, choix d'encodage explicite ; 2 défauts P1 trouvés par Codex (boneyard imbriqué, éditions distantes) corrigés avant fusion. Pas encore branché dans l'application (SC-007b). |
 | **2026-11-27** | #14 | corrigé | [PR #18](https://github.com/JulienCr/StoryCraft/pull/18) : déplacement et suppression par graphème (emoji ZWJ, drapeaux, diacritiques combinants). |
 | **2026-11-27** | SC-004a | preuve produite | [PR #20](https://github.com/JulienCr/StoryCraft/pull/20) (non fusionnable) : champ `id` sur `Para` compatible sur les 6 conditions d'ADR-001, avec réserves. Arbitrage humain Q-001 en attente. |
+| **2026-11-27** | SC-033 | créée → `IN_PROGRESS` | Demandée par la session `storycraft-98` (approbation utilisateur déclarée par elle) ; hors chemin critique S0, ne touche ni `crates/doc`, ni `crates/engine`, ni `storycraft-fountain-src`. |
 | **2026-11-27** | SC-002 | `REVIEW` → `DONE` | Corpus exécuté par la CI sur Linux, Windows et macOS ([run](https://github.com/JulienCr/StoryCraft/actions/runs/45986429764)). |
 
 ## 9. Points de vigilance permanents
