@@ -197,4 +197,6 @@ fn external_edit_calibration_on_corpus() {
     assert_eq!(plain.wrong + copies.wrong, 0, "silent mis-assignments");
     assert!(plain.runs > plain.discarded * 2, "too many samples discarded: the generator is broken");
     assert!(pct(plain.correct, plain.followed) > 90.0, "recall without copies");
+    let guesses = copies.copy_swaps + copies.twin_swaps;
+    assert!(pct(guesses, copies.followed) < 2.0, "{guesses} ids went to a copy or a twin the file cannot tell from the original");
 }
