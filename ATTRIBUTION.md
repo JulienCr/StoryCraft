@@ -41,3 +41,37 @@ the window icon in `apps/scriptcraft/src/main.rs`).
 | `docs/explainer/poster.png` | The ScriptCraft contributors | Frame of the explainer video (`ui_shot` screenshots; Anton and JetBrains Mono, both SIL OFL 1.1) | MIT OR Apache-2.0 |
 | `docs/explainer/explainer.mp4` | The ScriptCraft contributors | Narrated explainer: `ui_shot` screenshots, `scriptcraft-cli` output, Kokoro TTS voice; Anton and JetBrains Mono (SIL OFL 1.1) | MIT OR Apache-2.0 |
 | `docs/images/russian.png` | The ScriptCraft contributors | Screenshot of ScriptCraft rendered by `ui_shot` from `docs/demo/russian-tour.jsonl` | MIT OR Apache-2.0 |
+
+## StoryCraft test fixtures
+
+| File | Author | Source | Licence |
+|---|---|---|---|
+| `crates/storycraft-corpus/fixtures/boneyard-notes.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/duplicates.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/film-en.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/film-en.fdx` | The StoryCraft contributors | Generated from `film-en.fountain` by the `storycraft-corpus` example (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/film-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/forced-elements.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/poc-reordered-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002), copy of the POC fixture | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/poc-theatre-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002), copy of the POC fixture | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/theatre-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/title-only.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/unclosed-region.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/unicode.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/whitespace.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `poc/fixtures/fidelity/realistic-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft Rust feasibility POC | MIT OR Apache-2.0 |
+| `poc/fixtures/reordered-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft Rust feasibility POC | MIT OR Apache-2.0 |
+| `poc/fixtures/theatre-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft Rust feasibility POC | MIT OR Apache-2.0 |
+
+## StoryCraft documentation images
+
+| File | Author | Source | Licence |
+|---|---|---|---|
+| `docs/qualification/img/sc-001/01-session.png` | The StoryCraft contributors | Screenshot of the app taken by `scripts/qualify/qualify_desktop.py` (SC-001) | MIT OR Apache-2.0 |
+| `docs/qualification/img/sc-001/03-reopened.png` | The StoryCraft contributors | Screenshot of the app taken by `scripts/qualify/qualify_desktop.py` (SC-001) | MIT OR Apache-2.0 |
+| `docs/qualification/img/sc-001/04-dark.png` | The StoryCraft contributors | Screenshot of the app taken by `scripts/qualify/qualify_desktop.py` (SC-001) | MIT OR Apache-2.0 |
+| `docs/references/screenshots/scriptcraft-cards.png` | The ScriptCraft contributors | Copy of https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/cards.png | MIT OR Apache-2.0 |
+| `docs/references/screenshots/scriptcraft-editor.png` | The ScriptCraft contributors | Copy of https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/hero.png | MIT OR Apache-2.0 |
+| `docs/references/screenshots/scriptcraft-reports.png` | The ScriptCraft contributors | Copy of https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/reports.png | MIT OR Apache-2.0 |
+| `docs/references/screenshots/wordcraft-editor.png` | The WordCraft contributors (storytold) | Copy of https://github.com/storytold/wordcraft/blob/main/docs/images/hero.png | Licence à vérifier (capture tierce, usage documentaire) |
+| `docs/references/screenshots/wordcraft-review.png` | The WordCraft contributors (storytold) | Copy of https://github.com/storytold/wordcraft/blob/main/docs/images/review.png | Licence à vérifier (capture tierce, usage documentaire) |

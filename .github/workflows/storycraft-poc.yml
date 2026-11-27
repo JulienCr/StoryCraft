@@ -69,6 +69,8 @@ jobs:
       # --workspace picks up every crate added later (e.g. crates/storycraft-corpus).
       - name: Build everything (apps, tests, examples)
         run: cargo build --locked --workspace --all-targets
+      - name: Check crate layering
+        run: cargo xtask layers
       - name: Test the workspace
         run: cargo test --locked --workspace
       - name: Test StoryCraft Fountain and scene identities (probe)
