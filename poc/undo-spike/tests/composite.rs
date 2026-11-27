@@ -79,17 +79,19 @@ fn a_new_edit_after_undo_drops_the_redo_steps_with_their_side_effects() {
     assert_eq!(s.state.get("characters", "clara").expect("row")["name"], "Clara");
 }
 
+/// Types first and last: the two ends where a group meets a typing run.
 struct TypeThenTag;
 
 impl StoryCraftAction for TypeThenTag {
     fn label(&self) -> &'static str {
-        "Type then tag"
+        "Type, replace, type"
     }
     fn plan(&self, script: &Script, state: &StoryState) -> Result<Plan, ActionError> {
         Ok(Plan {
             script_steps: vec![
                 ScriptStep::InsertText { block: "a2".into(), at: 0, text: ">".into() },
                 ScriptStep::ReplaceAll { find: "stand".into(), with: "sit".into() },
+                ScriptStep::InsertText { block: "a2".into(), at: 0, text: "<".into() },
             ],
             patches: vec![state.patch("cards", "h2", Some(json!({"synopsis": "tagged"})))],
             impacts: vec![],
@@ -297,4 +299,29 @@ fn a_proposal_whose_passage_changed_is_refused_and_nothing_moves() {
     let before = snapshot(&s);
     assert!(matches!(s.apply(&AcceptProposal { proposal: "p1".into() }), Err(ActionError::Invalid(m)) if m.contains("stale")));
     assert_eq!(snapshot(&s), before);
+}
+
+struct WriteTwice;
+
+impl StoryCraftAction for WriteTwice {
+    fn label(&self) -> &'static str {
+        "Write twice"
+    }
+    fn plan(&self, script: &Script, state: &StoryState) -> Result<Plan, ActionError> {
+        let first = state.patch("counters", "n", Some(json!(2)));
+        let second = Patch { expect: first.value.clone(), value: Some(json!(3)), ..first.clone() };
+        Ok(Plan { script_steps: vec![], patches: vec![first, second], impacts: vec![], base_sha: sha(&script_text(script)) })
+    }
+}
+
+#[test]
+fn the_inverse_of_an_action_that_writes_a_row_twice_runs_backwards() {
+    let (mut s, _db) = project();
+    let before = snapshot(&s);
+    s.apply(&WriteTwice).expect("action");
+    assert_eq!(s.state.get("counters", "n"), Some(&json!(3)));
+    assert_eq!(s.undo(), Ok(true));
+    assert_eq!(snapshot(&s), before);
+    assert_eq!(s.redo(), Ok(true));
+    assert_eq!(s.state.get("counters", "n"), Some(&json!(3)));
 }
