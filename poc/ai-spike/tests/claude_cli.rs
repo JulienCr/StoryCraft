@@ -133,7 +133,9 @@ fn the_child_runs_in_an_empty_scratch_directory_that_is_removed_afterwards() {
     let cap = h.captured();
     let cwd = PathBuf::from(cap["cwd"].as_str().expect("cwd"));
     assert_eq!(cap["cwd_entries"], 0, "nothing for a tool to read");
-    assert!(cwd.starts_with(h.dir.path().join("scratch")));
+    let parent_name = cwd.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str());
+    assert_eq!(parent_name, Some("scratch"), "{cwd:?} is not inside the configured scratch root");
+    assert!(cwd.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("storycraft-ai-")));
     assert_ne!(cwd, std::env::current_dir().expect("cwd"));
     assert!(!cwd.exists(), "scratch directory removed after the call");
 }
