@@ -10,6 +10,7 @@ mod annot;
 mod beats;
 mod element;
 mod format;
+mod ident;
 pub mod page_setup;
 mod production;
 pub mod revision;
@@ -31,6 +32,7 @@ pub use beats::{
 };
 pub use element::Element;
 pub use format::{Align, ElementFormat, ElementFormats};
+pub use ident::BlockId;
 pub use page_setup::{HeaderFooter, PageSetup, Paper};
 pub use production::{expand_page_label, next_label};
 pub use revision::{RevMark, RevisionSet, Revisions};
@@ -65,6 +67,9 @@ pub enum DocError {
 pub struct Para {
     pub element: Element,
     pub text: String,
+    /// Stable identity of this block, carried with its text. A malformed value loads as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "ident::lenient")]
+    pub id: Option<BlockId>,
     /// Locked scene number (scene headings only), e.g. `"12A"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene_number: Option<String>,
@@ -117,6 +122,11 @@ pub struct Para {
     /// Tracked changes awaiting accept or reject (see [`track`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<Change>,
+}
+
+/// Whether two paragraph lists have the same content, whatever their ids.
+pub fn same_paras(a: &[Para], b: &[Para]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same_content(y))
 }
 
 /// Index-card colours.
@@ -201,6 +211,7 @@ impl Para {
         Para {
             element,
             text,
+            id: None,
             scene_number: None,
             dual: false,
             summary: String::new(),
@@ -218,6 +229,50 @@ impl Para {
             beats: Vec::new(),
             changes: Vec::new(),
         }
+    }
+
+    /// Same content, whatever the identity: every field but `id`. The exhaustive pattern makes
+    /// a field added upstream a compile error here, so it cannot be skipped silently.
+    pub fn same_content(&self, o: &Para) -> bool {
+        let Para {
+            element,
+            text,
+            id: _,
+            scene_number,
+            dual,
+            summary,
+            spans,
+            color,
+            tags,
+            omitted,
+            page_lock,
+            notes,
+            tagged,
+            alternates,
+            revs,
+            structure,
+            bookmark,
+            beats,
+            changes,
+        } = self;
+        *element == o.element
+            && *text == o.text
+            && *scene_number == o.scene_number
+            && *dual == o.dual
+            && *summary == o.summary
+            && *spans == o.spans
+            && *color == o.color
+            && *tags == o.tags
+            && *omitted == o.omitted
+            && *page_lock == o.page_lock
+            && *notes == o.notes
+            && *tagged == o.tagged
+            && *alternates == o.alternates
+            && *revs == o.revs
+            && *structure == o.structure
+            && *bookmark == o.bookmark
+            && *beats == o.beats
+            && *changes == o.changes
     }
 
     /// A paragraph from styled text runs (FDX `<Text Style>` runs, Fountain emphasis).
@@ -473,6 +528,22 @@ impl Default for Script {
 }
 
 impl Script {
+    /// Same content, whatever the paragraph identities (see [`Para::same_content`]).
+    pub fn same_content(&self, o: &Script) -> bool {
+        let Script { title, paras, settings, structure_tail, board } = self;
+        *title == o.title && *settings == o.settings && *structure_tail == o.structure_tail && *board == o.board && same_paras(paras, &o.paras)
+    }
+
+    /// The identity of paragraph `i`.
+    pub fn block_id(&self, i: usize) -> Option<BlockId> {
+        self.paras.get(i).and_then(|p| p.id)
+    }
+
+    /// Set the identity of paragraph `i`; false when there is no such paragraph.
+    pub fn set_block_id(&mut self, i: usize, id: Option<BlockId>) -> bool {
+        self.paras.get_mut(i).map(|p| p.id = id).is_some()
+    }
+
     /// A blank script: one empty scene heading.
     pub fn new() -> Self {
         Script {
@@ -679,6 +750,8 @@ impl Script {
         };
         let upper = self.para(a.para).is_some_and(|p| self.upper(p.element));
         let moved = self.paras.get(b.para).map(|q| q.marks_of_tail(b.off, a.off)).unwrap_or_default();
+        // The id follows the text that survives: the tail's, when nothing of the head remains.
+        let tail_id = (a.off == 0 && !tail.is_empty()).then(|| self.paras.get(b.para).and_then(|q| q.id));
         if let Some(p) = self.paras.get_mut(a.para) {
             p.marks_delete(a.off, p.text.len());
             p.marks_append(moved);
@@ -688,6 +761,9 @@ impl Script {
             let mut t = p.text.get(..a.off).unwrap_or("").to_string();
             t.push_str(&tail);
             p.set_text_styled(&t, &st, upper);
+            if let Some(id) = tail_id {
+                p.id = id;
+            }
         }
         let end = b.para.min(self.paras.len().saturating_sub(1));
         if a.para < end {
@@ -722,8 +798,10 @@ impl Script {
         let whole = pos.off == 0 && !tail.is_empty();
         let structure = if whole { std::mem::take(&mut p.structure) } else { Vec::new() };
         let (bookmark, beats) = if whole { (p.bookmark.take(), std::mem::take(&mut p.beats)) } else { (None, Vec::new()) };
+        let id = if whole { p.id.take() } else { None };
         let mut next = Para::new(element, "");
         next.set_text_styled(&tail, &tail_st, caps);
+        next.id = id;
         next.marks_append(moved);
         next.structure = structure;
         next.bookmark = bookmark;
