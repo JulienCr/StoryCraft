@@ -1,0 +1,9 @@
+title: "Le brouillon" | credit: "" | author: "Corpus" | draftDate: "" | contact: ""
+paras: 7 | scenes: 2
+000 s0 SceneHeading INT. ATELIER - JOUR
+001 s0 Action Marthe range ses pinceaux.
+002 s0 Character MARTHE
+003 s0 Dialogue Il faut finir avant la nuit.
+004 s1 SceneHeading EXT. COUR - SOIR
+005 s1 Action Un chat traverse la cour.
+006 s1 Action Elle hésite

@@ -218,3 +218,51 @@
    written -2 Author: StoryCraft POC
    written +1 \u{FEFF}Title: Les silences du plateau Author: StoryCraft POC
 == poc-reordered-fr no-final-newline: semantic_same=true written_same=true
+== unclosed-region crlf: semantic_same=true written_same=true
+== unclosed-region bom: semantic_same=false written_same=false
+   semantic diff lines: 19
+   semantic -1 title: "Le brouillon" | credit: "" | author: "Corpus" | draftDate: "" | contact: ""
+   semantic -2 paras: 7 | scenes: 2
+   semantic -3 000 s0 SceneHeading INT. ATELIER - JOUR
+   semantic -4 001 s0 Action Marthe range ses pinceaux.
+   written diff lines: 4
+   written -1 Title: Le brouillon
+   written -2 Author: Corpus
+   written -3 Notes: 2
+   written +1 \u{FEFF}Title: Le brouillon Author: Corpus Revision: 2
+== unclosed-region crlf+bom: semantic_same=false written_same=false
+   semantic diff lines: 19
+   semantic -1 title: "Le brouillon" | credit: "" | author: "Corpus" | draftDate: "" | contact: ""
+   semantic -2 paras: 7 | scenes: 2
+   semantic -3 000 s0 SceneHeading INT. ATELIER - JOUR
+   semantic -4 001 s0 Action Marthe range ses pinceaux.
+   written diff lines: 4
+   written -1 Title: Le brouillon
+   written -2 Author: Corpus
+   written -3 Notes: 2
+   written +1 \u{FEFF}Title: Le brouillon Author: Corpus Revision: 2
+== unclosed-region no-final-newline: semantic_same=true written_same=true
+== title-only crlf: semantic_same=true written_same=true
+== title-only bom: semantic_same=false written_same=false
+   semantic diff lines: 4
+   semantic -1 title: "Projet sans scène" | credit: "" | author: "Corpus" | draftDate: "2026-11-27" | contact: ""
+   semantic +1 title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
+   semantic -3 000 s- Action <EOL-SPACE>
+   semantic +3 000 s- Action \u{FEFF}Title: Projet sans scène Author: Corpus Draft date: 2026-11-27 Revision: 1
+   written diff lines: 6
+   written -1 Title: Projet sans scène
+   written -2 Author: Corpus
+   written -3 Draft date: 2026-11-27
+   written -4 Notes: 1
+== title-only crlf+bom: semantic_same=false written_same=false
+   semantic diff lines: 4
+   semantic -1 title: "Projet sans scène" | credit: "" | author: "Corpus" | draftDate: "2026-11-27" | contact: ""
+   semantic +1 title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
+   semantic -3 000 s- Action <EOL-SPACE>
+   semantic +3 000 s- Action \u{FEFF}Title: Projet sans scène Author: Corpus Draft date: 2026-11-27 Revision: 1
+   written diff lines: 6
+   written -1 Title: Projet sans scène
+   written -2 Author: Corpus
+   written -3 Draft date: 2026-11-27
+   written -4 Notes: 1
+== title-only no-final-newline: semantic_same=true written_same=true

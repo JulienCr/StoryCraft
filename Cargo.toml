@@ -39,6 +39,7 @@ quick-xml = "0.41"
 krilla = "0.8"
 getrandom = "0.3"
 flate2 = "1"
+sha2 = "0.10"
 
 # ui
 egui = "0.36"

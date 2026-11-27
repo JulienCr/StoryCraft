@@ -8,3 +8,5 @@
 == whitespace: idempotent=true
 == poc-theatre-fr: idempotent=true
 == poc-reordered-fr: idempotent=true
+== unclosed-region: idempotent=true
+== title-only: idempotent=true
