@@ -1,0 +1,15 @@
+byte_identical: false
+source_lines: 62
+written_lines: 61
+--- diff (-source +written)
+-16 @LA COMTESSE
++16 LA COMTESSE
+-24 @LA COMTESSE
++24 LA COMTESSE
+-28 
+-36 @LA COMTESSE
++35 LA COMTESSE
+-39 > RIDEAU <
++38 !RIDEAU
+-62 > FIN DE LA PIÈCE <
++61 !FIN DE LA PIÈCE

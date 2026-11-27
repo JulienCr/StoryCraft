@@ -1,0 +1,13 @@
+title: "Les silences du plateau" | credit: "" | author: "StoryCraft POC" | draftDate: "" | contact: ""
+paras: 10 | scenes: 2
+000 s0 SceneHeading INT. CUISINE - JOUR
+      structure Act ACTE I | summary 
+001 s0 Character CLARA
+002 s0 Dialogue Le théâtre nous attend.
+003 s0 Character MARC
+004 s0 Dialogue Tu as raison — et nous sommes déjà en retard.
+005 s1 SceneHeading INT. SALON - NUIT
+006 s1 Character MARC
+007 s1 Dialogue J’ai trouvé les clés près du fauteuil.
+008 s1 Character CLARA
+009 s1 Dialogue Alors la répétition peut commencer.

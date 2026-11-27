@@ -1,0 +1,19 @@
+title: "Doublons" | credit: "" | author: "" | draftDate: "" | contact: ""
+paras: 17 | scenes: 4
+000 s0 SceneHeading INT. CUISINE - JOUR
+001 s0 Character CLARA
+002 s0 Dialogue Tu viens ?
+003 s0 Character MARC
+004 s0 Dialogue Oui.
+005 s1 SceneHeading INT. CUISINE - JOUR
+006 s1 Character CLARA
+007 s1 Dialogue Tu viens ?
+008 s1 Character MARC
+009 s1 Dialogue Oui.
+010 s2 SceneHeading INT. SALON - NUIT
+011 s2 Character CLARA
+012 s2 Dialogue Tu viens ?
+013 s3 SceneHeading INT. CUISINE - JOUR
+014 s3 Action Une scène identique en titre, différente en contenu.
+015 s3 Character MARC
+016 s3 Dialogue Non.

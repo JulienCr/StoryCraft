@@ -1,0 +1,23 @@
+title: "_Le dernier phare_" | credit: "Écrit par" | author: "Camille Écrivain" | draftDate: "27/11/2026" | contact: ""
+paras: 19 | scenes: 3
+000 s0 SceneHeading INT. PHARE - NUIT
+001 s0 Action La lampe balaie la pièce. MARA (la quarantaine, burinée) remonte une manivelle en laiton.
+002 s0 Character MARA
+003 s0 Parenthetical (entre ses dents)
+004 s0 Dialogue Allez, vieille carne.
+005 s0 Character TOM (V.O.)
+006 s0 Dialogue Mara ? Tu es là-haut ?
+007 s0 Character MARA
+008 s0 Dialogue Toujours.
+009 s0 Action FONDU ENCHAÎNÉ :
+010 s1 SceneHeading EXT. FALAISES - CONTINU
+011 s1 Action Les vagues martèlent les rochers. TOM grimpe, trempé, furieux.
+      span 47..54 b=false i=true u=false
+      span 56..63 b=true i=false u=false
+012 s1 Character TOM
+013 s1 Dialogue Il faut partir. Maintenant.
+014 s1 Character MARA
+015 s1 Dialogue Cette lumière brûle depuis cent ans. Je ne serai pas celle qui la laisse mourir.
+016 s2 SceneHeading INT. CANOT - AUBE
+017 s2 Action Un petit canot tangue sur l'eau grise.
+018 s2 Action FIN

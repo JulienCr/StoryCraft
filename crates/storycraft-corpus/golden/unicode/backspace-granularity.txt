@@ -1,0 +1,4 @@
+zwj-family: backspace after 👧 removes 4 bytes -> Émoji simple : 😀 et drapeau 🇫🇷 et famille 👨\u{200D}👩\u{200D} (séquence ZWJ).
+flag: backspace after 🇷 removes 4 bytes -> Émoji simple : 😀 et drapeau 🇫 et famille 👨\u{200D}👩\u{200D}👧 (séquence ZWJ).
+combining-acute: backspace after e\u{0301} removes 2 bytes -> Lettre décomposée : e et n\u{0303} et a\u{030A}.
+skin-tone: backspace after 🏽 removes 4 bytes -> Tout va bien 👍 maintenant.

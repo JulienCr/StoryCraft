@@ -1,0 +1,25 @@
+title: "_THE LAST LIGHTHOUSE_" | credit: "Written by" | author: "A. Writer" | draftDate: "2026-11-27" | contact: ""
+paras: 20 | scenes: 3
+000 s0 SceneHeading INT. LIGHTHOUSE - NIGHT
+001 s0 Action The lamp sweeps the room. MARA (40s, weathered) winds a brass crank.
+002 s0 Character MARA
+003 s0 Parenthetical (under her breath)
+004 s0 Dialogue Come on, you old bastard.
+      span 17..24 b=false i=true u=false
+005 s0 Character TOM (O.S.)
+006 s0 Dialogue Mara? Are you up there?
+007 s0 Character MARA
+008 s0 Dialogue Always.
+009 s0 Transition CUT TO:
+010 s1 SceneHeading EXT. CLIFFS - CONTINUOUS
+011 s1 Action Waves hammer the rocks. TOM climbs, soaked, furious.
+      span 36..42 b=true i=false u=false
+      span 44..51 b=true i=true u=false
+012 s1 Character TOM
+013 s1 Dialogue We have to leave. Now.
+014 s1 Character MARA
+015 s1 Dialogue This light has burned for a hundred years. I won't be the one who lets it die.
+016 s1 Action FADE OUT.
+017 s2 SceneHeading INT./EXT. BOAT - DAWN
+018 s2 Action A small boat bobs in grey water.
+019 s2 Action THE END
