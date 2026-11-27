@@ -125,6 +125,7 @@ struct Totals {
     undos: usize,
     redos: usize,
     undo_redo_checks: usize,
+    ties: usize,
     by_kind: HashMap<&'static str, usize>,
 }
 
@@ -235,8 +236,16 @@ fn random_commands_with_undo_and_redo_never_break_identity() {
                     typed.push(params["replace"].as_str().unwrap_or("").to_string());
                 }
                 let n_events = s.identity_events().len();
+                // An exact copy right after its original cannot be told from it: a tie.
+                let cloned = (id == "test.cloneBlock").then(|| before[s.sel.focus.para.min(before.len() - 1)]);
                 match s.run(id, &params) {
                     Ok(v) => {
+                        if let Some(x) = cloned {
+                            let flagged = s.identity_events()[n_events..].iter().any(|e| matches!(&e.kind, EventKind::Ambiguous { old: Some(o), .. } if *o == x));
+                            assert!(flagged, "seed {seed} step {step}: a tie between identical neighbours is flagged, never resolved silently");
+                            assert!(!ids(&s.script).contains(&x), "seed {seed} step {step}: neither copy takes the old id");
+                            t.ties += 1;
+                        }
                         if id == "edit.copy" || id == "edit.cut" {
                             clip = v["text"].as_str().map(str::to_string).or(clip);
                         }
@@ -321,9 +330,9 @@ after {:?}",
     let mut kinds: Vec<_> = t.by_kind.iter().collect();
     kinds.sort();
     eprintln!(
-        "identity property test: {SEEDS} seeds x {STEPS} steps = {} steps ({} commands, {} that edited, {} failed, {} undos, {} redos, {} undo/redo round trips); events {kinds:?}",
-        t.steps, t.commands, t.edits, t.failed, t.undos, t.redos, t.undo_redo_checks
+        "identity property test: {SEEDS} seeds x {STEPS} steps = {} steps ({} commands, {} that edited, {} failed, {} undos, {} redos, {} undo/redo round trips, {} flagged ties); events {kinds:?}",
+        t.steps, t.commands, t.edits, t.failed, t.undos, t.redos, t.undo_redo_checks, t.ties
     );
     assert!(t.edits > SEEDS as usize * 8, "the generator must really edit: {}", t.edits);
-    assert!(t.undos > 500 && t.redos > 100);
+    assert!(t.undos > 500 && t.redos > 100 && t.ties > 50, "{} ties", t.ties);
 }

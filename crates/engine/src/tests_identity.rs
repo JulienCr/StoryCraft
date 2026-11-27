@@ -388,6 +388,63 @@ fn cut_and_paste_is_a_move_that_revives_the_same_ids() {
     assert!(count_events(&s, n).iter().any(|e| matches!(e, EventKind::Revived { id, how: Revival::Fingerprint } if *id == before[6])));
 }
 
+/// Cutting a scene leaves its heading as an empty shell; pasting the scene elsewhere moves the
+/// ids with the text, so the SceneId follows and the shell gets a fresh id.
+#[test]
+fn cut_and_paste_elsewhere_keeps_the_scene_id() {
+    let mut s = session();
+    let before = ids(&s.script);
+    let scene = SceneId(before[0]);
+    let clip = copy_scene(&mut s, 0);
+    run(&mut s, "edit.cut", json!({}));
+    assert!(s.script.paras[0].text.is_empty(), "the cut leaves an empty heading shell");
+    let end = s.script.paras.len() - 1;
+    let len = s.script.paras[end].text.len();
+    caret(&mut s, end, len);
+    run(&mut s, "edit.paste", json!({"text": clip["text"]}));
+    assert_valid(&s);
+    let after = ids(&s.script);
+    let shell = after[0];
+    assert!(!before.contains(&shell), "the emptied shell is given a fresh id");
+    assert_eq!(after[1..], [&before[5..], &before[..5]].concat(), "every id moved with its text, the heading's included");
+    assert!(scene_exists(&s.script, scene), "the scene id survived the move");
+    assert_eq!(s.scene_id_of(s.script.paras.len() - 1), Some(scene), "the moved scene is the last one");
+    assert_eq!(text_of(&s, before[0]), "INT. KITCHEN - DAY");
+}
+
+/// A session where block 2 was deleted (joined away by a heading-less range delete).
+fn kettle_deleted() -> (Session, Vec<BlockId>) {
+    let mut s = session();
+    let before = ids(&s.script);
+    select(&mut s, (2, 0), (3, 0));
+    run(&mut s, "text.delete", json!({}));
+    assert!(s.identity.is_retired(before[2]));
+    assert_eq!(s.script.paras[2].id, Some(before[3]));
+    (s, before)
+}
+
+/// A retired id comes back only where the block was: same text elsewhere is new content.
+#[test]
+fn same_text_in_another_neighbourhood_does_not_revive_the_retired_id() {
+    let text = "The kettle whistles.
+
+Tail.";
+    let (mut elsewhere, before) = kettle_deleted();
+    caret(&mut elsewhere, 9, 0);
+    run(&mut elsewhere, "edit.paste", json!({"text": text}));
+    assert_valid(&elsewhere);
+    let kettle = elsewhere.script.paras.iter().find(|p| p.text == "The kettle whistles.").and_then(|p| p.id).unwrap();
+    assert_ne!(kettle, before[2], "same text in another neighbourhood gets a new id");
+    assert!(elsewhere.identity.is_retired(before[2]), "the retired id stays retired");
+
+    let (mut home, before) = kettle_deleted();
+    caret(&mut home, 2, 0);
+    run(&mut home, "edit.paste", json!({"text": text}));
+    assert_valid(&home);
+    assert_eq!(home.script.paras[2].id, Some(before[2]), "between the same neighbours it is the same block again");
+    assert!(events(&home).contains(&EventKind::Revived { id: before[2], how: Revival::Fingerprint }));
+}
+
 #[test]
 fn a_partial_cut_and_paste_never_duplicates_an_id() {
     let mut s = session();
@@ -621,8 +678,11 @@ fn a_command_that_panics_changes_nothing_ids_included() {
         s.script.paras.remove(2);
         panic!("boom")
     })]));
+    let logged = events(&s);
     assert!(s.run("test.panic", &json!({})).is_err());
     assert_eq!(s.script, before);
+    assert_eq!(events(&s), logged);
+    assert!(!s.can_undo());
 }
 
 #[test]
