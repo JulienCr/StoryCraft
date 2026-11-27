@@ -21,8 +21,8 @@ pub struct Waiting {
 /// An export about to be written, with what it leaves out.
 pub struct ExportAsk {
     pub path: String,
-    /// Where the original of the file being overwritten will be kept, when it is the open file.
-    pub will_keep: Option<String>,
+    /// Every copy the export will keep of the file it overwrites.
+    pub will_keep: Vec<String>,
     pub report: Value,
     pub include_board: bool,
 }
@@ -58,8 +58,9 @@ pub(crate) fn after_open(app: &mut ScriptApp) {
 pub(crate) fn export(app: &mut ScriptApp, path: String) -> Result<Value, CmdError> {
     let dry = app.session.run("file.exportFountain", &json!({"path": path, "dryRun": true}))?;
     let report = dry["report"].clone();
-    let will_keep = dry["willKeep"].as_str().map(str::to_string);
-    let noteworthy = will_keep.is_some()
+    let will_keep: Vec<String> =
+        dry["willKeep"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let noteworthy = !will_keep.is_empty()
         || !native_is_empty(&report["native"])
         || report["boardIncluded"] == true
         || report["notesMoved"].as_u64().unwrap_or(0) > 0
@@ -282,8 +283,8 @@ fn export_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
             if r["emptyParagraphsDropped"].as_u64().unwrap_or(0) > 0 {
                 ui.label(lang.format("Empty paragraphs dropped: {n}", &[("n", r["emptyParagraphsDropped"].to_string())]));
             }
-            if let Some(k) = &will_keep {
-                ui.label(lang.format("This overwrites the open file. Its original is kept in {path} first.", &[("path", k.clone())]));
+            for k in &will_keep {
+                ui.label(lang.format("This overwrites a file. A copy of what it holds is kept in {path} first.", &[("path", k.clone())]));
             }
             if r["boardIncluded"] == true {
                 ui.checkbox(

@@ -316,6 +316,35 @@ fn external_guard(s: &mut Session, target: &Path, overwrite: bool) -> Result<Opt
     }
 }
 
+fn paths_json(paths: &[PathBuf]) -> Vec<String> {
+    paths.iter().map(|p| p.display().to_string()).collect()
+}
+
+/// Status-line tail naming every copy kept of the user's files (DATA-010).
+fn kept_suffix(kept: &[PathBuf]) -> String {
+    if kept.is_empty() { String::new() } else { format!("; kept: {}", paths_json(kept).join(", ")) }
+}
+
+/// The copies an export to `target` would keep, without writing anything (the dry run).
+fn export_will_keep(s: &Session, store: &PristineStore, target: &Path, over_source: bool, overwrite: bool, bytes: &[u8]) -> Vec<PathBuf> {
+    if over_source {
+        let mut would = Vec::new();
+        if overwrite
+            && let Some(src) = &s.source
+            && let Ok(on_disk) = std::fs::read(target)
+            && on_disk != src.doc.original_bytes()
+        {
+            would.push(store.external_path(target, &on_disk));
+        }
+        would.push(store.original_path(target));
+        return would;
+    }
+    match std::fs::read(target) {
+        Ok(old) if old != bytes => vec![store.external_path(target, &old)],
+        _ => Vec::new(),
+    }
+}
+
 fn failed(e: impl std::fmt::Display) -> CmdError {
     CmdError::Failed(e.to_string())
 }
@@ -592,18 +621,21 @@ pub(crate) fn save(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
         return Ok(json!({"path": target.display().to_string(), "format": "Fountain", "written": false, "outcome": "unchanged"}));
     };
     let store = pristine_store(s, &target);
-    let mut kept = None;
+    let mut kept = Vec::new();
+    let mut original_copy = None;
     if let Some(external) = &external_copy {
-        kept = Some(store.keep_external(&target, external).map_err(failed)?);
+        kept.push(store.keep_external(&target, external).map_err(failed)?);
     } else if mode == Mode::Copy
         && let Ok(old) = std::fs::read(&target)
         && old != bytes
     {
         // Save As over another file: what it held is kept, whatever it was.
-        kept = Some(store.keep_external(&target, &old).map_err(failed)?);
+        kept.push(store.keep_external(&target, &old).map_err(failed)?);
     }
     if pristine && let Some(src) = &s.source {
-        kept = Some(store.keep(&target, src.doc.original_bytes()).map_err(failed)?.path);
+        let path = store.keep(&target, src.doc.original_bytes()).map_err(failed)?.path;
+        kept.push(path.clone());
+        original_copy = Some(path);
     }
     atomic_write(&target, &bytes).map_err(failed)?;
     refresh_source(s, &target, &bytes, encoding);
@@ -612,11 +644,12 @@ pub(crate) fn save(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     s.status = match kind {
         "patch" if blocks > 0 => format!("Saved {} (Fountain, {})", target.display(), plural(blocks, "block rewritten", "blocks rewritten")),
         _ => format!("Saved {} (Fountain)", target.display()),
-    };
+    } + &kept_suffix(&kept);
     Ok(json!({
         "path": target.display().to_string(), "format": "Fountain", "written": true, "outcome": kind, "rewrittenBlocks": blocks,
         "normalizations": normalizations.iter().map(|(k, n)| json!({"kind": normalization_name(*k), "count": n})).collect::<Vec<_>>(),
-        "pristine": kept.map(|k| k.display().to_string()),
+        "pristine": original_copy.or_else(|| kept.first().cloned()).map(|k| k.display().to_string()),
+        "kept": paths_json(&kept),
         "report": report.as_ref().map(export_report_json),
     }))
 }
@@ -632,31 +665,39 @@ pub(crate) fn export(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     if p::bool(v, "dryRun").unwrap_or(false) {
         if let Some(o) = out.as_object_mut() {
             o.insert("dryRun".into(), json!(true));
-            o.insert("willKeep".into(), json!(over_source.then(|| store.original_path(&target).display().to_string())));
+            o.insert(
+                "willKeep".into(),
+                json!(paths_json(&export_will_keep(s, &store, &target, over_source, p::bool(v, "overwriteExternal").unwrap_or(false), &bytes))),
+            );
         }
         return Ok(out);
     }
     s.pending = None;
-    let mut kept = None;
+    let mut kept = Vec::new();
+    let mut original_copy = None;
     if over_source {
         if let Some(on_disk) = external_guard(s, &target, p::bool(v, "overwriteExternal").unwrap_or(false))? {
-            kept = Some(store.keep_external(&target, &on_disk).map_err(failed)?);
+            kept.push(store.keep_external(&target, &on_disk).map_err(failed)?);
         }
         if let Some(src) = &s.source {
-            kept = Some(store.keep(&target, src.doc.original_bytes()).map_err(failed)?.path);
+            let path = store.keep(&target, src.doc.original_bytes()).map_err(failed)?.path;
+            kept.push(path.clone());
+            original_copy = Some(path);
         }
+    } else if let Ok(old) = std::fs::read(&target)
+        && old != bytes
+    {
+        kept.push(store.keep_external(&target, &old).map_err(failed)?);
     }
     atomic_write(&target, &bytes).map_err(failed)?;
     if over_source {
         // The export is now the file: the next save compares against it, not against the old bytes.
         refresh_source(s, &target, &bytes, Encoding::Utf8);
     }
-    s.status = match &kept {
-        Some(k) => format!("Saved {} (Fountain); the original is kept in {}", target.display(), k.display()),
-        None => format!("Saved {} (Fountain)", target.display()),
-    };
+    s.status = format!("Saved {} (Fountain)", target.display()) + &kept_suffix(&kept);
     if let Some(o) = out.as_object_mut() {
-        o.insert("pristine".into(), json!(kept.map(|k| k.display().to_string())));
+        o.insert("pristine".into(), json!(original_copy.or_else(|| kept.first().cloned()).map(|k| k.display().to_string())));
+        o.insert("kept".into(), json!(paths_json(&kept)));
     }
     Ok(out)
 }

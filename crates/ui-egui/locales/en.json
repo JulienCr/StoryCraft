@@ -277,7 +277,7 @@
   "The file's encoding cannot hold this text": "The file's encoding cannot hold this text",
   "The original is copied to {path} before anything is written.": "The original is copied to {path} before anything is written.",
   "This file is not valid UTF-8 (byte {byte} on line {line}). ScriptCraft will not guess: pick the encoding it was written in.": "This file is not valid UTF-8 (byte {byte} on line {line}). ScriptCraft will not guess: pick the encoding it was written in.",
-  "This overwrites the open file. Its original is kept in {path} first.": "This overwrites the open file. Its original is kept in {path} first.",
+  "This overwrites a file. A copy of what it holds is kept in {path} first.": "This overwrites a file. A copy of what it holds is kept in {path} first.",
   "This script has unsaved changes.": "This script has unsaved changes.",
   "This script has unsaved changes. Save them before closing?": "This script has unsaved changes. Save them before closing?",
   "This script has {list}. A .fountain file cannot carry them, and saving it would drop them. Final Draft (FDX) keeps them.": "This script has {list}. A .fountain file cannot carry them, and saving it would drop them. Final Draft (FDX) keeps them.",

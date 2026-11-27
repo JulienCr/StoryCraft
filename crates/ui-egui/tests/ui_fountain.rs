@@ -196,7 +196,7 @@ fn exporting_over_the_open_file_names_where_the_original_goes_and_guards_externa
     h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
     h.state_mut().execute("ui.exportFountain", json!({"path": file.to_str().unwrap()})).unwrap();
     step(&mut h, 3);
-    assert!(h.state().fountain.export.as_ref().unwrap().will_keep.is_some(), "the dialog says where the original goes");
+    assert!(!h.state().fountain.export.as_ref().unwrap().will_keep.is_empty(), "the dialog says where the original goes");
     std::fs::write(&file, "changed elsewhere\n").unwrap();
     fountain_dialogs::confirm_export(h.state_mut());
     assert!(matches!(h.state().fountain.waiting.as_ref().map(|w| &w.pending), Some(Pending::ExternalChange { .. })));

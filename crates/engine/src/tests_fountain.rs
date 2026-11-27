@@ -490,7 +490,7 @@ fn exporting_over_the_open_file_keeps_its_original_first() {
     open(&mut s, &p);
     let dry = run(&mut s, "file.exportFountain", json!({"path": path_str(&p), "dryRun": true}));
     let kept = stored_originals_path(&d, &p);
-    assert_eq!(dry["willKeep"], path_str(&kept), "the dialog can say where the original goes");
+    assert_eq!(dry["willKeep"], json!([path_str(&kept)]), "the dialog can say where the original goes");
     assert!(!d.pristine().exists(), "a dry run creates nothing");
     let r = run(&mut s, "file.exportFountain", json!({"path": path_str(&p)}));
     assert!(!fs::read_to_string(&p).unwrap().contains("check the mug"));
@@ -625,4 +625,74 @@ fn a_bookmark_on_an_empty_paragraph_asks_before_a_fountain_save() {
     assert!(matches!(pending(&s), Pending::NativeFields { native, .. } if native.board_on_empty_paragraphs == 1), "{e}");
     assert!(s.dirty, "the bookmark is not saved: the document must stay dirty until the author decides");
     assert_eq!(fs::read(&p).unwrap(), b"");
+}
+
+fn copies_in_pristine(d: &Dir) -> Vec<PathBuf> {
+    fs::read_dir(d.pristine()).unwrap().flatten().flat_map(|e| fs::read_dir(e.path()).unwrap().flatten()).map(|e| e.path()).collect()
+}
+
+#[test]
+fn overwrite_external_reports_both_the_original_and_their_version() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    run(&mut s, "title.set", json!({"field": "author", "value": "Someone Else"}));
+    let theirs = NIGHT.replace("The sun rises.", "The sun rises. (added elsewhere)");
+    fs::write(&p, &theirs).unwrap();
+    let r = run(&mut s, "file.save", json!({"overwriteExternal": true, "allowLossy": true}));
+    let kept: Vec<String> = r["kept"].as_array().expect("every kept copy is listed").iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert!(kept.contains(&path_str(&stored_originals_path(&d, &p))));
+    assert!(kept.iter().any(|k| fs::read_to_string(k).is_ok_and(|t| t == theirs)), "their version is named");
+    assert_eq!(r["pristine"], path_str(&stored_originals_path(&d, &p)), "pristine stays the original copy");
+    assert!(kept.iter().all(|k| s.status.contains(k.as_str())), "{}", s.status);
+}
+
+#[test]
+fn exporting_over_another_existing_file_keeps_what_it_held() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let other = d.file("other.fountain", b"Something else entirely.\n");
+    let mut s = d.session();
+    open(&mut s, &p);
+    let r = run(&mut s, "file.exportFountain", json!({"path": path_str(&other)}));
+    let kept = r["kept"].as_array().expect("the kept copy is reported");
+    assert_eq!(kept.len(), 1);
+    assert_eq!(fs::read(kept[0].as_str().unwrap()).unwrap(), b"Something else entirely.\n");
+    assert!(kept[0].as_str().unwrap().contains("external-"));
+    assert!(s.status.contains(kept[0].as_str().unwrap()), "{}", s.status);
+    assert!(fs::read_to_string(&other).unwrap().contains("Not yet."));
+    assert!(s.has_source_for(&p), "the session stays on the open file");
+}
+
+#[test]
+fn exporting_over_another_file_dry_run_reports_what_would_be_kept_and_creates_nothing() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let other = d.file("other.fountain", b"Something else entirely.\n");
+    let mut s = d.session();
+    open(&mut s, &p);
+    let dry = run(&mut s, "file.exportFountain", json!({"path": path_str(&other), "dryRun": true}));
+    let would = dry["willKeep"].as_array().expect("the dry run lists the copies").clone();
+    assert_eq!(would.len(), 1);
+    assert!(!d.pristine().exists(), "a dry run creates nothing");
+    assert_eq!(fs::read(&other).unwrap(), b"Something else entirely.\n");
+    let r = run(&mut s, "file.exportFountain", json!({"path": path_str(&other)}));
+    assert_eq!(r["kept"], json!(would), "the real run keeps exactly what the dry run announced");
+    assert!(copies_in_pristine(&d).iter().any(|c| path_str(c) == would[0].as_str().unwrap()));
+}
+
+#[test]
+fn export_dry_run_over_an_externally_changed_open_file_lists_what_the_real_run_keeps() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    fs::write(&p, NIGHT.replace("The sun rises.", "The sun rises. (added elsewhere)")).unwrap();
+    let dry = run(&mut s, "file.exportFountain", json!({"path": path_str(&p), "overwriteExternal": true, "dryRun": true}));
+    assert_eq!(dry["willKeep"].as_array().unwrap().len(), 2);
+    assert!(!d.pristine().exists(), "a dry run creates nothing");
+    let real = run(&mut s, "file.exportFountain", json!({"path": path_str(&p), "overwriteExternal": true}));
+    assert_eq!(dry["willKeep"], real["kept"]);
 }
