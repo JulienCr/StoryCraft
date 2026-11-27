@@ -45,7 +45,7 @@ erDiagram
 | `Work` | `id`, type `play\|film\|series`, titre, logline, synopsis, statut | Une série référence saisons et épisodes |
 | `ScriptDocument` | `id`, `work_id`, chemin Fountain, hash du contenu, format, profil de page | Un fichier texte par document/épisode |
 | `Scene` | `id`, `document_id`, position actuelle, en-tête, synopsis, ordre narratif | ID stable malgré renumérotation et déplacements |
-| `ScriptBlock` | `id`, `scene_id`, type, texte, ordre, plage, empreintes | Ne pas imposer UUID aux `Para` amont tant que compatibilité non prouvée |
+| `ScriptBlock` | `id`, `scene_id`, type, texte, ordre, plage, empreintes | Identifiant opaque porté par `Para` (D-014) ; compatibilité prouvée par SC-004a (PR #20) |
 | `Character` | `id`, nom de référence, alias, description, objectifs, voix, arcs, statut | Les fusions sont explicites et réversibles |
 | `Location` | `id`, type, intérieur/extérieur, nom, alias, carte, décor | Lieu narratif ≠ décor de production |
 | `Fact` | sujet, prédicat, valeur, temporalité, source, confiance, statut canonique | Trace de provenance obligatoire |
