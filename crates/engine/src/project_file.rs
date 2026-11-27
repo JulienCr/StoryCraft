@@ -73,6 +73,8 @@ struct Inner {
     offer: Option<AutosaveOffer>,
     notes: Vec<String>,
     last_backup: Option<Instant>,
+    /// The last autosave left the script payload out (too large): the status is said once, not at every autosave.
+    payload_skipped: bool,
 }
 
 /// The open project: shared with the hook that carries side effects through undo and redo.
@@ -620,6 +622,7 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
             offer: offer.clone(),
             notes: notes.clone(),
             last_backup: None,
+            payload_skipped: false,
         })),
     };
     s.side_effects = Some(Box::new(Hook(link.clone())));
@@ -699,6 +702,7 @@ pub(crate) fn create(s: &mut Session, v: &Value) -> CmdResult {
             offer: None,
             notes: Vec::new(),
             last_backup: None,
+            payload_skipped: false,
         })),
     };
     s.side_effects = Some(Box::new(Hook(link.clone())));
@@ -729,7 +733,7 @@ fn encode_payload(script: &Script) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&PayloadOut { version: PAYLOAD_VERSION, script }).map_err(|e| e.to_string())
 }
 
-fn decode_payload(bytes: &[u8]) -> Result<Script, String> {
+pub(crate) fn decode_payload(bytes: &[u8]) -> Result<Script, String> {
     let p: PayloadIn = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     if p.version != PAYLOAD_VERSION {
         return Err(format!("it was written by another version (format {})", p.version));
@@ -762,28 +766,39 @@ fn any_bytes(doc: &SourceDoc, script: &Script) -> Vec<u8> {
     }
 }
 
+/// Write `bytes` to `at` (folders created); returns the path for the report.
+fn keep_copy(at: &Path, bytes: &[u8]) -> Result<String, CmdError> {
+    let written = (|| -> Result<(), String> {
+        if let Some(dir) = at.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        storycraft_fs::atomic_write(at, bytes).map_err(|e| e.to_string())
+    })();
+    written.map_err(|e| CmdError::Failed(format!("the text of this window could not be kept first: {e}")))?;
+    Ok(at.display().to_string())
+}
+
 /// The author keeps the file on disk over a diverged journal: the journaled text goes to `backups/diverged/`
 /// and the session reloads the disk version, ids as `open` gives them. Unsaved text edits are replaced.
 fn keep_disk_file(s: &mut Session, g: &mut Inner, v: &Value) -> CmdResult {
     let (doc_id, path) = (g.doc_id.clone(), g.script_path.clone());
     // Read first: a file that cannot be opened stops here, with the journal still in place.
     let (_, doc) = read_disk(s, &path, v)?;
-    // Edits typed after the interrupted save are in no journal: keep them too before the session is replaced.
-    let mut session_copy = None;
+    // Edits made after the interrupted save are in no journal: keep them, native data included, before the session is replaced.
+    let (mut session_text, mut session_script) = (None, None);
     if s.dirty
         && let Some(src) = &s.source
     {
         let text = any_bytes(&src.doc, &s.script);
-        if g.journaled.as_ref().is_none_or(|j| j.bytes != text) {
-            let at = g.root.join("backups/diverged").join(&doc_id).join(format!("session-{:013x}.fountain", now_ms()));
-            let written = (|| -> Result<(), String> {
-                if let Some(dir) = at.parent() {
-                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-                }
-                storycraft_fs::atomic_write(&at, &text).map_err(|e| e.to_string())
-            })();
-            written.map_err(|e| CmdError::Failed(format!("the text of this window could not be kept first: {e}")))?;
-            session_copy = Some(at.display().to_string());
+        let text_moved = g.journaled.as_ref().is_none_or(|j| j.bytes != text);
+        let native = !native_fields(&s.script).is_empty();
+        let stem = g.root.join("backups/diverged").join(&doc_id).join(format!("session-{:013x}", now_ms()));
+        if text_moved {
+            session_text = Some(keep_copy(&stem.with_extension("fountain"), &text)?);
+        }
+        if text_moved || native {
+            let json = encode_payload(&s.script).map_err(CmdError::Failed)?;
+            session_script = Some(keep_copy(&stem.with_extension("json"), &json)?);
         }
     }
     let done = g.project.resolve_diverged_keep_file(&doc_id).map_err(failed)?;
@@ -797,12 +812,12 @@ fn keep_disk_file(s: &mut Session, g: &mut Inner, v: &Value) -> CmdResult {
     s.dirty = !g.pending().is_empty();
     let copy = done.journal_copy.display().to_string();
     s.status = format!("Kept the file on disk; the text of the interrupted save is in {copy}");
-    if let Some(c) = &session_copy {
+    if let Some(c) = session_text.as_ref().or(session_script.as_ref()) {
         s.status.push_str(&format!(", and the edits made since in {c}"));
     }
     Ok(json!({
         "path": path.display().to_string(), "revision": g.revision, "written": false, "outcome": "keptDiskFile",
-        "interruptedSave": copy, "sessionText": session_copy, "notes": notes, "idsKept": stamp.kept, "idsFresh": stamp.fresh,
+        "interruptedSave": copy, "sessionText": session_text, "sessionScript": session_script, "notes": notes, "idsKept": stamp.kept, "idsFresh": stamp.fresh,
     }))
 }
 
@@ -933,7 +948,7 @@ pub(crate) fn autosave(s: &mut Session) -> CmdResult {
     if s.autosave_dir.is_none() {
         return Ok(json!({"written": false, "reason": "no autosave folder"}));
     }
-    let g = link.lock();
+    let mut g = link.lock();
     if g.offer.is_some() {
         return Ok(json!({"written": false, "reason": "an autosave is waiting for an answer"}));
     }
@@ -947,10 +962,15 @@ pub(crate) fn autosave(s: &mut Session) -> CmdResult {
     // The text alone cannot carry native data or ids exactly: the whole script rides along (ADR-003 section 13).
     let payload = encode_payload(&s.script).map_err(CmdError::Failed)?;
     let kept = match g.project.write_autosave_with(&doc_id, &req, &payload) {
-        Ok(()) => true,
+        Ok(()) => {
+            g.payload_skipped = false;
+            true
+        }
         Err(StoreError::TooLarge { .. }) => {
             g.project.write_autosave(&doc_id, &req).map_err(failed)?;
-            s.status = "Autosave: the script is too large to be kept whole; only its text and ids are kept.".into();
+            if !std::mem::replace(&mut g.payload_skipped, true) {
+                s.status = "Autosave: the script is too large to be kept whole; only its text and ids are kept.".into();
+            }
             false
         }
         Err(e) => return Err(failed(e)),

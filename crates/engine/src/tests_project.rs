@@ -544,6 +544,80 @@ fn keeping_the_file_on_disk_resolves_a_diverged_save_inside_the_same_session() {
     assert!(link(&again).take_notes().is_empty());
 }
 
+#[test]
+fn native_only_edits_made_after_a_diverged_save_are_kept_whole_before_the_disk_file_is_reloaded() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    let script_path = root.join("scripts/story.fountain");
+    type_at(&mut s, 1, " OURS");
+    link(&s).with_project(|p| p.inject_fault(Some(Fault { at: Step::JournalCommitted, mode: FaultMode::Error })));
+    assert!(s.run("file.save", &json!({})).is_err());
+    add_native_only_data(&mut s);
+    let before = s.script.clone();
+    std::fs::write(&script_path, "Written by someone else.\n").unwrap();
+    assert!(s.run("file.save", &json!({})).is_err());
+
+    let kept = run(&mut s, "file.save", json!({"keepDiskFile": true}));
+    assert_eq!(s.script.paras[0].text, "Written by someone else.");
+    let copy = PathBuf::from(kept["sessionScript"].as_str().expect("the script of this window is kept whole"));
+    assert!(copy.starts_with(root.join("backups/diverged")), "{copy:?}");
+    assert!(s.status.contains(copy.to_str().unwrap()), "{}", s.status);
+    let back = crate::project_file::decode_payload(&std::fs::read(&copy).unwrap()).unwrap();
+    assert_eq!(back, before, "the alternate and the tag are in the copy, ids included");
+}
+
+#[test]
+fn an_unreadable_script_payload_falls_back_to_the_text_and_says_so() {
+    for bad in [b"not json".to_vec(), br#"{"version":99,"script":{}}"#.to_vec()] {
+        let d = dir();
+        let file = write_story(d.path());
+        let (mut s, root) = project_from(d.path(), &file);
+        type_at(&mut s, 1, " UNSAVED");
+        run(&mut s, "project.autosave", json!({}));
+        let (l, want) = (link(&s), ids(&s.script));
+        let doc = l.doc_id();
+        l.with_project(|p| {
+            let f = p.read_autosave(&doc).unwrap().unwrap();
+            p.write_autosave_with(&doc, &f.record.request, &bad).unwrap();
+        });
+        drop(l);
+        drop(s);
+
+        let mut s = reopen(d.path(), &root);
+        assert!(link(&s).autosave_offer().is_some(), "the text still differs: the autosave is offered");
+        assert!(link(&s).take_notes().iter().any(|n| n.contains("could not be read")));
+        let r = run(&mut s, "project.restoreAutosave", json!({}));
+        assert_eq!(r["exactScript"], false);
+        assert!(s.script.paras[1].text.ends_with("UNSAVED"));
+        assert_eq!(ids(&s.script), want, "the ids come back through the identity rows");
+    }
+}
+
+#[test]
+fn a_script_above_the_cap_is_left_out_of_the_autosave_and_the_text_still_comes_back() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    link(&s).with_project(|p| {
+        let mut limits = p.limits();
+        limits.max_text_bytes = 500;
+        p.set_limits(limits);
+    });
+    type_at(&mut s, 1, " UNSAVED");
+    let r = run(&mut s, "project.autosave", json!({}));
+    assert_eq!((r["written"].clone(), r["scriptBytes"].clone()), (json!(true), json!(0)));
+    assert!(s.status.contains("too large"), "{}", s.status);
+    s.status.clear();
+    run(&mut s, "project.autosave", json!({}));
+    assert!(s.status.is_empty(), "the message is said once, not at every periodic autosave");
+    drop(s);
+
+    let mut s = reopen(d.path(), &root);
+    assert_eq!(run(&mut s, "project.restoreAutosave", json!({}))["exactScript"], false);
+    assert!(s.script.paras[1].text.ends_with("UNSAVED"));
+}
+
 #[cfg(windows)]
 #[test]
 fn a_script_held_by_another_program_asks_to_retry_and_loses_nothing() {
