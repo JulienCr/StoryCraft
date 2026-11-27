@@ -6,7 +6,6 @@
 
 use std::path::PathBuf;
 
-use scriptcraft_engine::fountain_file::native_summary;
 use serde_json::json;
 
 use crate::ScriptApp;
@@ -25,6 +24,7 @@ pub fn dialogs(_app: &mut ScriptApp, _ctx: &egui::Context) {}
 /// Show whichever project dialog is due: one at a time.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
+    use scriptcraft_engine::fountain_file::native_summary;
     let lang = app.prefs.appearance.language;
     let Some(link) = app.session.project.clone() else { return };
     let root = link.root();
