@@ -168,6 +168,8 @@ mod tests_collab;
 #[cfg(test)]
 mod tests_fountain;
 #[cfg(test)]
+mod tests_graphemes;
+#[cfg(test)]
 mod tests_import;
 #[cfg(test)]
 mod tests_structure;

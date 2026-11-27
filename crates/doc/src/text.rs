@@ -1,5 +1,7 @@
 //! Char-boundary and word helpers on byte offsets.
 
+use unicode_segmentation::UnicodeSegmentation;
+
 /// The char boundary before `off` (0 at the start).
 pub fn prev_boundary(s: &str, off: usize) -> usize {
     let mut i = off.min(s.len());
@@ -24,6 +26,16 @@ pub fn next_boundary(s: &str, off: usize) -> usize {
         i += 1;
     }
     i
+}
+
+/// The extended grapheme cluster boundary before `off` (0 at the start).
+pub fn prev_grapheme(s: &str, off: usize) -> usize {
+    s.grapheme_indices(true).map(|(i, _)| i).take_while(|&i| i < off).last().unwrap_or(0)
+}
+
+/// The extended grapheme cluster boundary after `off` (`s.len()` at the end).
+pub fn next_grapheme(s: &str, off: usize) -> usize {
+    s.grapheme_indices(true).map(|(i, _)| i).chain([s.len()]).find(|&i| i > off).unwrap_or(s.len())
 }
 
 fn is_word(c: char) -> bool {
