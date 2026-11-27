@@ -503,6 +503,7 @@ impl Session {
 
     /// Give the live blocks `ids` new ids and retire the old ones (a restored block whose text
     /// changed cannot take back an id the project store retired). Returns (old, new) pairs.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn renew_block_ids(&mut self, ids: &[BlockId]) -> Vec<(BlockId, BlockId)> {
         let mut renewed = Vec::new();
         for &old_id in ids {

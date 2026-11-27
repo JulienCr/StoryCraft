@@ -12,6 +12,7 @@ use crate::ScriptApp;
 
 /// What the author already answered "later" or "keep it" to, per project folder.
 #[derive(Default)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub struct State {
     hidden_offer: Option<PathBuf>,
     hidden_pristine: Option<PathBuf>,
