@@ -1,0 +1,10 @@
+title: "Espaces" | credit: "" | author: "" | draftDate: "" | contact: ""
+paras: 8 | scenes: 2
+000 s0 SceneHeading INT. COULOIR - JOUR
+001 s0 Action Texte avec espaces en fin de ligne.
+002 s0 Action Trois lignes vides avant.
+003 s0 Character CLARA
+004 s0 Dialogue Réplique avec espaces.
+005 s0 Action Action indentée par des espaces.
+006 s1 SceneHeading EXT. COUR - NUIT
+007 s1 Action Fin.

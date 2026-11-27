@@ -1,0 +1,12 @@
+film-en: pages=2 script_pages=1 paras=20
+film-fr: pages=2 script_pages=1 paras=19
+theatre-fr: pages=2 script_pages=1 paras=28
+duplicates: pages=2 script_pages=1 paras=17
+unicode: pages=2 script_pages=1 paras=14
+boneyard-notes: pages=2 script_pages=1 paras=8
+forced-elements: pages=2 script_pages=1 paras=19
+whitespace: pages=2 script_pages=1 paras=8
+poc-theatre-fr: pages=2 script_pages=1 paras=10
+poc-reordered-fr: pages=2 script_pages=1 paras=10
+long-document(220 scenes): pages=132 script_pages=131 paras=2452
+long-document para->page: 0->1 250->14 500->27 750->40 1000->54 1250->67 1500->80 1750->93 2000->107 2250->120

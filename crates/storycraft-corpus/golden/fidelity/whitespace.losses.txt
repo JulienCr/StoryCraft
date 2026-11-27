@@ -1,0 +1,21 @@
+byte_identical: false
+source_lines: 23
+written_lines: 16
+--- diff (-source +written)
+-3 
+-4 INT. COULOIR - JOUR   <EOL-SPACE>
+-5 
+-6 Texte avec espaces en fin de ligne.   <EOL-SPACE>
+-7 
++3 INT. COULOIR - JOUR
++5 Texte avec espaces en fin de ligne.
+-12 CLARA   <EOL-SPACE>
+-13 Réplique avec espaces.\t
+-14 
+-15     Action indentée par des espaces.
++9 CLARA
++10 Réplique avec espaces.
++12 Action indentée par des espaces.
+-20 
+-23 
+-24 

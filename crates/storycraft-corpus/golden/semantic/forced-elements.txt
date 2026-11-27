@@ -1,0 +1,24 @@
+title: "Éléments forcés" | credit: "Écrit par" | author: "Test" | draftDate: "" | contact: ""
+paras: 19 | scenes: 3
+000 s0 SceneHeading INT. SALLE - JOUR
+001 s0 Action INT. CECI EST DE L'ACTION, PAS UN TITRE.
+002 s0 Character MCCLANE
+003 s0 Dialogue Yippee.
+004 s1 SceneHeading COULOIR SANS PRÉFIXE
+005 s1 Action Il pleut des cordes sur la ville Et personne ne sait pourquoi
+006 s1 Action CE TEXTE EST CENTRÉ
+007 s1 Transition FONDU AU NOIR.
+008 s1 Character BRICK
+009 s1 Dialogue Je t'écoute.
+010 s1 Character STEEL
+      dual
+011 s1 Dialogue Moi aussi.
+012 s1 Character BRICK
+013 s1 Parenthetical (rire)
+014 s1 Dialogue Parle !
+015 s1 Character STEEL
+      dual
+016 s1 Dialogue Non.
+017 s2 SceneHeading EXT. TOIT - NUIT
+      sceneNumber 12A
+018 s2 Transition CUT TO:

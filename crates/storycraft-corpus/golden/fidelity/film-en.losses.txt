@@ -1,0 +1,8 @@
+byte_identical: false
+source_lines: 38
+written_lines: 38
+--- diff (-source +written)
+-32 FADE OUT.
++32 !FADE OUT.
+-38 > THE END <
++38 !THE END

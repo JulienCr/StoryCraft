@@ -1,0 +1,15 @@
+byte_identical: false
+source_lines: 38
+written_lines: 35
+--- diff (-source +written)
+-2 Author: Test
++3 Author: Test
+-9 @mcCLANE
++9 MCCLANE
+-14 ~Il pleut des cordes sur la ville
+-15 ~Et personne ne sait pourquoi
++14 Il pleut des cordes sur la ville Et personne ne sait pourquoi
+-17 > CE TEXTE EST CENTRÉ <
++16 !CE TEXTE EST CENTRÉ
+-34 ===
+-35 

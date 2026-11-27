@@ -1,0 +1,8 @@
+byte_identical: false
+source_lines: 36
+written_lines: 36
+--- diff (-source +written)
+-20 FONDU ENCHAÎNÉ :
++20 !FONDU ENCHAÎNÉ :
+-36 > FIN <
++36 !FIN

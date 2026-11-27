@@ -1,0 +1,34 @@
+title: "Le Jardin des Lilas" | credit: "Pièce en deux actes" | author: "Anne Dramaturge" | draftDate: "" | contact: "anne@example.invalid"
+paras: 28 | scenes: 4
+000 s0 SceneHeading SCÈNE 1 - LE JARDIN
+      structure Act ACTE I | summary Le jardin, un soir d'été. Les masques tombent.
+      structure Sequence Prologue | summary 
+001 s0 Action Un jardin à la française. Au fond, un banc de pierre. Un lampadaire éteint.
+002 s0 Character LA COMTESSE
+003 s0 Parenthetical (s'éventant)
+004 s0 Dialogue Quelle chaleur, mon cher Armand !
+005 s0 Character ARMAND
+006 s0 Parenthetical (entrant par la gauche)
+007 s0 Dialogue Madame la Comtesse, vous êtes en avance.
+008 s0 Character LA COMTESSE
+009 s0 Dialogue Je suis toujours en avance sur mes regrets.
+010 s1 SceneHeading SCÈNE 2 - LE SALON
+      note 0..0 Didascalie à préciser avec le metteur en scène.
+011 s1 Action Armand sort. Entre JULIETTE, une servante, un plateau à la main.
+012 s1 Character JULIETTE
+013 s1 Dialogue Madame a-t-elle besoin de quelque chose ?
+014 s1 Character LA COMTESSE
+015 s1 Dialogue Rien, ma fille. Rien que le silence.
+016 s1 Action RIDEAU
+017 s2 SceneHeading SCÈNE 1 - LE JARDIN
+      structure Act ACTE II | summary Trois ans plus tard.
+018 s2 Action Le jardin est en friche. Le banc est brisé.
+019 s2 Character ARMAND
+020 s2 Dialogue Rien n'a changé, et pourtant tout est autre.
+021 s2 Action Liste des personnages : LA COMTESSE, ARMAND, JULIETTE.
+022 s3 SceneHeading SCÈNE 2 - LA CAVE
+023 s3 Action Noir. On entend une porte claquer.
+024 s3 Character JULIETTE
+025 s3 Parenthetical (dans le noir)
+026 s3 Dialogue Qui est là ?
+027 s3 Action FIN DE LA PIÈCE
