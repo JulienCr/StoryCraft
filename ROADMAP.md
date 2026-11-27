@@ -2,7 +2,7 @@
 
 > **Document opérationnel vivant — dernière mise à jour : 2026-11-27.**  
 > **Statut global : S0 / implémentation en cours — corpus SC-002 et ADR-002 fusionnés ; SC-007a (crate Fountain sans perte) démarré.**  
-> **Prochaine tâche à prendre : SC-004, dès qu'ADR-001 (SC-003, arbitrage humain en attente) est accepté.**  
+> **En cours sur le chemin critique : SC-004 (identités, PR #34) et ADR-004 (SC-008b) ; ensuite SC-005 et SC-009.**  
 > Cette page est destinée aux agents de développement et aux humains. **Mettez-la à jour dans la même PR que le travail effectué.**
 >
 > **Produit de référence :** [spécification v1.0](docs/spec/README.md) · [critères de qualité](docs/spec/06-DELIVERY-QUALITY.md) · [décisions](docs/spec/07-DECISIONS.md) · [guide upstream](docs/UPSTREAM.md).  
@@ -59,10 +59,10 @@ Le champ `Owner` représente un responsable actuel, **pas** une promesse d'agent
 
 | Slot | Tâche | Responsable | Branche / PR | Prochaine action |
 | --- | --- | --- | --- | --- |
-| **HUMAN** | SC-001 — Validation manuelle Windows/macOS | **humain** | [checklist](docs/qualification/manual-checklist.md) | Touches mortes AZERTY, IME, presse-papiers OS, dialogues, HiDPI ; macOS jamais lancé (W1–W24, M1–M20) |
-| **REVIEW** | SC-003 — ADR-001 identité des scènes/blocs | orchestrateur + **arbitrage humain** | [PR #6](https://github.com/JulienCr/StoryCraft/pull/6) | L'ADR propose un champ `id` sur `Para` amont (écart à Q-001) : revue interne en cours, puis décision humaine |
+| **HUMAN** | SC-001 — Validation manuelle **Windows** (macOS plus tard) | **humain** | [checklist](docs/qualification/manual-checklist.md) | W1–W24 + dialogues de sauvegarde de la PR #24 ; macOS (M1–M20) reporté par décision du 2026-11-27 |
+| **ACTIVE** | SC-004 — Identités stables branchées sur l'éditeur | agent `fleet-implementer-high` (orchestré) | [PR #34](https://github.com/JulienCr/StoryCraft/pull/34) | Crate `storycraft-identity`, complétion/audit dans `Session::run`, tombstones et résurrection, test aléatoire 150×40 |
+| **ACTIVE** | SC-008b — ADR-004 undo transversal | agent `fleet-implementer-high` (orchestré) | `sc-008/adr-004-command-undo` | Action composite texte + identité + métadonnées, undo à travers une sauvegarde |
 | **HUMAN** | SC-007 — Validation manuelle des dialogues de sauvegarde | **humain** | [PR #24](https://github.com/JulienCr/StoryCraft/pull/24) (checklist en 10 points dans la PR) | Encodage, perte confirmée, changement externe, données natives, export ; Windows et macOS |
-| **HUMAN** | SC-004a — Porte de compatibilité du champ `id` | **arbitrage humain Q-001** | [PR #20](https://github.com/JulienCr/StoryCraft/pull/20) (preuve, ne pas fusionner) | 6 conditions passées avec réserves (égalité sensible à l'id, rejet de modifications suivies, +40 o/paragraphe) |
 | **THEN** | SC-004 — Registry d'IDs stables | — | — | Démarre après acceptation d'ADR-001 |
 
 **Coordination de la vague 1 :** les agents ne modifient pas ce fichier ; l'orchestrateur le met à jour à chaque transition (ouverture de PR, fusion) pour éviter les conflits sur le journal.
@@ -133,12 +133,12 @@ Colonnes : **Depends** = tâches/epics nécessaires pour démarrer sans créer d
 | --- | --- | --- | --- | --- | --- | --- |
 | **SC-001** | E01 | Lancer l'app importée sur macOS et Windows ; tester saisie FR, IME, copier-coller, undo, export ; journal des anomalies | Baseline importée | `REVIEW` | humain (validation manuelle) | [PR #5 fusionnée](https://github.com/JulienCr/StoryCraft/pull/5) ; [rapport Windows](docs/qualification/SC-001-windows.md) (30 contrôles, 0 échec) ; [CI 3 OS](https://github.com/JulienCr/StoryCraft/actions/runs/45986429764) ; `BLOCKED` partiel : validation macOS et saisie réelle à faire par un humain |
 | **SC-002** | E01 | Corpus FR/en, théâtre/film, scènes similaires, accents, Boneyard, FDX, pages longues ; tests/snapshots et performances initiales | SC-001 *(peut commencer en parallèle)* | `DONE` | — | [PR #7](https://github.com/JulienCr/StoryCraft/pull/7) ; corpus exécuté en [CI Linux/Windows/macOS](https://github.com/JulienCr/StoryCraft/actions/runs/45986429764) |
-| **SC-003** | E02 | ADR-001 : SceneId/BlockId, événements de commandes, règles split/move/merge/duplication et réconciliation | SC-001, SC-002 | `REVIEW` | orchestrateur | [PR #6](https://github.com/JulienCr/StoryCraft/pull/6) — arbitrage humain requis (écart à Q-001) |
-| **SC-004** | E02 | Registry d'IDs stables branché aux commandes d'édition ; undo/redo et déplacement n'échangent jamais les liens | SC-003 | `TODO` | — | — |
+| **SC-003** | E02 | ADR-001 : SceneId/BlockId, événements de commandes, règles split/move/merge/duplication et réconciliation | SC-001, SC-002 | `DONE` | — | [PR #6](https://github.com/JulienCr/StoryCraft/pull/6) ; [ADR-001 accepté](docs/adr/ADR-001-document-identity.md) (option A avec réserves) ; porte [PR #20](https://github.com/JulienCr/StoryCraft/pull/20) ; D-014 |
+| **SC-004** | E02 | Registry d'IDs stables branché aux commandes d'édition ; undo/redo et déplacement n'échangent jamais les liens | SC-003 | `IN_PROGRESS` | agent (orchestré) | [PR #34](https://github.com/JulienCr/StoryCraft/pull/34) (plan validé) |
 | **SC-005** | E02 | Réconciliation après édition externe + panneau/état orphelin/ambigu ; aucune annotation réattribuée au mauvais passage | SC-004 | `TODO` | — | — |
 | **SC-006** | E03 | ADR-002 + corpus de fidélité source/sémantique, investigation des pertes du parse/write Fountain | SC-003 *(analyse en parallèle possible)* | `DONE` | — | [PR #8](https://github.com/JulienCr/StoryCraft/pull/8) ; [ADR-002 accepté](docs/adr/ADR-002-lossless-fountain.md) ; 90 tests sonde ; [CI](https://github.com/JulienCr/StoryCraft/actions/runs/45983573451) |
 | **SC-007** | E03 | Écriture non destructive ou alerte/recovery explicite ; Boneyard, commentaires et éléments inconnus non perdus silencieusement | SC-005, SC-006 | `REVIEW` | humain (validation UI) | [PR #17](https://github.com/JulienCr/StoryCraft/pull/17) crate + [PR #24](https://github.com/JulienCr/StoryCraft/pull/24) branchement, CI 3 OS, 425 tests ; #11 #22 fermées ; reste #9 (région non fermée visible mais non éditable, arbitrage demandé) ; réconciliation par empreintes = SC-005 |
-| **SC-008** | E04 | ADR-003/004 : dossier projet, manifest, schéma SQLite, stratégie multi-fichiers et undo transversal | SC-003, SC-006 | `IN_PROGRESS` | agent (orchestré) | ADR-003 : [PR #12](https://github.com/JulienCr/StoryCraft/pull/12) ; ADR-004 après ADR-001 |
+| **SC-008** | E04 | ADR-003/004 : dossier projet, manifest, schéma SQLite, stratégie multi-fichiers et undo transversal | SC-003, SC-006 | `IN_PROGRESS` | agent (orchestré) | ADR-003 [accepté](docs/adr/ADR-003-project-package.md) ; ADR-004 en cours (`sc-008/adr-004-command-undo`) |
 | **SC-009** | E04 | Persistance, migration, autosave/checkpoint, sauvegarde atomique, crash recovery et conflit d'édition externe testés | SC-004, SC-007, SC-008 | `TODO` | — | — |
 | **SC-010** | E04 | **Gate S0** : revue des critères de la spec + tests CI, crash, formats, UX native ; blocages explicités | SC-001–009 | `TODO` | — | — |
 
@@ -147,7 +147,7 @@ Colonnes : **Depends** = tâches/epics nécessaires pour démarrer sans créer d
 | Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
 | --- | --- | --- | --- | --- | --- | --- |
 | **SC-011** | E05 | UI française : navigation, vocabulaire théâtre, raccourcis, correcteur FR, notifications et préférences | SC-001, SC-009 | `TODO` | — | — |
-| **SC-012** | E05 | Profil Théâtre FR : actes/scènes, distribution, didascalies, pagination A4, texte comédien et PDF | SC-011, SC-009 | `TODO` | — | — |
+| **SC-012** | E05 | Profil Théâtre FR : actes/scènes, distribution, didascalies, pagination A4, texte comédien et PDF ; **inclut la décision sur les sauts de ligne durs dans `Para` (vers, ADR-002 Q2)** | SC-011, SC-009 | `TODO` | — | — |
 | **SC-013** | E06 | Bible locale : personnages, alias, lieux, relations, références et canon/hypothèses avec provenance | SC-004, SC-009 | `TODO` | — | — |
 | **SC-014** | E06 | Fiche de scène : synopsis, objectif, conflit, enjeu, tournant, personnages, chronologie et liens à la bible | SC-013 | `TODO` | — | — |
 | **SC-015** | E07 | Notes sur scène/bloc/sélection, médias locaux, révisions et réparateur d'ancres | SC-005, SC-009 | `TODO` | — | — |
@@ -298,6 +298,9 @@ Ajouter **une ligne par changement significatif de statut**, sans réécrire les
 | **2026-11-27** | SC-007 | `IN_PROGRESS` → `REVIEW` | [PR #24](https://github.com/JulienCr/StoryCraft/pull/24) fusionnée : l'application ouvre/enregistre les `.fountain` par patch minimal vérifié (fichier non touché si rien ne change), écriture atomique (`storycraft-fs`), copie pristine hors rotation avant tout repli confirmé, garde « modifié sur disque » sur chaque écriture du fichier ouvert, encodage jamais réinterprété, CLI/MCP jamais destructifs sans paramètre explicite. Revue interne (2 tours) + Codex (2 passes, 4 défauts corrigés). Validation manuelle des dialogues requise. |
 | **2026-11-27** | M-02 | assets | [PR #26](https://github.com/JulienCr/StoryCraft/pull/26) : `ATTRIBUTION.md` complété (24 fichiers), contrôle d'attribution sur toutes les PR + contrôle des couches en CI. 2 captures WordCraft à licence non établie (documentation seulement). |
 | **2026-11-27** | #19, #27, #10 | corrigés | [PR #29](https://github.com/JulienCr/StoryCraft/pull/29) clic aligné sur les graphèmes ; [PR #30](https://github.com/JulienCr/StoryCraft/pull/30) toutes les copies conservées sont signalées (`kept`), export sur un autre fichier existant le conserve d'abord ; [PR #31](https://github.com/JulienCr/StoryCraft/pull/31) `parse` ignore un BOM initial (presse-papiers, import docx). CI 3 OS verte. |
+| **2026-11-27** | DÉCISIONS | arbitrage humain | **Q-001 : option A avec réserves** (champ `id` sur `Para` + registre StoryCraft obligatoire, D-014). macOS : validation reportée, Windows d'abord. Sauts de ligne durs : reportés à SC-012. `/*`/`[[` non fermé : avertir + préserver (#9 fermée). Captures WordCraft : retirées ([PR #33](https://github.com/JulienCr/StoryCraft/pull/33)). Correcteur FR : avec SC-011 (#16). |
+| **2026-11-27** | SC-003 | `REVIEW` → `DONE` | [PR #6](https://github.com/JulienCr/StoryCraft/pull/6) fusionnée : ADR-001 accepté, spec mise à jour (Q-001 tranchée, D-014, contrainte `ScriptBlock`). |
+| **2026-11-27** | SC-004 | `TODO` → `IN_PROGRESS` | [PR #34](https://github.com/JulienCr/StoryCraft/pull/34), plan validé par l'orchestrateur ; [PR #20](https://github.com/JulienCr/StoryCraft/pull/20) fermée (remplacée). |
 | **2026-11-27** | SC-002 | `REVIEW` → `DONE` | Corpus exécuté par la CI sur Linux, Windows et macOS ([run](https://github.com/JulienCr/StoryCraft/actions/runs/45986429764)). |
 
 ## 9. Points de vigilance permanents
