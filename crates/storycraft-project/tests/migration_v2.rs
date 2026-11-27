@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use common::*;
 use rusqlite::Connection;
 use storycraft_project::schema::{self, MIGRATIONS};
-use storycraft_project::{DB_FILE, Error, IdentityRows, IndexedField, OpenOptions, Project, SaveOptions, SaveRequest, SideClass};
+use storycraft_project::{
+    DB_FILE, Error, FaultMode, IdentityRows, IndexedField, MigrationFault, OpenOptions, Project, SaveOptions, SaveRequest, SideClass,
+};
 
 const BIBLE_TABLES: [&str; 5] = ["bible_character", "bible_alias", "bible_location", "bible_relation", "bible_fact"];
 
@@ -151,4 +153,27 @@ fn side_rows_by_returns_the_rows_of_one_table_with_the_field_value() {
     assert_eq!(ids, ["f1", "f3"]);
     assert!(p.side_rows_by("bible_fact", IndexedField::SubjectId, "zz").unwrap().is_empty());
     assert_eq!(p.side_rows("bible_fact").unwrap().len(), 3);
+}
+
+#[test]
+fn a_failed_production_v1_to_v2_migration_leaves_the_v1_package_and_one_backup() {
+    for after_statements in 1..=3 {
+        let dir = tempfile::tempdir().unwrap();
+        v1_package(dir.path());
+        let before = block_map_columns(&db(dir.path()));
+        let fault = MigrationFault { after_statements, mode: FaultMode::Error };
+        let err = Project::open(dir.path(), &OpenOptions { migration_fault: Some(fault), ..OpenOptions::default() }).err().expect("must fail");
+        assert!(matches!(err, Error::MigrationFailed { to: 2, step, .. } if step == after_statements), "{err:?}");
+
+        let conn = db(dir.path());
+        assert_eq!(schema::user_version(&conn).unwrap(), 1, "after {after_statements} statements");
+        assert_eq!(block_map_columns(&conn), before, "the new column rolled back");
+        let declared: i64 = conn.query_row("SELECT count(*) FROM side_tables WHERE name LIKE 'bible_%'", [], |r| r.get(0)).unwrap();
+        assert_eq!(declared, 0, "no bible table was declared");
+        assert!(!index_names(&conn).iter().any(|n| n.starts_with("side_rows_")));
+        assert_eq!(db_backups(dir.path()).len(), 1, "the backup was taken before the attempt");
+
+        // The next launch migrates cleanly.
+        assert_eq!(Project::open(dir.path(), &OpenOptions::default()).unwrap().db_user_version().unwrap(), 2);
+    }
 }

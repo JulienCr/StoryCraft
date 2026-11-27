@@ -128,7 +128,14 @@ impl Bible {
         for key in &record.alias_keys {
             match self.alias_row(key).filter(|r| r.character_id == *keep) {
                 Some(row) => edit.put(T_ALIAS, key, &AliasRow { character_id: absorb.into(), alias: row.alias.clone(), primary: *key == own_key })?,
-                None => skipped.push(format!("name {key} no longer points at {keep}")),
+                None if *key == own_key => {
+                    let owner = self.alias_row(key).map_or_else(|| "nobody".to_string(), |r| r.character_id.clone());
+                    return Err(BibleError::AliasTaken { alias: gone.name.clone(), owner });
+                }
+                None => {
+                    skipped.push(format!("name {key} no longer points at {keep}"));
+                    restored.aliases.retain(|a| alias_key(a).is_ok_and(|k| k != *key));
+                }
             }
         }
         let added: Vec<String> = record.added_aliases.iter().filter_map(|a| alias_key(a).ok()).collect();
@@ -139,11 +146,15 @@ impl Bible {
                 continue;
             };
             let mut back = r.clone();
-            if m.from && r.from.id == *keep {
-                back.from.id = absorb.into();
-            }
-            if m.to && r.to.id == *keep {
-                back.to.id = absorb.into();
+            for (moved, end, label) in [(m.from, &mut back.from, "start"), (m.to, &mut back.to, "end")] {
+                if !moved {
+                    continue;
+                }
+                if end.id == *keep {
+                    end.id = absorb.into();
+                } else {
+                    skipped.push(format!("relation {} no longer {label}s at {keep}", m.id));
+                }
             }
             edit.put(T_RELATION, &m.id, &back)?;
         }

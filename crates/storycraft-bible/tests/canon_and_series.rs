@@ -228,3 +228,27 @@ fn overrides_need_a_shared_base_and_come_once_per_episode() {
     forged.scope = Some("ep2".into());
     assert!(bible.create_character(forged).is_err());
 }
+
+#[test]
+fn no_update_closure_can_change_status_provenance_or_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.create_fact(machine_fact("f-1", Provenance::AiSuggested)).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let patches = bible.set_status(EntryKind::Fact, "f-1", CanonStatus::Hypothesis).unwrap();
+    commit(&mut p, &mut bible, patches);
+
+    // Each of these is a valid standing on its own, so only the frozen-field check can refuse it.
+    let moves: Vec<Box<dyn Fn(&mut Standing)>> = vec![
+        Box::new(|s| s.status = CanonStatus::ToVerify),
+        Box::new(|s| s.provenance = Provenance::Extracted),
+        Box::new(|s| s.confirmed_by = Some("Julien".into())),
+        Box::new(|s| *s = Standing::machine(Provenance::Imported)),
+    ];
+    for change in &moves {
+        let err = bible.update_fact("f-1", |f| change(&mut f.standing)).unwrap_err();
+        assert!(matches!(err, BibleError::Invalid(_)), "{err}");
+        assert!(bible.update_character("c-clara", |c| change(&mut c.standing)).is_err());
+    }
+}
