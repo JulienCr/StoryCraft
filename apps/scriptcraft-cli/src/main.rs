@@ -35,7 +35,12 @@ FOUNTAIN FLAGS (a .fountain is never saved with loss unless you say so):
   --allow-lossy                     write a full rewrite when no verified patch exists (the original is kept first)
   --allow-native                    save a .fountain even though it cannot hold the script's tags, revisions or tracked changes
   --convert-utf8                    convert a Latin-1 file to UTF-8 when a character needs it
-  --overwrite-external              overwrite a file that changed on disk since it was opened (the other version is kept)";
+  --overwrite-external              overwrite a file that changed on disk since it was opened (the other version is kept)
+
+PROJECTS (--open <Name>.storycraft, then --cmd project.save or --cmd 'project.create={\"path\": ...}'):
+  --accept-external                 open a project whose script changed outside StoryCraft (blocks that no longer match get new ids)
+  --keep-disk-file                  open a project whose interrupted save diverged: keep the file as it is (the saved text is kept in backups/diverged)
+  --retry                           run again after another program released the script file";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -84,6 +89,9 @@ fn fountain_flags(a: &[String]) -> Value {
             "--allow-native" => ("allowNative", json!(true)),
             "--convert-utf8" => ("convertTo", json!("utf-8")),
             "--overwrite-external" => ("overwriteExternal", json!(true)),
+            "--accept-external" => ("acceptExternal", json!(true)),
+            "--keep-disk-file" => ("keepDiskFile", json!(true)),
+            "--retry" => ("retry", json!(true)),
             _ => continue,
         };
         v[key.0] = key.1;
@@ -179,7 +187,7 @@ fn run(a: &[String]) -> Result<(), String> {
             "--encoding" => {
                 it.next().ok_or("--encoding needs a name")?;
             }
-            "--allow-lossy" | "--allow-native" | "--convert-utf8" | "--overwrite-external" => {}
+            "--allow-lossy" | "--allow-native" | "--convert-utf8" | "--overwrite-external" | "--accept-external" | "--keep-disk-file" | "--retry" => {}
             "--open" => {
                 let f = it.next().ok_or("--open needs a file")?;
                 exec(&mut s, "file.open", with_flags(json!({"path": f}), &flags))?;
