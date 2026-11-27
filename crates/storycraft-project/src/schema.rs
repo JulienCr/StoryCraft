@@ -125,15 +125,57 @@ const V1: &[&str] = &[
     ) STRICT",
 ];
 
-/// Every schema version this build knows, oldest first.
-pub const MIGRATIONS: &[Migration] = &[Migration { to: 1, steps: V1 }];
+/// Schema v2, additive: the per-block reconciliation signature (SC-005b) and the story bible (SC-013a).
+/// Bible rows live in `side_rows` as JSON (typed core fields plus an `extra` object, Q-005), so action
+/// patches and undo reach them; the expression indexes keep the relation lookups off a table scan.
+const V2: &[&str] = &[
+    "ALTER TABLE block_map ADD COLUMN signature TEXT",
+    "INSERT INTO side_tables(name, class) VALUES
+        ('bible_character', 'author'), ('bible_alias', 'author'), ('bible_location', 'author'),
+        ('bible_relation', 'author'), ('bible_fact', 'author')",
+    "CREATE INDEX side_rows_subject ON side_rows(tbl, json_extract(value_json, '$.subject.id'))",
+    "CREATE INDEX side_rows_from ON side_rows(tbl, json_extract(value_json, '$.from.id'))",
+    "CREATE INDEX side_rows_to ON side_rows(tbl, json_extract(value_json, '$.to.id'))",
+    "CREATE INDEX side_rows_character ON side_rows(tbl, json_extract(value_json, '$.character_id'))",
+];
 
-/// Production schema plus a test-only v2 (additive: a column, a table, an index).
+/// A JSON field of `side_rows.value_json` that schema v2 indexes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndexedField {
+    SubjectId,
+    FromId,
+    ToId,
+    CharacterId,
+}
+
+impl IndexedField {
+    fn parts(self) -> (&'static str, &'static str) {
+        match self {
+            IndexedField::SubjectId => ("side_rows_subject", "json_extract(value_json, '$.subject.id')"),
+            IndexedField::FromId => ("side_rows_from", "json_extract(value_json, '$.from.id')"),
+            IndexedField::ToId => ("side_rows_to", "json_extract(value_json, '$.to.id')"),
+            IndexedField::CharacterId => ("side_rows_character", "json_extract(value_json, '$.character_id')"),
+        }
+    }
+
+    /// The statement behind `Project::side_rows_by` (`?1` table, `?2` value). The index is forced: without
+    /// statistics the planner prefers the primary-key prefix, which scans every row of the table.
+    pub fn query_sql(self) -> String {
+        let (index, expr) = self.parts();
+        format!("SELECT row_id, value_json FROM side_rows INDEXED BY {index} WHERE tbl = ?1 AND {expr} = ?2 ORDER BY row_id")
+    }
+}
+
+/// Every schema version this build knows, oldest first.
+pub const MIGRATIONS: &[Migration] = &[Migration { to: 1, steps: V1 }, Migration { to: 2, steps: V2 }];
+
+/// Production schema plus a test-only v3 (additive: a column, a table, an index).
 #[cfg(feature = "fault-injection")]
 pub const TEST_MIGRATIONS: &[Migration] = &[
     Migration { to: 1, steps: V1 },
+    Migration { to: 2, steps: V2 },
     Migration {
-        to: 2,
+        to: 3,
         steps: &[
             "ALTER TABLE documents ADD COLUMN test_label TEXT",
             "CREATE TABLE test_extra(id TEXT PRIMARY KEY, v TEXT) STRICT",
@@ -142,12 +184,13 @@ pub const TEST_MIGRATIONS: &[Migration] = &[
     },
 ];
 
-/// Like [`TEST_MIGRATIONS`], but the third statement of v2 fails for real.
+/// Like [`TEST_MIGRATIONS`], but the third statement of v3 fails for real.
 #[cfg(feature = "fault-injection")]
 pub const BROKEN_TEST_MIGRATIONS: &[Migration] = &[
     Migration { to: 1, steps: V1 },
+    Migration { to: 2, steps: V2 },
     Migration {
-        to: 2,
+        to: 3,
         steps: &[
             "ALTER TABLE documents ADD COLUMN test_label TEXT",
             "CREATE TABLE test_extra(id TEXT PRIMARY KEY, v TEXT) STRICT",

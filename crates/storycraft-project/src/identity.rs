@@ -15,6 +15,8 @@ use crate::ids::{validate_fingerprint, validate_id, validate_name};
 pub const MAX_EVENTS_PER_SAVE: usize = 100_000;
 const MAX_EVENT_DETAIL_BYTES: usize = 4096;
 const MAX_CANDIDATES: usize = 64;
+/// Cap of an opaque block signature (an encoded sketch is a few hundred bytes).
+const MAX_SIGNATURE_BYTES: usize = 4096;
 
 /// One entry of the ordered block list of a document.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +24,9 @@ pub struct BlockRow {
     pub block_id: String,
     pub fingerprint: String,
     pub scene_id: Option<String>,
+    /// Opaque reconciliation signature (`Signature::encode()` text, SC-005b); `None` until computed.
+    #[serde(default)]
+    pub signature: Option<String>,
 }
 
 /// Why a block id was retired.
@@ -183,6 +188,11 @@ fn check_syntax(rows: &IdentityRows) -> Result<()> {
         if let Some(s) = &b.scene_id {
             validate_id("scene id", s)?;
         }
+        if let Some(sig) = &b.signature
+            && (sig.len() > MAX_SIGNATURE_BYTES || sig.chars().any(char::is_control))
+        {
+            return invalid(format!("signature of block {} is over {MAX_SIGNATURE_BYTES} bytes or has control characters", b.block_id));
+        }
     }
     for t in &rows.tombstones {
         validate_id("tombstone block id", &t.block_id)?;
@@ -336,8 +346,8 @@ pub(crate) fn apply(tx: &Transaction, doc_id: &str, new_revision: i64, rows: &Id
     }
     for (ord, b) in rows.blocks.iter().enumerate() {
         tx.execute(
-            "INSERT INTO block_map(doc_id, ord, block_id, fingerprint, scene_id) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![doc_id, ord as i64, b.block_id, b.fingerprint, b.scene_id],
+            "INSERT INTO block_map(doc_id, ord, block_id, fingerprint, scene_id, signature) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![doc_id, ord as i64, b.block_id, b.fingerprint, b.scene_id, b.signature],
         )?;
     }
     tx.execute("DELETE FROM ambiguities WHERE doc_id = ?1", [doc_id])?;
@@ -351,9 +361,9 @@ pub(crate) fn apply(tx: &Transaction, doc_id: &str, new_revision: i64, rows: &Id
 }
 
 pub(crate) fn read_blocks(conn: &Connection, doc_id: &str) -> Result<Vec<BlockRow>> {
-    let mut stmt = conn.prepare("SELECT block_id, fingerprint, scene_id FROM block_map WHERE doc_id = ?1 ORDER BY ord")?;
+    let mut stmt = conn.prepare("SELECT block_id, fingerprint, scene_id, signature FROM block_map WHERE doc_id = ?1 ORDER BY ord")?;
     let rows = stmt
-        .query_map([doc_id], |r| Ok(BlockRow { block_id: r.get(0)?, fingerprint: r.get(1)?, scene_id: r.get(2)? }))?
+        .query_map([doc_id], |r| Ok(BlockRow { block_id: r.get(0)?, fingerprint: r.get(1)?, scene_id: r.get(2)?, signature: r.get(3)? }))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(rows)
 }

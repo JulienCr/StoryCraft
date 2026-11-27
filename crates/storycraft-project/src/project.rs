@@ -8,7 +8,7 @@ use crate::error::{Error, Result, invalid};
 use crate::identity::{self, AmbiguityRow, BlockRow, StoredEvent, StoredTombstone};
 use crate::ids::{validate_id, validate_rel_path};
 use crate::manifest::{AppStamp, Manifest, ManifestDoc};
-use crate::schema::{self, MIGRATIONS, Migration};
+use crate::schema::{self, IndexedField, MIGRATIONS, Migration};
 use crate::side::{self, SideClass};
 
 pub const MANIFEST_FILE: &str = "project.json";
@@ -99,6 +99,16 @@ pub struct Project {
 impl Project {
     /// Create `<root>` as a new package with the production schema. A fresh package needs no recovery.
     pub fn create(root: &Path, project_id: &str, name: &str) -> Result<Project> {
+        Project::create_at(root, project_id, name, MIGRATIONS)
+    }
+
+    /// Like [`Project::create`] on an older schema, to build the packages a migration test starts from.
+    #[cfg(feature = "fault-injection")]
+    pub fn create_with_schema(root: &Path, project_id: &str, name: &str, migrations: &'static [Migration]) -> Result<Project> {
+        Project::create_at(root, project_id, name, migrations)
+    }
+
+    fn create_at(root: &Path, project_id: &str, name: &str, migrations: &'static [Migration]) -> Result<Project> {
         validate_id("project id", project_id)?;
         if root.join(MANIFEST_FILE).exists() || root.join(DB_FILE).exists() {
             return invalid("a project already exists here");
@@ -108,10 +118,10 @@ impl Project {
         }
         let mut conn = Connection::open(root.join(DB_FILE))?;
         configure(&conn)?;
-        schema::migrate(&mut conn, 0, MIGRATIONS, &mut |_, _| Ok(()))?;
-        let manifest = Manifest::new(project_id, name, AppStamp::current(schema::latest(MIGRATIONS)));
+        schema::migrate(&mut conn, 0, migrations, &mut |_, _| Ok(()))?;
+        let manifest = Manifest::new(project_id, name, AppStamp::current(schema::latest(migrations)));
         manifest.write(&root.join(MANIFEST_FILE))?;
-        Ok(Project::assemble(root, conn, manifest, &OpenOptions::default(), true))
+        Ok(Project::assemble(root, conn, manifest, &OpenOptions { migrations, ..OpenOptions::default() }, true))
     }
 
     /// Open a package. Never repairs anything: call [`Project::recover`] right after.
@@ -310,6 +320,16 @@ impl Project {
     /// The current value of a side row.
     pub fn side_row(&self, table: &str, id: &str) -> Result<Option<serde_json::Value>> {
         side::read_row(&self.conn, table, id)
+    }
+
+    /// Every row of a side table, ordered by row id.
+    pub fn side_rows(&self, table: &str) -> Result<Vec<(String, serde_json::Value)>> {
+        side::read_table(&self.conn, table)
+    }
+
+    /// The rows of `table` whose indexed JSON `field` equals `value`, ordered by row id.
+    pub fn side_rows_by(&self, table: &str, field: IndexedField, value: &str) -> Result<Vec<(String, serde_json::Value)>> {
+        side::read_by_field(&self.conn, table, field, value)
     }
 
     /// Refresh the manifest's document list and hash hints from the database.

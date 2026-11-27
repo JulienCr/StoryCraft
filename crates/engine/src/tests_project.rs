@@ -676,6 +676,7 @@ fn stamping_takes_the_stored_id_only_where_position_and_fingerprint_agree() {
                 block_id: id.to_string(),
                 fingerprint: storycraft_identity::Fingerprint::of(&p.text).as_str().to_string(),
                 scene_id: None,
+                signature: None,
             })
             .collect()
     };

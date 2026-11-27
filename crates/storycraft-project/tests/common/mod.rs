@@ -18,7 +18,7 @@ pub fn fp(s: &str) -> String {
 }
 
 pub fn row(id: &str, fingerprint: &str, scene: &str) -> BlockRow {
-    BlockRow { block_id: id.into(), fingerprint: fp(fingerprint), scene_id: Some(scene.into()) }
+    BlockRow { block_id: id.into(), fingerprint: fp(fingerprint), scene_id: Some(scene.into()), signature: None }
 }
 
 pub fn tombstone(id: &str, last_fingerprint: &str, merged_into: Option<&str>) -> TombstoneRow {
