@@ -7,6 +7,7 @@ pub mod assets;
 pub mod autosave;
 pub mod backup;
 mod error;
+mod external;
 mod fault;
 #[cfg(feature = "fault-injection")]
 mod fault_fs;
@@ -22,6 +23,7 @@ pub use assets::{AssetInfo, AssetMeta, AssetProblem};
 pub use autosave::{AutosaveRecord, FoundAutosave};
 pub use backup::BackupPolicy;
 pub use error::{Error, Result};
+pub use external::{DivergedResolution, ExternalAdoption};
 pub use fault::Step;
 #[cfg(feature = "fault-injection")]
 pub use fault::{Fault, FaultMode, MigrationFault};

@@ -100,13 +100,14 @@ impl Project {
         Ok(taken)
     }
 
-    /// Clean close: refresh the manifest hints, rotate the text copies, take the daily snapshot.
+    /// Clean close: refresh the manifest hints, keep a copy of the current text, rotate the copies, take the daily snapshot.
     pub fn close(mut self, policy: &BackupPolicy, now_ms: i64) -> Result<()> {
         if self.read_only {
             return Ok(());
         }
         self.write_manifest_checkpoint()?;
         for doc in self.documents()? {
+            self.keep_current_text(&doc.doc_id)?;
             self.rotate_text_backups(&doc.doc_id, policy, now_ms)?;
         }
         self.snapshot_database(policy, now_ms)?;

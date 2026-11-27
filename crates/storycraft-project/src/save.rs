@@ -109,26 +109,26 @@ pub struct RevisionRecord {
     pub side: SideEffects,
 }
 
-struct DocRow {
-    rel_path: String,
-    revision: i64,
-    sha: Option<String>,
-    size: Option<i64>,
-    mtime_ns: i64,
+pub(crate) struct DocRow {
+    pub(crate) rel_path: String,
+    pub(crate) revision: i64,
+    pub(crate) sha: Option<String>,
+    pub(crate) size: Option<i64>,
+    pub(crate) mtime_ns: i64,
 }
 
-struct Journal {
-    doc_id: String,
-    rel_path: String,
-    save_id: String,
-    base_revision: i64,
-    new_revision: i64,
-    created_at_ms: i64,
-    before: Option<String>,
-    after: String,
-    text: Vec<u8>,
-    rows: IdentityRows,
-    side: SideEffects,
+pub(crate) struct Journal {
+    pub(crate) doc_id: String,
+    pub(crate) rel_path: String,
+    pub(crate) save_id: String,
+    pub(crate) base_revision: i64,
+    pub(crate) new_revision: i64,
+    pub(crate) created_at_ms: i64,
+    pub(crate) before: Option<String>,
+    pub(crate) after: String,
+    pub(crate) text: Vec<u8>,
+    pub(crate) rows: IdentityRows,
+    pub(crate) side: SideEffects,
 }
 
 /// Stable name: one pristine original per document.
@@ -159,11 +159,11 @@ pub(crate) fn create_dir_all_durable(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn mtime_ns(md: &fs::Metadata) -> i64 {
+pub(crate) fn mtime_ns(md: &fs::Metadata) -> i64 {
     md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i64)
 }
 
-fn hash_file(path: &Path) -> std::io::Result<Option<String>> {
+pub(crate) fn hash_file(path: &Path) -> std::io::Result<Option<String>> {
     match fs::read(path) {
         Ok(bytes) => Ok(Some(sha256_hex(&bytes))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -477,7 +477,7 @@ impl Project {
         Err(Error::Diverged { doc_id: j.doc_id.clone() })
     }
 
-    fn doc_row(&self, doc_id: &str) -> Result<DocRow> {
+    pub(crate) fn doc_row(&self, doc_id: &str) -> Result<DocRow> {
         self.conn
             .query_row("SELECT rel_path, revision, text_sha256, text_size, text_mtime_ns FROM documents WHERE doc_id = ?1", [doc_id], |r| {
                 Ok(DocRow { rel_path: r.get(0)?, revision: r.get(1)?, sha: r.get(2)?, size: r.get(3)?, mtime_ns: r.get(4)? })
@@ -486,7 +486,7 @@ impl Project {
             .ok_or_else(|| Error::UnknownDocument(doc_id.into()))
     }
 
-    fn journal_for(&self, doc_id: &str) -> Result<Option<Journal>> {
+    pub(crate) fn journal_for(&self, doc_id: &str) -> Result<Option<Journal>> {
         let row = self
             .conn
             .query_row(
