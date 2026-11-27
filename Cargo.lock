@@ -3133,6 +3133,9 @@ dependencies = [
 [[package]]
 name = "scriptcraft-spell"
 version = "0.5.0"
+dependencies = [
+ "unicode-normalization",
+]
 
 [[package]]
 name = "scriptcraft-ui-egui"

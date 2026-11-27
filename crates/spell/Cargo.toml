@@ -3,10 +3,11 @@ name = "scriptcraft-spell"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Offline English spelling check and suggestions for ScriptCraft (SCOWL/ESDB word list) (L1)"
+description = "Offline English and French spelling check and suggestions for ScriptCraft (SCOWL/ESDB and Grammalecte word lists) (L1)"
 include = ["src/**", "words/**", "Cargo.toml"]
 
 [lints]
 workspace = true
 
 [dependencies]
+unicode-normalization = "0.1"

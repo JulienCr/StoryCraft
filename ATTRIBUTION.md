@@ -22,6 +22,8 @@ the window icon in `apps/scriptcraft/src/main.rs`).
 |---|---|---|---|
 | `crates/spell/words/en.txt` | Kevin Atkinson (English Speller Database / SCOWL), from 12dicts and ENABLE2K (public domain) | https://app.aspell.net/create (size 60, US + British -ise) | ESDB licence: free use, copy, modification and distribution with the copyright notice (`crates/spell/words/LICENSE-SCOWL.txt`) |
 | `crates/spell/words/common.txt` | same | same (size 35) | same |
+| `crates/spell/words/fr.txt` | Olivier R. and the Dicollecte contributors (Grammalecte "lexique des formes fléchies" v7.7), reduced by `crates/spell/tools/gen_fr_words.py` | https://www.grammalecte.net/dic/lexique-grammalecte-fr-v7.7.zip (zip SHA-256 `bdccf2065e252010253171000a38de84581407896b6bc60aca7d4d69dab7e4d2`, dated 2025-12-15, fetched 2026-11-28; see `crates/spell/words/README-fr.md`) | Mozilla Public License 2.0, as a separate data file (`crates/spell/words/LICENSE-fr-MPL-2.0.txt`); the code stays MIT OR Apache-2.0 |
+| `crates/spell/words/fr-common.txt` | same | same (the 30,000 most frequent forms) | same |
 
 ## Sample script
 
