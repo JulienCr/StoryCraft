@@ -80,11 +80,16 @@ impl PristineStore {
     pub fn keep_external(&self, original: &Path, bytes: &[u8]) -> Result<PathBuf, WriteError> {
         let dir = self.dir_for(original);
         self.ensure_dir(&dir)?;
-        let copy = dir.join(format!("external-{}.fountain", &sha256_hex(bytes)[..16]));
+        let copy = self.external_path(original, bytes);
         if !copy.exists() {
             atomic_write(&copy, bytes)?;
         }
         Ok(copy)
+    }
+
+    /// Where [`PristineStore::keep_external`] would put `bytes`, without writing anything.
+    pub fn external_path(&self, original: &Path, bytes: &[u8]) -> PathBuf {
+        self.dir_for(original).join(format!("external-{}.fountain", &sha256_hex(bytes)[..16]))
     }
 
     /// Every original kept so far.
