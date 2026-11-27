@@ -39,6 +39,9 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
         .map(|(i, p)| {
             let mut o = json!({"para": i, "element": p.element.id(), "text": p.text, "page": l.page_number_of(i)});
             if let Some(m) = o.as_object_mut() {
+                if let Some(id) = p.id {
+                    m.insert("id".into(), json!(id.to_string()));
+                }
                 if let Some(n) = &p.scene_number {
                     m.insert("sceneNumber".into(), json!(n));
                 }

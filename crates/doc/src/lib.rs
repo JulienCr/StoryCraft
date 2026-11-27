@@ -67,8 +67,8 @@ pub enum DocError {
 pub struct Para {
     pub element: Element,
     pub text: String,
-    /// Stable identity of this block, carried with its text (absent until something stamps it).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Stable identity of this block, carried with its text. A malformed value loads as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "ident::lenient")]
     pub id: Option<BlockId>,
     /// Locked scene number (scene headings only), e.g. `"12A"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -122,6 +122,11 @@ pub struct Para {
     /// Tracked changes awaiting accept or reject (see [`track`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<Change>,
+}
+
+/// Whether two paragraph lists have the same content, whatever their ids.
+pub fn same_paras(a: &[Para], b: &[Para]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same_content(y))
 }
 
 /// Index-card colours.
@@ -206,7 +211,7 @@ impl Para {
         Para {
             element,
             text,
-            id: if cfg!(feature = "stamp-new") { ident::fresh() } else { None },
+            id: None,
             scene_number: None,
             dual: false,
             summary: String::new(),
@@ -224,6 +229,50 @@ impl Para {
             beats: Vec::new(),
             changes: Vec::new(),
         }
+    }
+
+    /// Same content, whatever the identity: every field but `id`. The exhaustive pattern makes
+    /// a field added upstream a compile error here, so it cannot be skipped silently.
+    pub fn same_content(&self, o: &Para) -> bool {
+        let Para {
+            element,
+            text,
+            id: _,
+            scene_number,
+            dual,
+            summary,
+            spans,
+            color,
+            tags,
+            omitted,
+            page_lock,
+            notes,
+            tagged,
+            alternates,
+            revs,
+            structure,
+            bookmark,
+            beats,
+            changes,
+        } = self;
+        *element == o.element
+            && *text == o.text
+            && *scene_number == o.scene_number
+            && *dual == o.dual
+            && *summary == o.summary
+            && *spans == o.spans
+            && *color == o.color
+            && *tags == o.tags
+            && *omitted == o.omitted
+            && *page_lock == o.page_lock
+            && *notes == o.notes
+            && *tagged == o.tagged
+            && *alternates == o.alternates
+            && *revs == o.revs
+            && *structure == o.structure
+            && *bookmark == o.bookmark
+            && *beats == o.beats
+            && *changes == o.changes
     }
 
     /// A paragraph from styled text runs (FDX `<Text Style>` runs, Fountain emphasis).
@@ -479,6 +528,26 @@ impl Default for Script {
 }
 
 impl Script {
+    /// Same content, whatever the paragraph identities (see [`Para::same_content`]).
+    pub fn same_content(&self, o: &Script) -> bool {
+        let Script { title, paras, settings, structure_tail, board } = self;
+        *title == o.title
+            && *settings == o.settings
+            && *structure_tail == o.structure_tail
+            && *board == o.board
+            && same_paras(paras, &o.paras)
+    }
+
+    /// The identity of paragraph `i`.
+    pub fn block_id(&self, i: usize) -> Option<BlockId> {
+        self.paras.get(i).and_then(|p| p.id)
+    }
+
+    /// Set the identity of paragraph `i`; false when there is no such paragraph.
+    pub fn set_block_id(&mut self, i: usize, id: Option<BlockId>) -> bool {
+        self.paras.get_mut(i).map(|p| p.id = id).is_some()
+    }
+
     /// A blank script: one empty scene heading.
     pub fn new() -> Self {
         Script {

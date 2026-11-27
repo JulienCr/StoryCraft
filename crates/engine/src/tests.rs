@@ -71,7 +71,7 @@ fn sample_is_a_few_pages() {
 fn sample_round_trips_through_fountain_and_fdx() {
     let s = Session::sample();
     let fdx = scriptcraft_fdx::write(&s.script);
-    assert_eq!(scriptcraft_fdx::parse(&fdx).unwrap().paras, s.script.paras);
+    assert!(scriptcraft_doc::same_paras(&scriptcraft_fdx::parse(&fdx).unwrap().paras, &s.script.paras));
     let f = scriptcraft_fountain::write(&s.script);
     let back = scriptcraft_fountain::parse(&f);
     assert_eq!(back.paras.len(), s.script.paras.len());
@@ -173,8 +173,7 @@ fn paste_keeps_elements() {
     let n = s.script.paras.len();
     assert_eq!(n, before - 1 + 5, "the empty paragraph is replaced");
     let pasted = &s.script.paras[n - 5..];
-    assert_eq!(pasted[0], copied[0]);
-    assert_eq!(pasted[1..4], copied[1..4]);
+    assert!(pasted[..4].iter().zip(&copied[..4]).all(|(a, b)| a.same_content(b)));
     assert_eq!(pasted[4].text, copied[4].text[..5]);
     let els: Vec<_> = pasted.iter().map(|p| p.element).collect();
     assert_eq!(els, vec![Shot, Action, Character, Parenthetical, Dialogue]);
@@ -333,7 +332,7 @@ fn load_and_export_data() {
     assert_eq!(e["name"], "Night Signal.fdx");
     let mut t = Session::new(scriptcraft_doc::Script::new());
     run(&mut t, "file.load", json!({"name": "x.fdx", "data": e["data"]}));
-    assert_eq!(t.script.paras, s.script.paras);
+    assert!(t.script.same_content(&s.script));
     run(&mut t, "file.load", json!({"name": "y.fountain", "text": "INT. A - DAY\n\nHi."}));
     assert_eq!(t.script.paras.len(), 2);
     let pdf = run(&mut s, "document.export", json!({"format": "pdf"}));

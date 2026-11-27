@@ -70,11 +70,19 @@ impl<'de> Deserialize<'de> for BlockId {
     }
 }
 
-/// Test-only hook for `Para::new` (feature `stamp-new`): a process-unique id.
-pub(crate) fn fresh() -> Option<BlockId> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    Some(BlockId(0x0190_0000_0000_7000_8000_0000_0000_0000 | u128::from(NEXT.fetch_add(1, Ordering::Relaxed))))
+/// `Para.id` loader: a value that is not a block id loads as `None` instead of failing the
+/// whole document; the session flags the paragraph and gives it a fresh id.
+pub(crate) fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<BlockId>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Loose {
+        Id(BlockId),
+        Other(de::IgnoredAny),
+    }
+    Ok(match Option::<Loose>::deserialize(d)? {
+        Some(Loose::Id(id)) => Some(id),
+        _ => None,
+    })
 }
 
 #[cfg(test)]
@@ -106,5 +114,15 @@ mod tests {
         assert_eq!(j, "\"ffffffff-ffff-ffff-ffff-ffffffffffff\"");
         assert_eq!(serde_json::from_str::<BlockId>(&j).unwrap(), id);
         assert!(serde_json::from_str::<BlockId>("12345").is_err());
+    }
+
+    #[test]
+    fn a_malformed_para_id_loads_as_none() {
+        for bad in ["\"nope\"", "12345", "null", "[1]", "{}"] {
+            let j = format!(r#"{{"element":"action","text":"x","id":{bad}}}"#);
+            let p: crate::Para = serde_json::from_str(&j).unwrap();
+            assert_eq!(p.id, None, "{bad}");
+            assert_eq!(p.text, "x");
+        }
     }
 }

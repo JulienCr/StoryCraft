@@ -101,7 +101,8 @@ impl Session {
         if new == self.script {
             return;
         }
-        let old = std::mem::replace(&mut self.script, new);
+        let mut old = std::mem::replace(&mut self.script, new);
+        self.identity.complete(&mut old, &mut self.script, storycraft_identity::Cause::Remote);
         let t = |p| scriptcraft_collab::transform_pos(&old, &self.script, p);
         self.sel = Selection { anchor: t(self.sel.anchor), focus: t(self.sel.focus) };
         let new = self.script.clone();

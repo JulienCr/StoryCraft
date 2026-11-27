@@ -131,7 +131,7 @@ fn capitals_for_headings_cues_and_transitions() {
     assert_eq!(s.script.paras[1].text, "Gulls.");
     assert_eq!(s.script.paras[2].text, "SAM (V.O.)");
     assert_eq!(s.script.paras[3].text, "Not again.");
-    assert_eq!(s.script.paras[4], scriptcraft_doc::Para::new(Element::Transition, "SMASH CUT TO:"));
+    assert!(s.script.paras[4].same_content(&scriptcraft_doc::Para::new(Element::Transition, "SMASH CUT TO:")));
 }
 
 #[test]

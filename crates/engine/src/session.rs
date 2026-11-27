@@ -4,10 +4,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use scriptcraft_doc::{Element, Pos, Script};
+use scriptcraft_doc::{BlockId, Element, Pos, Script};
 use scriptcraft_layout::Layout;
 use serde::Serialize;
 use serde_json::Value;
+use storycraft_identity::{Cause, Event, Identity, SceneId};
 
 use crate::{CmdError, Registry};
 
@@ -85,6 +86,8 @@ pub struct Session {
     pub pending: Option<crate::fountain_file::Pending>,
     /// Where originals are kept before a lossy save; `None` = a folder next to the file.
     pub pristine_dir: Option<PathBuf>,
+    /// Block and scene identity of the open script (ADR-001); see `storycraft-identity`.
+    pub(crate) identity: Identity,
 }
 
 impl Session {
@@ -114,8 +117,10 @@ impl Session {
             source: None,
             pending: None,
             pristine_dir: None,
+            identity: Identity::new(),
         };
         let _ = s.script.normalize();
+        s.identity.open(&mut s.script);
         s
     }
 
@@ -128,6 +133,7 @@ impl Session {
     pub fn replace_script(&mut self, script: Script) {
         self.script = script;
         let _ = self.script.normalize();
+        self.identity.open(&mut self.script);
         self.sel = Selection::default();
         self.history.clear();
         self.redo.clear();
@@ -233,7 +239,8 @@ impl Session {
     pub(crate) fn rollback_history(&mut self, from: usize) {
         if let Some(snap) = self.history.get(from).cloned() {
             self.history.truncate(from);
-            self.script = snap.script;
+            let mut cur = std::mem::replace(&mut self.script, snap.script);
+            self.identity.complete(&mut cur, &mut self.script, Cause::History);
             self.sel = snap.sel;
             self.after_change();
         }
@@ -241,7 +248,8 @@ impl Session {
 
     pub fn undo(&mut self) -> bool {
         let Some(snap) = self.history.pop() else { return false };
-        let cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label };
+        let mut cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label };
+        self.identity.complete(&mut cur.script, &mut self.script, Cause::History);
         self.redo.push(cur);
         self.sel = snap.sel;
         self.after_change();
@@ -250,7 +258,8 @@ impl Session {
 
     pub fn redo(&mut self) -> bool {
         let Some(snap) = self.redo.pop() else { return false };
-        let cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label };
+        let mut cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label };
+        self.identity.complete(&mut cur.script, &mut self.script, Cause::History);
         self.history.push(cur);
         self.sel = snap.sel;
         self.after_change();
@@ -264,14 +273,30 @@ impl Session {
         self.clamp_selection();
     }
 
-    /// Test-only (feature `identity-stamp`): give every unidentified paragraph a fresh UUIDv7.
-    #[cfg(feature = "identity-stamp")]
-    pub fn stamp_ids(&mut self) {
-        for p in &mut self.script.paras {
-            if p.id.is_none() {
-                p.id = Some(scriptcraft_doc::BlockId(uuid::Uuid::now_v7().as_u128()));
-            }
-        }
+    /// The id of the paragraph at `pos`.
+    pub fn block_id_at(&self, pos: Pos) -> Option<BlockId> {
+        self.script.block_id(pos.para)
+    }
+
+    /// The start of the paragraph that has `id` (a scan: do not call it per keystroke).
+    pub fn resolve(&self, id: BlockId) -> Option<Pos> {
+        storycraft_identity::resolve(&self.script, id).map(|p| Pos::new(p, 0))
+    }
+
+    /// The scene paragraph `para` belongs to; `None` before the first heading.
+    pub fn scene_id_of(&self, para: usize) -> Option<SceneId> {
+        storycraft_identity::scene_id_of(&self.script, para)
+    }
+
+    /// The identity journal of the open script: creations, splits, merges, retirements and what
+    /// needs attention.
+    pub fn identity_events(&self) -> &[Event] {
+        self.identity.events()
+    }
+
+    /// The ordered block list, tombstones and ambiguities a project store saves with the text.
+    pub fn identity_mapping(&self) -> storycraft_identity::Mapping {
+        self.identity.export_mapping(&self.script)
     }
 
     /// Run a command by id. Parameters are hostile: commands validate them and return errors.
@@ -300,10 +325,6 @@ impl Session {
         if id.starts_with("text.") || id.starts_with("element.") {
             self.suggest_dismissed = false;
         }
-        #[cfg(feature = "identity-stamp")]
-        if spec.mutates && !history_cmd && !self_managed {
-            self.stamp_ids();
-        }
         let before = (spec.mutates && !history_cmd && !self_managed).then(|| (self.script.clone(), self.sel));
         let result = catch_unwind(AssertUnwindSafe(|| (spec.run)(self, params)));
         let result = match result {
@@ -311,14 +332,14 @@ impl Session {
             Err(_) => Err(CmdError::Failed(format!("{id}: internal error (the script was restored)"))),
         };
         self.clamp_selection();
-        let Some((old, old_sel)) = before else {
+        let Some((mut old, old_sel)) = before else {
             if history_cmd || self_managed {
                 self.typing_open = false;
             }
             return result;
         };
         match &result {
-            Ok(_) if self.script != old => {
+            Ok(_) if !self.script.same_content(&old) => {
                 // Revision marks follow the edit; in revision mode the edit is marked.
                 scriptcraft_doc::revision::mark_changes(&old, &mut self.script);
                 // Tracked changes follow the edit; with track changes on, the edit is recorded
@@ -328,8 +349,7 @@ impl Session {
                     scriptcraft_doc::track::follow(&old, &mut self.script, author.as_deref());
                 }
                 let _ = self.script.normalize();
-                #[cfg(feature = "identity-stamp")]
-                self.stamp_ids();
+                self.identity.complete(&mut old, &mut self.script, Cause::Command);
                 self.clamp_selection();
                 if !coalesce {
                     self.history.push(Snapshot { script: old, sel: old_sel, label: spec.label });
@@ -342,7 +362,12 @@ impl Session {
                 self.invalidate();
                 self.dirty = true;
             }
-            Ok(_) => {}
+            Ok(_) => {
+                // Same content: whatever the command did to the ids, they stay as they were.
+                for (n, o) in self.script.paras.iter_mut().zip(&old.paras) {
+                    n.id = o.id;
+                }
+            }
             Err(_) => {
                 self.script = old;
                 self.sel = old_sel;

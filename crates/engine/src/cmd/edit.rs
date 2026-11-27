@@ -105,8 +105,12 @@ pub fn paste_paras(s: &mut Session, paras: &[Para]) -> CmdResult {
     }
     let el = s.element();
     let tail = s.script.split(at, el)?;
+    let pasted: std::collections::HashSet<_> = paras.iter().filter_map(|p| p.id).collect();
+    let owned: std::collections::HashSet<_> = s.script.paras.iter().filter_map(|p| p.id).filter(|id| pasted.contains(id)).collect();
     for (i, p) in paras.iter().enumerate() {
         let mut p = p.clone();
+        // A copy never shares the id of a block the script still has; a cut and paste does.
+        p.id = p.id.filter(|id| !owned.contains(id));
         // A pasted copy doesn't take a bookmark or beat link the script already has (a cut and
         // paste, which moves them, keeps them).
         if p.bookmark.as_deref().is_some_and(|b| s.script.bookmark_para(b).is_some()) {

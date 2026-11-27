@@ -307,7 +307,7 @@ mod tests {
         let before = labels(&mut s);
         assert!(before.iter().any(|l| l == "1A"), "{before:?}");
         let back = scriptcraft_fdx::parse(&scriptcraft_fdx::write(&s.script)).unwrap();
-        assert_eq!(back.paras, s.script.paras);
+        assert!(scriptcraft_doc::same_paras(&back.paras, &s.script.paras));
         let mut s2 = Session::new(back);
         assert_eq!(labels(&mut s2), before);
         assert_eq!(*s2.layout(), *s.layout());
