@@ -1,7 +1,7 @@
 # Études techniques — novembre 2026
 
 > Ce dossier conserve les **résultats de l'audit des sources**, les limites et le protocole proposé pour le POC. Il inclut maintenant **des résultats CI compilés**, tout en restant distinct d'un benchmark UX ou d'un test sur macOS/Windows.  
-> **Découverte majeure :** [ScriptCraft](https://github.com/NoJuanNobody/scriptcraft) existe déjà comme éditeur de scénarios natif Rust, sous licence libre. **Le code a été importé dans une branche privée avec son historique**, sous réserve de validation ergonomique avant fusion.
+> **Découverte majeure :** [ScriptCraft](https://github.com/NoJuanNobody/scriptcraft) existe déjà comme éditeur de scénarios natif Rust, sous licence libre. **Le code a été importé avec son historique puis fusionné dans `main` (PR #2)** ; la validation ergonomique et les extensions StoryCraft restent à réaliser.
 
 ## Livrables
 
@@ -12,7 +12,7 @@
 | [03 — ScriptCraft](03-SCRIPTCRAFT.md) | Couverture des besoins, code réel, limites Fountain, licences, architecture de fork | **Candidat principal** à l'import dans StoryCraft |
 | [04 — stratégie de POC](04-STRATEGIE-POC.md) | Protocole de validation, critères de décision, matrices d'essais | Tester la base puis les IDs stables et la bible, avant spec détaillée |
 | [05 — bootstrap POC](05-BOOTSTRAP-POC.md) | Submodule amont figé, tests Rust ciblés, fixture FR et CI | Branche de validation exécutable ; aucun fork/import source encore |
-| [06 — import ScriptCraft](06-IMPORT-SCRIPTCRAFT.md) | Import Git avec ascendance amont, 101 tests réussis, consignes de développement | **Code modifiable dans une branche privée ; PR #2 en brouillon** |
+| [06 — import ScriptCraft](06-IMPORT-SCRIPTCRAFT.md) | Import Git avec ascendance amont, 101 tests réussis, consignes de développement | **Code modifiable fusionné dans `main` ; PR #2 validée** |
 
 ## Arbitrage actuel
 
@@ -37,6 +37,8 @@ flowchart TD
   G --> I
   C -. "ajouter au besoin" .-> I
 ```
+
+**La [spécification de référence v1.0](../spec/README.md) remplace ces audits comme définition du produit cible.** Les études restent des archives techniques.
 
 **Attention aux risques principaux :**
 

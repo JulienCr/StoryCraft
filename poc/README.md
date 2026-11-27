@@ -1,11 +1,11 @@
 # POC StoryCraft — base ScriptCraft importée
 
-> **Résultat au 27 novembre 2026 :** le code ScriptCraft a été importé dans la branche privée `bootstrap/scriptcraft-import`, avec conservation de l'historique Git amont. Les tests ont réussi dans [GitHub Actions](https://github.com/JulienCr/StoryCraft/actions/runs/45969708045). Le fonctionnement de l'interface desktop reste à vérifier manuellement.
+> **Résultat au 27 novembre 2026 :** le code ScriptCraft a été importé avec son historique et **fusionné dans `main`** via la PR #2. Les tests ont réussi dans [GitHub Actions](https://github.com/JulienCr/StoryCraft/actions/runs/45969708045). Le fonctionnement de l'interface desktop reste à vérifier manuellement.
 
 ## Reproduire
 
 ```sh
-git clone --branch bootstrap/scriptcraft-import git@github.com:JulienCr/StoryCraft.git
+git clone git@github.com:JulienCr/StoryCraft.git
 cd StoryCraft
 
 # Launch the imported application (still branded ScriptCraft)
@@ -49,6 +49,9 @@ Les workflows GitHub d'origine ont été rangés sous `upstream/scriptcraft/gith
 3. Ajouter un panneau de bible, puis une suggestion IA simulée affichée en diff.
 4. Valider le tout sur des textes français plus longs et des documents réels.
 
-Le premier bootstrap avec submodule est conservé sur la branche `poc/scriptcraft-foundation`, mais **n'est pas la branche de développement recommandée**.
+Le premier bootstrap avec submodule est conservé sur la branche `poc/scriptcraft-foundation`, mais **n'est pas la branche de développement recommandée** : poursuivre depuis `main`.
 
 Voir [le journal de l'import](../docs/studies/06-IMPORT-SCRIPTCRAFT.md).
+
+
+La [spécification de référence StoryCraft](../docs/spec/README.md) définit les travaux à venir et les critères de qualité.

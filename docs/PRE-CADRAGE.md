@@ -326,3 +326,8 @@ flowchart LR
 **Livrables de l'étude :** [01 — craft-libs](studies/01-CRAFT-LIBS.md), [02 — WordCraft](studies/02-WORDCRAFT.md), [03 — ScriptCraft](studies/03-SCRIPTCRAFT.md) et [04 — protocole du POC](studies/04-STRATEGIE-POC.md).
 
 **Impact sur la suite :** le premier prototype devra d'abord éprouver ScriptCraft (build, édition française, pagination et export), puis ajouter **ID stables + une fiche de personnage + une proposition IA en diff**. Les autres hypothèses du pré-cadrage restent utiles, mais sont subordonnées à cet essai.
+
+
+## Addendum — spécification de référence après fusion de l'import
+
+Depuis le 27 novembre 2026, la PR #2 a été fusionnée dans `main`, et la [spécification complète StoryCraft v1.0](spec/README.md) décrit la cible produit, les données, les workflows, l'IA et les exigences de livraison. Les hypothèses initiales de ce pré-cadrage sont **conservées pour la traçabilité**, mais les arbitrages du dossier `docs/spec/` prévalent en cas d'écart.

@@ -1,79 +1,95 @@
 # StoryCraft
 
-> Atelier d’écriture scénaristique **local-first**, natif en **Rust**, pour le **théâtre, le cinéma et les séries TV**, avec assistance IA dramaturgique.
+> **Atelier d'écriture scénaristique natif, local-first**, pour le théâtre, le cinéma et les séries, avec **bible vivante** et **dramaturge IA non intrusif**.
 
-**Statut :** cadrage / exploration technique. Le périmètre et les choix architecturaux restent évolutifs.
+**État — 27 novembre 2026 :** base applicative Rust/egui **ScriptCraft 0.5.0 importée dans `main`**, historique amont conservé ([PR #2 fusionnée](https://github.com/JulienCr/StoryCraft/pull/2)). **Spécification de référence v1.0 établie** ; les extensions propres à StoryCraft sont à développer. Il ne s'agit pas encore d'une version produit distribuable.
 
 ## Vision
 
-StoryCraft veut associer la simplicité d’écriture de **Fade In**, la continuité scénario → production d’**Adobe Story**, une base d'éditeur **ScriptCraft (Rust/egui)**, complétée au besoin par **craft-libs**, et les fonctions d’analyse, de proposition et de cohérence d’un assistant IA.
+StoryCraft doit être d'abord **un excellent éditeur d'œuvres**, utilisable sans connexion ni modèle IA. L'auteur peut écrire, organiser ses scènes, construire des personnages et leur évolution, garder des notes, préparer les répétitions, puis exploiter les informations de l'œuvre en mise en scène / production.
 
-L’objectif n’est **pas** un chatbot qui écrit à la place de l’auteur : le logiciel doit être un excellent éditeur même hors ligne, et l’IA doit agir comme un dramaturge / script doctor **sur demande**, avec propositions vérifiables, réversibles et acceptées explicitement.
+L'IA, si l'auteur l'active, peut proposer des alternatives, faire une lecture critique, analyser les dialogues ou relever des incohérences **avec des références aux scènes**. Elle ne modifie jamais le texte sans présentation d'un diff et acceptation explicite.
 
-## Références de conception
+## La spécification de référence
 
-| Inspiration | Ce qu’on veut conserver |
+**[Lire la spécification complète StoryCraft v1.0](docs/spec/README.md)**
+
+| Module | Périmètre |
 | --- | --- |
-| **Fade In** | Éditeur rapide, formatage automatique, Navigator, fiches/cartes de scènes, Dialogue Tuner, révisions |
-| **Adobe Story / Story Plus** | Métadonnées de scène, tags de dépouillement, rapports, continuité avec la planification et la production |
-| **WordCraft / craft-libs** | Rust + egui, UI native, composants de pages/révisions, architecture par commandes pilotables par agents |
-| **theatre-reader** | Compatibilité Fountain, lecture comédien, TTS multi-rôles, répétitions et annotations |
+| [Produit et UX](docs/spec/01-PRODUCT-UX.md) | Écriture professionnelle, Navigator, fiches, notes, parcours |
+| [Domaine et stockage](docs/spec/02-DOMAIN-DATA.md) | Fountain, identifiants stables, SQLite, canon, versions |
+| [IA et dramaturgie](docs/spec/03-AI-DRAMATURGY.md) | Script Doctor, continuité, méthodes, sécurité, diff |
+| [Théâtre / cinéma / séries / production](docs/spec/04-WORKFLOWS.md) | Répétitions, rôles, découpage, cues, rapports et planning |
+| [Architecture](docs/spec/05-ARCHITECTURE.md) | Rust, composants ScriptCraft, commandes, MCP et intégrations |
+| [Livraison et qualité](docs/spec/06-DELIVERY-QUALITY.md) | Jalons S0 à S4, critères d'acceptation, tests, risques |
+| [Décisions et arbitrages](docs/spec/07-DECISIONS.md) | Décisions retenues et points ouverts |
 
-**Code Rust importé sur la branche [`bootstrap/scriptcraft-import`](https://github.com/JulienCr/StoryCraft/tree/bootstrap/scriptcraft-import)** : workspace Cargo à la racine, moteur ScriptCraft **directement modifiable**, historique Git amont préservé, licences conservées. [PR d'intégration #2](https://github.com/JulienCr/StoryCraft/pull/2) · [CI import : 101 tests réussis](https://github.com/JulienCr/StoryCraft/actions/runs/45969708045) · [instructions pour lancer](poc/README.md) · [journal d'import](docs/studies/06-IMPORT-SCRIPTCRAFT.md). **Cette branche n'est pas encore fusionnée à `main`.**
+**Autres ressources :** [pré-cadrage historique](docs/PRE-CADRAGE.md) · [inventaire des idées par logiciel](docs/FEATURES.md) · [captures commentées](docs/references/README.md) · [études techniques](docs/studies/README.md) · [maintenir à jour depuis ScriptCraft](docs/UPSTREAM.md).
 
-➡️ **[Études techniques (ScriptCraft, craft-libs, WordCraft)](docs/studies/README.md)** · **[Pré-cadrage Mermaid](docs/PRE-CADRAGE.md)** · **[Galerie de captures](docs/references/README.md)** · **[Inventaire des fonctionnalités](docs/FEATURES.md)**
+## Socle existant
 
-### Orientation technique actualisée (27/11/2026)
+StoryCraft réutilise [ScriptCraft](https://github.com/NoJuanNobody/scriptcraft) : éditeur scénaristique Rust/egui, types de paragraphes, saisie Enter/Tab, pagination professionnelle, Fountain, FDX, PDF, Navigator, index cards, reports et pilotage par commandes/CLI/MCP.
 
-**ScriptCraft** ([projet Rust tiers](https://github.com/NoJuanNobody/scriptcraft), MIT / Apache-2.0) fournit déjà un éditeur scénaristique avec Fountain, FDX, PDF, pagination, Navigator, index cards, notes et MCP. Nous avons **importé le code amont sur une branche de travail en préservant son historique**, sans renommer les crates pour l'instant. `craft-libs` reste une boîte à outils complémentaire. **WordCraft devient une référence d'implémentation / solution de repli**. Les zones de développement StoryCraft : **bible structurée, identités stables, IA dramaturgique, notes visuelles et répétition**.
+L'import conserve les crates amont (`crates/doc`, `crates/engine`, `crates/fountain`, `crates/layout`, `crates/ui-egui`…), leurs licences et leur historique. **101 tests** ont été vérifiés en CI Linux sur le moteur et le POC d'interopérabilité ; les tests UX macOS/Windows et la validation de l'application complète restent à faire.
 
-Le **POC technique est validé en CI sur Linux** : 96 tests du moteur + 5 tests d'intégration. La décision d'en faire notre base définitive reste conditionnée à la qualité de l'UX sur desktop, aux pertes de métadonnées Fountain et aux IDs de scènes. Lire [l'analyse de ScriptCraft](docs/studies/03-SCRIPTCRAFT.md) et [le protocole de POC](docs/studies/04-STRATEGIE-POC.md).
+Les éléments **à construire** concernent notamment les identités persistantes de scènes, le format de projet enrichi, la bible/chronologie/canon, les notes multimédia, les propositions IA avec diff, les profils théâtre FR, l'intégration [theatre-reader](https://github.com/JulienCr/theatre-reader) et les workflows de production.
 
-## Principes produit
+## Architecture cible
 
-- **Fountain en premier :** format source ouvert, exportable et éditable hors de StoryCraft ; les métadonnées additionnelles sont stockées séparément.
-- **Écriture sans friction :** modes visuel et source, raccourcis clavier, autoformatage, navigation par scènes, sauvegarde automatique.
-- **Scénario structuré :** scènes/blocs à identifiants stables, personnages, lieux, objets, chronologie et bibles liés au texte.
-- **Aide IA non intrusive :** critiques, brainstorming, alternatives, continuity checks et analyses dramaturgiques (McKee, Save the Cat, etc.) ; **aucune édition silencieuse**.
-- **Local-first & confidentialité :** projets lisibles sans cloud ; envoi vers un LLM distant seulement sur action explicite et avec contexte limité.
-- **Séparer œuvre, mise en scène et production :** un texte peut accueillir plusieurs productions sans que leurs notes écrasent l’œuvre.
-- **Modularité :** théâtre, film et TV partagent le même cœur mais gardent leurs conventions respectives.
+```mermaid
+flowchart LR
+    Editor["ScriptCraft\néditeur, Fountain, PDF, commandes"]
+    Domain["StoryCraft\nidentité, bible, notes et versions"]
+    AI["Dramaturge IA\nproposition + diff"]
+    Work["Théâtre, séries\nrépétitions et production"]
+    Storage["Projet local\nFountain + SQLite + assets"]
+    Editor <--> Domain
+    Domain <--> AI
+    Domain <--> Work
+    Domain <--> Storage
+```
 
-## Architecture pressentie (à valider par prototype)
+## Démarrer le code importé
 
-| Couche | Direction |
-| --- | --- |
-| Shell desktop | Rust + egui / eframe de ScriptCraft (actuellement egui 0.36), `craft-ui` à évaluer plus tard |
-| Modèle scénaristique | AST Rust dédié, scènes et blocs à IDs stables |
-| Format | Fountain pour le texte, SQLite / fichiers pour bible, notes et média |
-| Édition / pagination | Moteur spécialisé `scriptcraft-engine` / `scriptcraft-layout` importé ; WordCraft reste une référence technique |
-| Révision | `craft-review` + propositions IA en diff explicite |
-| IA | Contrats `craft-ai-core` si adaptés + adaptateurs fournisseurs propres au projet |
-| Sauvegarde | `craft-atomic` + historique |
-| Interopérabilité | Import/export Fountain, PDF, puis FDX ; passerelle vers `theatre-reader` |
+**Prérequis :** Rust 1.95+ et les dépendances natives nécessaires à `egui/eframe` sur l'OS.
 
-**Attention :** `craft-libs` n’est pas à lui seul un moteur d’éditeur de texte. Plusieurs crates utiles se trouvent sur `main` et non dans la release coordonnée `v0.1.0` ; figer les commits et isoler les dépendances sera une étape du POC.
+```bash
+git clone git@github.com:JulienCr/StoryCraft.git
+cd StoryCraft
 
-## Périmètre par jalons
+# Application upstream importée (conserve encore le nom ScriptCraft)
+cargo run --release -p scriptcraft
+
+# Tests du cœur scénaristique
+cargo test --locked -p scriptcraft-doc -p scriptcraft-fountain -p scriptcraft-layout
+
+# Tests de faisabilité StoryCraft
+cargo test --locked --manifest-path poc/scriptcraft-probe/Cargo.toml
+```
+
+**À noter :** les tests POC vérifient notamment le parsing français, la pagination et les limites de fidélité Fountain ; ils ne constituent pas un système complet d'identités persistantes. Voir [POC](poc/README.md).
+
+## Jalons de développement
 
 | Jalon | Objectif |
 | --- | --- |
-| **POC** | Écrire deux scènes avec formatage, réordonner les scènes, conserver Fountain et annotations, tester pagination |
-| **V1** | Éditeur solide, Navigator, cartes, bible initiale, notes/images, exports et sauvegardes |
-| **V2** | IA contextuelle, critique dramaturgique, suggestions/diffs, analyse de cohérence, rapports |
-| **V3** | Storyboard, blocking, dépouillement, production/planning, collaboration ciblée |
+| **S0 — Socle fiable** | Tests natifs, IDs et ancres persistantes, Fountain non destructif, stockage récupérable |
+| **S1 — Studio d'écriture** | UI FR, profils théâtre/cinéma, bible, notes, templates et exports |
+| **S2 — Écriture augmentée** | IA, diff, diagnostics dramaturgiques, continuité, arcs et séries |
+| **S3 — Répétitions / production** | theatre-reader, rôles/TTS, mise en scène, tagging, shot list, rapports |
+| **S4 — Collaboration étendue** | Planning, permissions d'équipe, call sheets et intégrations |
 
-La [liste détaillée des fonctionnalités](docs/FEATURES.md) fait foi pour les idées, leurs inspirations et leur ordre de réalisation.
+**Ordre de travail recommandé :** stabiliser d'abord **les identifiants de scènes, la fidélité Fountain et la récupération des projets**, puis construire la bible et l'IA. Le [plan détaillé](docs/spec/06-DELIVERY-QUALITY.md) fournit des epics et les gates de validation.
 
-## Dépendances et lectures
+## Inspirations
 
-- [craft-libs](https://github.com/storytold/craft-libs) — bibliothèques partagées Rust, en développement actif.
-- [WordCraft](https://github.com/storytold/wordcraft) — moteur de traitement de texte Rust à étudier.
-- [ArtCraft](https://github.com/storytold/artcraft) — écosystème graphique / média à regarder plus tard pour les storyboards.
-- [Fade In — fonctionnalités](https://www.fadeinpro.com/page.pl?content=features).
-- [Adobe Story CS6 — guide historique (PDF)](https://www.basearts.com/curriculum/ADOBE/~VideoProductionSyllabus/4_Public_service_announcements/1_Research_and_screenwriting/ST_howto_adobe_story.pdf).
-- [theatre-reader](https://github.com/JulienCr/theatre-reader) — projet compagnon existant.
+- **Fade In** : écriture sans friction, Navigator, cartes de scènes, Dialogue Tuner, révisions.
+- **Adobe Story / Story Plus** : métadonnées de scènes, tags, dépouillement, rapports et continuité avec la production.
+- **ScriptCraft** : notre base d'éditeur scénaristique et de pagination.
+- **WordCraft / craft-libs** : références de composants natifs Rust, adoptés de façon ciblée.
+- **theatre-reader** : lecture comédien, TTS multi-rôles, répétitions, format théâtre français.
+- **Robert McKee / Blake Snyder** : idées de méthodes pour des cartes dramaturgiques **originales**, sans reproduction de textes protégés.
 
-## Droits et sources
+## Licences et attribution
 
-StoryCraft n’est affilié ni à Adobe ni à Fade In. Les noms, marques et captures des applications tierces restent la propriété de leurs auteurs. Les références visuelles de tiers sont utilisées pour **documenter des idées d’ergonomie**, pas comme ressources du futur produit. Voir [les sources de la galerie](docs/references/README.md).
+L'import reprend du code [ScriptCraft](https://github.com/NoJuanNobody/scriptcraft), proposé sous MIT **ou** Apache-2.0, avec [licences](LICENSE-MIT), [NOTICE](NOTICE), [ATTRIBUTION](ATTRIBUTION.md) et les notices applicables aux ressources et polices. Le [README amont original](UPSTREAM-SCRIPTCRAFT.md) est conservé pour référence. **StoryCraft n'est affilié ni à Adobe, ni à Fade In, ni à Final Draft.** Les captures tierces de documentation ne doivent pas devenir des assets distribués avec le logiciel sans examen de leurs droits.
