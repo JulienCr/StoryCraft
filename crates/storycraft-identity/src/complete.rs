@@ -165,9 +165,9 @@ impl Identity {
                 if ks.len() > 1 {
                     pending.extend(dup(Why::Ambiguous, 0));
                     ambiguous.push((*id, ks.clone()));
-                } else if cause == Cause::History {
+                } else if cause != Cause::Command {
                     keep.insert(*id);
-                    revived.push((*id, Revival::History));
+                    revived.push((*id, if cause == Cause::History { Revival::History } else { Revival::Remote }));
                 } else if t.fingerprint == Fingerprint::of(&new.paras[ks[0]].text) {
                     keep.insert(*id);
                     revived.push((*id, Revival::Fingerprint));
@@ -330,6 +330,10 @@ impl Identity {
         if cands.is_empty() {
             return;
         }
+        let mut by_fp: HashMap<Fingerprint, Vec<usize>> = HashMap::new();
+        for (i, c) in cands.iter().enumerate() {
+            by_fp.entry(c.fp.clone()).or_default().push(i);
+        }
         let pend: HashSet<usize> = pending.iter().map(|p| p.0).collect();
         let nb = |assign: &HashMap<usize, (BlockId, Source)>, k: isize| -> Nb {
             let Some(p) = usize::try_from(k).ok().and_then(|k| new.paras.get(k).map(|p| (k, p))) else { return Nb::Edge };
@@ -354,8 +358,12 @@ impl Identity {
                     Nb::Id(i) => Some(i),
                     Nb::Unknown => continue,
                 };
-                let fit: Vec<usize> = (0..cands.len())
-                    .filter(|&i| !cands[i].used && cands[i].fp == *fp && (if forward { cands[i].prev } else { cands[i].next }) == want)
+                let fit: Vec<usize> = by_fp
+                    .get(fp)
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|&i| !cands[i].used && (if forward { cands[i].prev } else { cands[i].next }) == want)
                     .collect();
                 match fit.as_slice() {
                     [] => {}

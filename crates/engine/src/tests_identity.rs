@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use scriptcraft_doc::{BlockId, Element, Para, Pos, Script};
 use serde_json::{Value, json};
-use storycraft_identity::{Cause, ConflictKind, EventKind, Revival, SceneId, scene_exists};
+use storycraft_identity::{Cause, ConflictKind, CounterGen, EventKind, IdGen, Revival, SceneId, scene_exists};
 
 use crate::{CmdError, CommandSpec, Registry, Selection, Session, cmd};
 
@@ -846,6 +846,38 @@ fn apply_remote_adopts_ids_from_the_host_and_completes_the_ones_it_lacks() {
     assert_eq!(s.script.paras[3].id, Some(host_id), "an id from the host is adopted");
     assert!(events(&s).iter().any(|e| matches!(e, EventKind::Adopted { id } if *id == host_id)));
     assert!(events(&s).iter().any(|e| matches!(e, EventKind::MissingIdOnLoad { .. })));
+}
+
+#[test]
+fn apply_remote_trusts_the_host_when_it_restores_a_retired_id_with_other_text() {
+    let mut s = session();
+    let original = s.script.clone();
+    let before = ids(&s.script);
+    caret(&mut s, 2, 3);
+    run(&mut s, "text.insert", json!({"text": "X"}));
+    select(&mut s, (2, 0), (3, 0));
+    run(&mut s, "text.delete", json!({}));
+    assert!(s.identity.is_retired(before[2]));
+    let mut remote = s.script.clone();
+    remote.paras.insert(2, original.paras[2].clone());
+    s.apply_remote(remote);
+    assert_valid(&s);
+    assert_eq!(s.script.paras[2].id, Some(before[2]), "the host's id survives its own undo");
+    assert_eq!(s.script.paras[2].text, original.paras[2].text);
+    let ev = events(&s);
+    assert!(ev.contains(&EventKind::Revived { id: before[2], how: Revival::Remote }), "{ev:?}");
+    assert!(!ev.iter().any(|e| matches!(e, EventKind::Conflict { .. })), "{ev:?}");
+}
+
+#[test]
+fn fallback_generators_started_one_after_another_never_share_an_id() {
+    let mut gens: Vec<CounterGen> = (0..8).map(|_| CounterGen::default()).collect();
+    let mut seen = HashSet::new();
+    for _ in 0..50 {
+        for g in &mut gens {
+            assert!(seen.insert(g.next_id()), "two generators minted the same id");
+        }
+    }
 }
 
 #[test]

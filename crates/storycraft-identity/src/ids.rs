@@ -90,7 +90,8 @@ impl Default for CounterGen {
     fn default() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static SEEDS: AtomicU64 = AtomicU64::new(1);
-        CounterGen { state: SEEDS.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15) }
+        // The stream advances by an odd constant: seeds 2^32 apart cannot meet before 2^32 steps.
+        CounterGen { state: SEEDS.fetch_add(1, Ordering::Relaxed) << 32 }
     }
 }
 

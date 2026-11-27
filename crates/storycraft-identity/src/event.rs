@@ -13,7 +13,8 @@ pub enum Cause {
     /// Undo, redo or rollback: the script comes from the document's own history and is
     /// trusted. Returning ids are revived whatever their content.
     History,
-    /// A merged script from collaboration: ids the host minted are adopted.
+    /// A merged script from collaboration: ids the host minted are adopted, and a retired id
+    /// it restores is revived whatever its content (the host is the authority).
     Remote,
 }
 
@@ -25,6 +26,8 @@ pub enum Revival {
     /// A paragraph with the same fingerprint came back where the block was (cut and paste,
     /// rejecting a tracked deletion).
     Fingerprint,
+    /// The host of a collaboration session restored it, with any content.
+    Remote,
 }
 
 /// Why a block id was retired.
