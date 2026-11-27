@@ -215,17 +215,95 @@ fn rewrite(kind: RewriteKind, units: Range<usize>, text_range: Range<usize>) -> 
     RewrittenBlock { kind, units, text_range }
 }
 
-/// Every boneyard of `s` (the private board block aside), line terminators unified, in order.
-/// An unclosed one counts up to the end of the text.
+/// Every boneyard of `s` (the private board block aside), line terminators unified, sorted.
+/// Found by plain text search, so one written inside a note counts too.
 fn boneyard_texts(s: &str) -> Vec<String> {
-    let board = regions::board_range(s);
-    let mut out: Vec<String> = regions::scan(s)
-        .iter()
-        .filter(|r| r.kind == RegionKind::Boneyard && board.as_ref().is_none_or(|b| b.start != r.range.start))
-        .map(|r| text::to_lf(&s[r.range.clone()]))
-        .collect();
+    let mut out: Vec<String> = regions::boneyard_spans(s).into_iter().map(|r| text::to_lf(&s[r])).collect();
     out.sort();
     out
+}
+
+/// Disjoint change hunks between two paragraph lists: `(old range, new range)`. `None` when the
+/// edit distance passes `MAX_EDITS` (the caller then treats everything in between as changed).
+fn diff_hunks(n: usize, m: usize, eq: impl Fn(usize, usize) -> bool) -> Option<Vec<(Range<usize>, Range<usize>)>> {
+    const MAX_EDITS: usize = 400;
+    let max_d = (n + m).min(MAX_EDITS);
+    let off = max_d as isize + 1;
+    let at = |k: isize| (k + off) as usize;
+    let mut v = vec![0isize; 2 * max_d + 3];
+    let mut trace: Vec<Vec<isize>> = Vec::new();
+    let mut found = None;
+    'search: for d in 0..=max_d as isize {
+        trace.push(v.clone());
+        let mut k = -d;
+        while k <= d {
+            let mut x = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { v[at(k + 1)] } else { v[at(k - 1)] + 1 };
+            let mut y = x - k;
+            while (x as usize) < n && (y as usize) < m && eq(x as usize, y as usize) {
+                x += 1;
+                y += 1;
+            }
+            v[at(k)] = x;
+            if x as usize >= n && y as usize >= m {
+                found = Some(d);
+                break 'search;
+            }
+            k += 2;
+        }
+    }
+    let d_end = found?;
+    let (mut del, mut ins) = (vec![false; n], vec![false; m]);
+    let (mut x, mut y) = (n as isize, m as isize);
+    for d in (1..=d_end).rev() {
+        let vp = &trace[d as usize];
+        let k = x - y;
+        let prev_k = if k == -d || (k != d && vp[at(k - 1)] < vp[at(k + 1)]) { k + 1 } else { k - 1 };
+        let prev_x = vp[at(prev_k)];
+        let prev_y = prev_x - prev_k;
+        while x > prev_x && y > prev_y {
+            x -= 1;
+            y -= 1;
+        }
+        if x == prev_x {
+            ins[prev_y as usize] = true;
+        } else {
+            del[prev_x as usize] = true;
+        }
+        x = prev_x;
+        y = prev_y;
+    }
+    let (mut hunks, mut i, mut j) = (Vec::new(), 0usize, 0usize);
+    while i < n || j < m {
+        if i < n && j < m && !del[i] && !ins[j] {
+            i += 1;
+            j += 1;
+            continue;
+        }
+        let (si, sj) = (i, j);
+        while (i < n && del[i]) || (j < m && ins[j]) {
+            while i < n && del[i] {
+                i += 1;
+            }
+            while j < m && ins[j] {
+                j += 1;
+            }
+        }
+        hunks.push((si..i, sj..j));
+    }
+    Some(hunks)
+}
+
+/// A rewritten stretch of the source: the original bytes `from..to` become `repl`.
+struct Run<'a> {
+    from: usize,
+    to: usize,
+    repl: String,
+    /// The run removes the end of the file and the file has no final newline.
+    trims_tail: bool,
+    units: Range<usize>,
+    eol: &'a str,
+    touches_board: bool,
+    normalizations: Vec<(NormalizationKind, usize)>,
 }
 
 fn first_terminator(s: &str) -> &str {
@@ -311,28 +389,71 @@ impl SourceDoc {
             return self.verify(cand, edited).map_err(PatchError::into_reason);
         }
 
+        // Disjoint hunks, in effective-paragraph coordinates; past the edit budget one hunk
+        // covers the whole middle.
+        let hunks: Vec<(Range<usize>, Range<usize>)> = diff_hunks(end_old - a, end_new - a, |i, j| para_eq_body(old_eff[a + i], new_eff[a + j]))
+            .unwrap_or_else(|| vec![(0..end_old - a, 0..end_new - a)])
+            .into_iter()
+            .map(|(o, n)| (o.start + a..o.end + a, n.start + a..n.end + a))
+            .collect();
         let unit_of = |p: Option<&usize>| p.and_then(|&p| idx.unit_of(p));
-        let (u0, u1) = if end_old > a {
-            (unit_of(om.idx.get(a)), unit_of(om.idx.get(end_old - 1)))
-        } else {
-            let u = unit_of(om.idx.get(a.saturating_sub(1)));
-            (u, u)
-        };
-        let (Some(u0), Some(u1)) = (u0, u1) else { return Err(FallbackReason::NoBlockForChange) };
-        let delta = new_eff.len() as isize - old_eff.len() as isize;
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        for (o, _) in &hunks {
+            let (u0, u1) = if o.end > o.start {
+                (unit_of(om.idx.get(o.start)), unit_of(om.idx.get(o.end - 1)))
+            } else {
+                let u = unit_of(om.idx.get(o.start.saturating_sub(1)));
+                (u, u)
+            };
+            let (Some(u0), Some(u1)) = (u0, u1) else { return Err(FallbackReason::NoBlockForChange) };
+            spans.push((u0, u1));
+        }
         let last_unit = idx.units.len() - 1;
         let mut first_error: Option<PatchError> = None;
         for widen in 0..=2 {
-            let (w0, w1) = (u0.saturating_sub(widen), (u1 + widen).min(last_unit) + 1);
-            let start = om.before[idx.units[w0].paras.start];
-            let end = (om.before[idx.units[w1 - 1].paras.end] as isize + delta) as usize;
-            if end < start || end > new_eff.len() {
+            // Widen each hunk's units, then join runs that touch so no block is rewritten twice.
+            let mut runs: Vec<(Range<usize>, Vec<usize>)> = Vec::new();
+            for (h, &(u0, u1)) in spans.iter().enumerate() {
+                let r = u0.saturating_sub(widen)..(u1 + widen).min(last_unit) + 1;
+                match runs.last_mut() {
+                    Some((prev, hs)) if r.start <= prev.end => {
+                        prev.end = prev.end.max(r.end);
+                        hs.push(h);
+                    }
+                    _ => runs.push((r, vec![h])),
+                }
+            }
+            let mut shift = 0isize;
+            let mut parts: Vec<Run> = Vec::new();
+            let mut ok = true;
+            for (units, hs) in &runs {
+                let (os, oe) = (om.before[idx.units[units.start].paras.start], om.before[idx.units[units.end - 1].paras.end]);
+                let delta: isize = hs.iter().map(|&h| (hunks[h].1.len() as isize) - (hunks[h].0.len() as isize)).sum();
+                let (ns, ne) = ((os as isize + shift) as usize, (oe as isize + shift + delta) as usize);
+                shift += delta;
+                if ne < ns || ne > new_eff.len() {
+                    ok = false;
+                    break;
+                }
+                match self.render_run(&new_eff[ns..ne], units.clone(), fault) {
+                    Ok(run) => parts.push(run),
+                    Err(PatchError::Unclosed { kind, line }) if widen == 0 => return Err(FallbackReason::UnclosedRegionInEditedBlock { kind, line }),
+                    Err(PatchError::Unclosed { .. }) => {
+                        ok = false;
+                        break;
+                    }
+                    Err(e) => {
+                        first_error.get_or_insert(e);
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if !ok {
                 continue;
             }
-            match self.patch_units(edited, &new_eff[start..end], w0..w1, &board, fault) {
+            match self.assemble(parts, &board, edited, fault) {
                 Ok(c) => return Ok(c),
-                Err(PatchError::Unclosed { kind, line }) if widen == 0 => return Err(FallbackReason::UnclosedRegionInEditedBlock { kind, line }),
-                Err(PatchError::Unclosed { .. }) => break,
                 Err(e) => {
                     first_error.get_or_insert(e);
                 }
@@ -341,9 +462,57 @@ impl SourceDoc {
         Err(first_error.map_or(FallbackReason::PatchNotVerified("no candidate patch".into()), PatchError::into_reason))
     }
 
+    /// Splice `runs` (sorted, disjoint) into the text, add the board block change and verify.
+    #[cfg_attr(not(feature = "fault-injection"), allow(unused_variables, unused_mut))]
+    fn assemble(&self, runs: Vec<Run>, board: &BoardPlan, edited: &Script, fault: Option<PatchFault>) -> Result<Candidate, PatchError> {
+        let body = self.text.as_str();
+        let mut text = String::with_capacity(body.len());
+        let (mut at, mut blocks, mut normalizations) = (0, Vec::new(), Vec::new());
+        let mut kinds: Vec<(NormalizationKind, usize)> = Vec::new();
+        for run in &runs {
+            if run.from < at {
+                return Err(PatchError::Unverified("two rewritten blocks overlap".into()));
+            }
+            text.push_str(&body[at..run.from]);
+            text.push_str(&run.repl);
+            at = run.to;
+            blocks.push(rewrite(RewriteKind::Units, run.units.clone(), run.from..run.to));
+            kinds.extend(run.normalizations.iter().copied());
+        }
+        text.push_str(&body[at..]);
+        #[cfg(feature = "fault-injection")]
+        if fault == Some(PatchFault::DropBoneyard)
+            && let Some(r) = regions::boneyard_spans(&text).into_iter().next()
+        {
+            text.replace_range(r, "");
+        }
+        let eol = runs.first().map_or(self.eol, |r| r.eol);
+        if runs.last().is_some_and(|r| r.trims_tail) && text.ends_with(eol) {
+            text.truncate(text.len() - eol.len());
+        }
+        let mut cand = Candidate { text, blocks, normalizations: Vec::new() };
+        if board.dirty || runs.iter().any(|r| r.touches_board) {
+            self.write_board(&mut cand, board, eol);
+        }
+        for kind in [
+            NormalizationKind::BoneyardsHoisted,
+            NormalizationKind::HardLinesJoined,
+            NormalizationKind::InlineNotesMoved,
+            NormalizationKind::PageBreaksDropped,
+        ] {
+            let count: usize = kinds.iter().filter(|(k, _)| *k == kind).map(|(_, c)| c).sum();
+            if count > 0 {
+                normalizations.push(Normalization { kind, count });
+            }
+        }
+        cand.normalizations = normalizations;
+        self.verify(cand, edited)
+    }
+
     fn write_board(&self, cand: &mut Candidate, board: &BoardPlan, eol: &str) {
         cand.text = apply_board(&cand.text, board.block.as_deref(), eol, self.final_newline);
-        cand.blocks.push(rewrite(RewriteKind::BoardBlock, 0..0, 0..0));
+        let at = self.index.board.clone().unwrap_or(self.text.len()..self.text.len());
+        cand.blocks.push(rewrite(RewriteKind::BoardBlock, 0..0, at));
     }
 
     fn verify(&self, cand: Candidate, edited: &Script) -> Result<Candidate, PatchError> {
@@ -356,15 +525,10 @@ impl SourceDoc {
         Ok(cand)
     }
 
+    /// The replacement of the units `units` by the canonical text of `new_paras`; boneyards and
+    /// free blocks of the span are put in front of it.
     #[cfg_attr(not(feature = "fault-injection"), allow(unused_variables, unused_mut))]
-    fn patch_units(
-        &self,
-        edited: &Script,
-        new_paras: &[&Para],
-        units: Range<usize>,
-        board: &BoardPlan,
-        fault: Option<PatchFault>,
-    ) -> Result<Candidate, PatchError> {
+    fn render_run<'a>(&'a self, new_paras: &[&Para], units: Range<usize>, fault: Option<PatchFault>) -> Result<Run<'a>, PatchError> {
         let (idx, body) = (&self.index, self.text.as_str());
         let (first, last) = (&idx.units[units.start], &idx.units[units.end - 1]);
         let span = idx.segs[first.segs.start].range.start..idx.segs[last.segs.end - 1].range.end;
@@ -427,24 +591,8 @@ impl SourceDoc {
         if fault == Some(PatchFault::ReplaceBlock) {
             repl = format!("INJECTED PATCH{eol}");
         }
-        let mut text = format!("{}{}{}", &body[..from], repl, &body[to..]);
-        #[cfg(feature = "fault-injection")]
-        if fault == Some(PatchFault::DropBoneyard) {
-            let board = regions::board_range(&text);
-            let gone =
-                regions::scan(&text).into_iter().find(|r| r.kind == RegionKind::Boneyard && board.as_ref().is_none_or(|b| b.start != r.range.start));
-            if let Some(r) = gone {
-                text.replace_range(r.range, "");
-            }
-        }
-        if repl.is_empty() && to == body.len() && !self.final_newline && text.ends_with(eol) {
-            text.truncate(text.len() - eol.len());
-        }
+        let trims_tail = repl.is_empty() && to == body.len() && !self.final_newline;
 
-        let mut cand = Candidate { text, blocks: vec![rewrite(RewriteKind::Units, units.clone(), from..to)], normalizations: Vec::new() };
-        if board.dirty || board_range.as_ref().is_some_and(|b| overlaps(b, &span)) {
-            self.write_board(&mut cand, board, eol);
-        }
         let (mut joined, mut inline, mut breaks) = (0, 0, 0);
         for k in units.clone() {
             for si in idx.units[k].segs.clone() {
@@ -461,17 +609,16 @@ impl SourceDoc {
                     .count();
             }
         }
-        for (kind, count) in [
+        let normalizations = [
             (NormalizationKind::BoneyardsHoisted, hoisted),
             (NormalizationKind::HardLinesJoined, joined),
             (NormalizationKind::InlineNotesMoved, inline),
             (NormalizationKind::PageBreaksDropped, breaks),
-        ] {
-            if count > 0 {
-                cand.normalizations.push(Normalization { kind, count });
-            }
-        }
-        self.verify(cand, edited)
+        ]
+        .into_iter()
+        .filter(|(_, c)| *c > 0)
+        .collect();
+        Ok(Run { from, to, repl, trims_tail, units, eol, touches_board: board_range.as_ref().is_some_and(|b| overlaps(b, &span)), normalizations })
     }
 
     /// The losses of replacing the file with a full write of `edited`.

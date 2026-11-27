@@ -111,3 +111,40 @@ pub fn reads_as(bytes: &[u8], want: &Script) -> bool {
 pub fn full_write(s: &Script) -> String {
     write(s)
 }
+
+/// Edit several paragraphs at once (see [`edited`]).
+pub fn edited_many(s: &Script, at: &[usize]) -> Script {
+    at.iter().fold(s.clone(), |acc, &i| edited(&acc, i))
+}
+
+/// Whether every byte of `original` outside the rewritten blocks is still in `new`, in order:
+/// the first and last stretches exactly at the start and end, the ones between found in sequence.
+/// `blocks` hold ranges of the decoded text, `bom` is the length of the BOM bytes.
+pub fn outside_identical(original: &[u8], bom: usize, new: &[u8], blocks: &[RewrittenBlock]) -> Result<(), String> {
+    let mut ranges: Vec<Range<usize>> = blocks.iter().map(|b| b.text_range.start + bom..b.text_range.end + bom).collect();
+    ranges.sort_by_key(|r| r.start);
+    let mut gaps: Vec<&[u8]> = Vec::new();
+    let mut at = 0;
+    for r in &ranges {
+        if r.start < at {
+            continue;
+        }
+        gaps.push(&original[at..r.start]);
+        at = r.end;
+    }
+    gaps.push(&original[at..]);
+    if !new.starts_with(gaps[0]) {
+        return Err("bytes before the first rewritten block changed".into());
+    }
+    if gaps.len() > 1 && !new.ends_with(gaps[gaps.len() - 1]) {
+        return Err("bytes after the last rewritten block changed".into());
+    }
+    let (mut pos, end) = (gaps[0].len(), new.len() - gaps[gaps.len() - 1].len().min(new.len()));
+    for (i, g) in gaps.iter().enumerate().take(gaps.len().saturating_sub(1)).skip(1) {
+        let Some(found) = new[pos..end.max(pos)].windows(g.len().max(1)).position(|w| w == *g) else {
+            return Err(format!("untouched stretch {i} ({} bytes) is not intact", g.len()));
+        };
+        pos += found + g.len();
+    }
+    Ok(())
+}

@@ -27,8 +27,8 @@ fn find(b: &[u8], from: usize, pat: &[u8; 2]) -> Option<usize> {
     tail.windows(2).position(|w| w == pat).map(|p| p + from)
 }
 
-/// Every region of `s`, in order. A boneyard inside a note is skipped, as upstream strips
-/// boneyards before it looks for notes.
+/// Every region of `s`, in order of start. A boneyard inside a note is listed right after its
+/// note (inside its range), as upstream strips boneyards before it looks for notes.
 pub(crate) fn scan(s: &str) -> Vec<Region> {
     let b = s.as_bytes();
     let (mut out, mut i) = (Vec::new(), 0);
@@ -42,10 +42,14 @@ pub(crate) fn scan(s: &str) -> Vec<Region> {
             }
         } else if b[i] == b'[' && b[i + 1] == b'[' {
             let (mut k, mut end) = (i + 2, None);
+            let mut inner: Vec<Region> = Vec::new();
             while k + 1 < b.len() {
                 if b[k] == b'/' && b[k + 1] == b'*' {
                     match find(b, k + 2, b"*/") {
-                        Some(j) => k = j + 2,
+                        Some(j) => {
+                            inner.push(Region { range: k..j + 2, kind: RegionKind::Boneyard, terminated: true });
+                            k = j + 2;
+                        }
                         None => break,
                     }
                 } else if b[k] == b']' && b[k + 1] == b']' {
@@ -56,6 +60,7 @@ pub(crate) fn scan(s: &str) -> Vec<Region> {
                 }
             }
             out.push(Region { range: i..end.unwrap_or(b.len()), kind: RegionKind::Note, terminated: end.is_some() });
+            out.extend(inner);
             match end {
                 Some(e) => i = e,
                 None => break,
@@ -79,6 +84,9 @@ pub(crate) fn without(s: &str, regions: &[Region], kinds: &[RegionKind]) -> Stri
     let mut out = String::with_capacity(s.len());
     let mut at = 0;
     for r in regions.iter().filter(|r| kinds.contains(&r.kind)) {
+        if r.range.start < at {
+            continue;
+        }
         out.push_str(&s[at..r.range.start]);
         at = r.range.end;
     }
@@ -89,4 +97,20 @@ pub(crate) fn without(s: &str, regions: &[Region], kinds: &[RegionKind]) -> Stri
 /// Whether `a` and `b` share at least one byte.
 pub(crate) fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
     a.start < b.end && b.start < a.end
+}
+
+/// Every `/* ... */` of `s` by plain text search, nested in a note or not (an unclosed one runs
+/// to the end), with the private board block left out. Independent of [`scan`] on purpose: this
+/// is the check that must not share the scanner's blind spots.
+pub(crate) fn boneyard_spans(s: &str) -> Vec<Range<usize>> {
+    let board = board_range(s);
+    let (mut out, mut i) = (Vec::new(), 0);
+    while let Some(a) = s[i..].find("/*").map(|p| p + i) {
+        let end = s[a + 2..].find("*/").map_or(s.len(), |p| a + 2 + p + 2);
+        if board.as_ref().is_none_or(|b| b.start != a) {
+            out.push(a..end);
+        }
+        i = end;
+    }
+    out
 }

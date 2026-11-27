@@ -123,3 +123,44 @@ fn inserting_or_deleting_one_paragraph_never_yields_a_patch_that_reads_different
     assert!(fallbacks.iter().all(|f| f.starts_with("unclosed-region ")), "only the unclosed region may fall back: {fallbacks:?}");
     assert!(patched_n > 200, "{patched_n}");
 }
+
+/// Two distant single-paragraph edits per fixture and variant (deterministic pairs): whatever lies
+/// outside the rewritten blocks is byte-identical, and the result reads as the edited script.
+#[test]
+fn two_distant_edits_keep_every_byte_outside_the_rewritten_blocks() {
+    let (mut seed, mut checked) = (0x2545_F491_4F6C_DD1Du64, 0);
+    let mut next = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    for (name, src) in corpus() {
+        for (variant, bytes) in variants(&src) {
+            let doc = open(&bytes);
+            let n = doc.script().paras.len();
+            if n < 8 {
+                continue;
+            }
+            for _ in 0..6 {
+                let i = next(n / 2);
+                let j = n / 2 + 1 + next(n - n / 2 - 1);
+                let new = edited_many(doc.script(), &[i, j]);
+                let ctx = format!("{name} [{variant}] paragraphs {i} and {j}");
+                match doc.save(&new) {
+                    SaveOutcome::Patched { bytes: out, rewritten_blocks, .. } => {
+                        checked += 1;
+                        let bom = if doc.has_bom() { 3 } else { 0 };
+                        outside_identical(&bytes, bom, &out, &rewritten_blocks).unwrap_or_else(|e| panic!("{ctx}: {e}"));
+                        assert!(expressible_eq(open(&out).script(), &new), "{ctx}: reads differently");
+                    }
+                    SaveOutcome::Fallback { reason, .. } => {
+                        assert!(name == "unclosed-region", "{ctx}: unexpected fallback {reason:?}");
+                    }
+                    other => panic!("{ctx}: {}", describe(&other)),
+                }
+            }
+        }
+    }
+    assert!(checked > 200, "{checked}");
+}

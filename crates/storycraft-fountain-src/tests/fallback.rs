@@ -199,6 +199,17 @@ fn a_patch_that_drops_a_boneyard_is_rejected_even_when_the_script_still_reads_ba
 }
 
 #[test]
+fn a_patch_that_drops_a_boneyard_nested_in_a_note_is_rejected_too() {
+    let doc = open_str("INT. A - DAY\n\nHello [[note /* hidden draft */ text]] world.\n\nTail.\n");
+    let new = edited(doc.script(), 1);
+    assert!(matches!(doc.save(&new), SaveOutcome::Patched { .. }));
+    match doc.save_with_injected_fault(&new, PatchFault::DropBoneyard) {
+        SaveOutcome::Fallback { reason: FallbackReason::PatchNotVerified(why), .. } => assert!(why.contains("boneyard"), "{why}"),
+        other => panic!("{}", describe(&other)),
+    }
+}
+
+#[test]
 fn widening_to_a_neighbouring_unit_rescues_a_patch_the_edited_unit_alone_cannot_carry() {
     // The synopsis belongs to the heading but sits after the next paragraph's block.
     let doc = open_str("INT. A - DAY\n\nOne.\n\n= Late synopsis.\n\nTwo.\n");

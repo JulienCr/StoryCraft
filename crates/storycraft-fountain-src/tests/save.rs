@@ -276,3 +276,62 @@ fn an_edit_that_changes_nothing_in_the_script_but_a_bookmark_rewrites_only_the_b
     assert!(p.bytes.starts_with(BASIC.as_bytes()));
     assert!(String::from_utf8_lossy(&p.bytes).contains("\"bookmark\":\"B\""));
 }
+
+#[test]
+fn nested_boneyard_in_a_note_survives_edit_of_its_paragraph_and_of_a_neighbour() {
+    let src = "INT. A - DAY\n\nHello [[note /* hidden draft */ text]] world.\n\nNeighbour.\n";
+    for text in [src.to_string(), crlf(src)] {
+        let doc = open_str(&text);
+        let own = String::from_utf8(patched(doc.save(&edited(doc.script(), 1))).bytes).expect("UTF-8");
+        assert_eq!(own.matches("/* hidden draft */").count(), 1, "the nested comment was lost or duplicated: {own:?}");
+        assert!(own.contains("Hello world. edited") || own.contains("Hello  world. edited"), "{own:?}");
+
+        let other = patched(doc.save(&edited(doc.script(), 2)));
+        let out = String::from_utf8(other.bytes).expect("UTF-8");
+        let eol = if text.contains('\r') { "\r\n" } else { "\n" };
+        assert!(out.starts_with(&format!("INT. A - DAY{eol}{eol}Hello [[note /* hidden draft */ text]] world.{eol}{eol}")), "{out:?}");
+    }
+}
+
+#[test]
+fn two_and_three_distant_edits_keep_every_untouched_block_byte_identical() {
+    let keep1 = "Keep one  \nkeep two\n";
+    let keep2 = "Keep three\t\n\n";
+    let src = format!("INT. A - DAY\n\nOne.\n\n{keep1}\nTwo.\n\n{keep2}\nThree.\n");
+    for text in [src.clone(), crlf(&src), bom(&crlf(&src))] {
+        let doc = open_str(&text);
+        let crlf_file = text.contains('\r');
+        let conv = |s: &str| if crlf_file { crlf(s) } else { s.to_string() };
+        for at in [vec![1, 3], vec![1, 5], vec![1, 3, 5], vec![0, 5]] {
+            let new = edited_many(doc.script(), &at);
+            let p = patched(doc.save(&new));
+            let out = String::from_utf8(p.bytes.clone()).expect("UTF-8");
+            for keep in [conv(keep1), conv(keep2)] {
+                assert!(out.contains(&keep), "{at:?}: an untouched block lost its spacing or line break: {out:?}");
+            }
+            let bom_len = if doc.has_bom() { 3 } else { 0 };
+            outside_identical(text.as_bytes(), bom_len, &p.bytes, &p.blocks).unwrap_or_else(|e| panic!("{at:?}: {e}"));
+            assert!(expressible_eq(open(&p.bytes).script(), &new), "{at:?}");
+        }
+    }
+}
+
+#[test]
+fn the_board_block_reports_where_it_was_rewritten() {
+    let doc = open_str(BASIC);
+    let mut new = doc.script().clone();
+    new.paras[1].bookmark = Some("Fog".into());
+    let p = patched(doc.save(&new));
+    assert_eq!(
+        p.blocks.iter().map(|b| (b.kind, b.text_range.clone())).collect::<Vec<_>>(),
+        vec![(RewriteKind::BoardBlock, BASIC.len()..BASIC.len())]
+    );
+
+    let with = open_str(&String::from_utf8(p.bytes).expect("UTF-8"));
+    let board_at = with.text().find("/* ScriptCraft board").expect("board");
+    let mut changed = with.script().clone();
+    changed.paras[1].bookmark = Some("Other".into());
+    let q = patched(with.save(&changed));
+    assert_eq!(q.blocks.len(), 1);
+    assert!(q.blocks[0].text_range.start == board_at && q.blocks[0].text_range.end > board_at, "{:?}", q.blocks);
+}
