@@ -1,6 +1,6 @@
 # ADR-003 — Paquet de projet local : dossier, SQLite, migrations, sauvegarde atomique et recovery
 
-> **Statut : Proposé** · Date : 2026-11-27 · Tâche : SC-008a · Branche : `sc-008/adr-003-project-package`
+> **Statut : Accepté (2026-11-27, orchestrateur)** · Date : 2026-11-27 · Tâche : SC-008a · Branche : `sc-008/adr-003-project-package`
 > **Exigences :** DATA-010 à DATA-014, DATA-030 à DATA-034, ARCH-012, ARCH-030/031, ARCH-050, ARCH-052, QA-014, QA-017 · **Décisions :** D-003, D-004 · **Questions :** Q-003, Q-004
 > **Preuve :** spike [`poc/project-spike/`](../../poc/project-spike/) (crate autonome, 36 tests, exécutés sous Windows 11 uniquement)
 > **Hors périmètre :** ADR-004 (undo transversal), ADR-001 (identité), ADR-002 (Fountain lossless). Leurs contenus sont **supposés** (section 4), pas décidés ici.
