@@ -241,7 +241,9 @@ fn random_commands_with_undo_and_redo_never_break_identity() {
                 match s.run(id, &params) {
                     Ok(v) => {
                         if let Some(x) = cloned {
-                            let flagged = s.identity_events()[n_events..].iter().any(|e| matches!(&e.kind, EventKind::Ambiguous { old: Some(o), .. } if *o == x));
+                            let flagged = s.identity_events()[n_events..]
+                                .iter()
+                                .any(|e| matches!(&e.kind, EventKind::Ambiguous { old: Some(o), .. } if *o == x));
                             assert!(flagged, "seed {seed} step {step}: a tie between identical neighbours is flagged, never resolved silently");
                             assert!(!ids(&s.script).contains(&x), "seed {seed} step {step}: neither copy takes the old id");
                             t.ties += 1;
