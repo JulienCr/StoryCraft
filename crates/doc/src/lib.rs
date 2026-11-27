@@ -31,8 +31,8 @@ pub use beats::{
     clean_beat_text, clean_beat_title, clean_bookmark,
 };
 pub use element::Element;
-pub use ident::BlockId;
 pub use format::{Align, ElementFormat, ElementFormats};
+pub use ident::BlockId;
 pub use page_setup::{HeaderFooter, PageSetup, Paper};
 pub use production::{expand_page_label, next_label};
 pub use revision::{RevMark, RevisionSet, Revisions};
