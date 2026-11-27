@@ -1,0 +1,237 @@
+//! DATA-022 behaviour, named after the ADR-001 test plan for SC-005.
+
+mod common;
+
+use common::*;
+use scriptcraft_doc::BlockId;
+use storycraft_corpus::{FOUNTAIN_FIXTURES, long_doc};
+use storycraft_identity::{Correspondence, Fingerprint, Resolution, SeqGen, normalize, reconcile};
+use unicode_normalization::UnicodeNormalization;
+
+const ACTION_1: &str = "Clara coupe des oignons sous la lumière crue du néon, sans lever les yeux.";
+const ACTION_2: &str = "Marc range les assiettes une par une, en comptant les fêlures de la faïence.";
+
+fn two_scenes() -> String {
+    let a = scene("CUISINE", ACTION_1, &[("CLARA", "Tu viens ? On t'attend depuis une heure déjà."), ("MARC", "Oui, j'arrive dans une minute.")]);
+    let b = scene("SALON", ACTION_2, &[("MARC", "Tu as vu l'heure qu'il est ?"), ("CLARA", "Laisse-moi finir mon café tranquille.")]);
+    format!("{a}{b}")
+}
+
+#[test]
+fn an_unchanged_file_matches_every_block_exactly_on_every_fixture() {
+    let mut inputs: Vec<(String, String)> = FOUNTAIN_FIXTURES.iter().map(|(n, s)| (n.to_string(), s.to_string())).collect();
+    inputs.push(("long-doc".into(), long_doc::fountain(30)));
+    for (name, src) in inputs {
+        let (script, saved) = saved(&src);
+        let r = reconcile(&saved, &[], &parse(&src));
+        for (j, b) in r.blocks.iter().enumerate() {
+            assert!(is_exact(&r, j) && b.id == script.paras[j].id, "{name}: block {j} is {:?}", b.resolution);
+        }
+        assert!(r.orphaned.is_empty() && r.review.is_empty() && r.moves.is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn one_dialogue_edited_externally_is_scored_and_the_others_stay_exact() {
+    let (_, saved) = saved(&two_scenes());
+    let edited = two_scenes().replace("Tu viens ? On t'attend depuis une heure déjà.", "Tu viens ? On t'attend depuis une heure et demie déjà.");
+    let r = reconcile(&saved, &[], &parse(&edited));
+    assert!(matches!(r.blocks[3].resolution, Resolution::Scored { score } if score > 0.8), "{:?}", r.blocks[3]);
+    assert_eq!(r.blocks[3].id, Some(id(3)));
+    assert!((0..r.blocks.len()).filter(|&j| j != 3).all(|j| is_exact(&r, j)));
+    assert!(r.orphaned.is_empty());
+}
+
+#[test]
+fn a_rewritten_block_is_new_never_attached_to_something_else() {
+    let (_, saved) = saved(&two_scenes());
+    let rewritten =
+        two_scenes().replace("Tu viens ? On t'attend depuis une heure déjà.", "Personne ne répond à la porte, et le chien aboie sans arrêt.");
+    let r = reconcile(&saved, &[], &parse(&rewritten));
+    assert!(matches!(r.blocks[3].resolution, Resolution::New | Resolution::Ambiguous { .. }), "{:?}", r.blocks[3]);
+    assert_eq!(assigned(&r)[3], None);
+    assert!(r.orphaned.contains(&id(3)) || r.review.iter().any(|x| x.old == id(3)));
+}
+
+#[test]
+fn a_heading_text_is_not_a_key_when_two_scenes_share_it() {
+    let a = scene("CUISINE", ACTION_1, &[("CLARA", "Tu viens ?")]);
+    let b = scene("CUISINE", ACTION_2, &[("MARC", "Non, pas ce soir.")]);
+    let (_, saved) = saved(&format!("{a}{b}"));
+    let r = reconcile(&saved, &[], &parse(&format!("{b}{a}")));
+    let (n_a, n_b) = (parse(&a).paras.len(), parse(&b).paras.len());
+    for (k, b) in r.blocks[..n_b].iter().enumerate() {
+        assert_eq!(b.id, Some(id(n_a + k)), "scene B block {k}: {b:?}");
+    }
+    for k in 0..n_a {
+        assert_eq!(r.blocks[n_b + k].id, Some(id(k)), "scene A block {k}");
+    }
+}
+
+#[test]
+fn twin_scenes_reordered_externally_follow_their_unique_content_and_never_swap() {
+    let a = scene("CUISINE", "Elle ouvre la fenêtre.", &[("CLARA", "Tu viens ?")]);
+    let b = scene("CUISINE", "Il referme la fenêtre.", &[("CLARA", "Tu viens ?")]);
+    let (_, saved) = saved(&format!("{a}{b}"));
+    let n_a = parse(&a).paras.len();
+    let r = reconcile(&saved, &[], &parse(&format!("{b}{a}")));
+    let truth = |j: usize| if j < n_a { id(n_a + j) } else { id(j - n_a) };
+    for (j, b) in r.blocks.iter().enumerate() {
+        assert_eq!(b.id, Some(truth(j)), "block {j} was reassigned: {:?}", b.resolution);
+    }
+    assert!(r.orphaned.is_empty() && r.review.is_empty());
+}
+
+#[test]
+fn twin_scenes_with_their_unique_block_rewritten_are_never_given_a_wrong_id() {
+    let twin = |u: &str| scene("CUISINE", u, &[("CLARA", "Tu viens ?")]);
+    let (_, saved) = saved(&format!("{}{}", twin("Elle ouvre la fenêtre."), twin("Il referme la fenêtre.")));
+    let n = parse(&twin("x")).paras.len();
+    let new = parse(&format!("{}{}", twin("Un chien aboie quelque part dans la rue voisine."), twin("La pluie commence à tomber sur les toits.")));
+    let r = reconcile(&saved, &[], &new);
+    for (j, b) in r.blocks.iter().enumerate().filter(|(j, _)| j % n != 1) {
+        assert!(b.id.is_none_or(|got| got == id(j)), "block {j} took the id of the other twin: {:?}", b.resolution);
+    }
+    assert!(r.blocks.iter().enumerate().filter(|(j, _)| j % n == 1).all(|(_, b)| b.id.is_none()));
+}
+
+#[test]
+fn deleting_one_of_two_identical_scenes_externally_is_flagged_not_guessed() {
+    let twin = scene("CUISINE", "Elle ouvre la fenêtre.", &[("CLARA", "Tu viens ?")]);
+    let tail = scene("CAVE", "Il descend l'escalier.", &[("MARC", "Personne.")]);
+    let (_, saved) = saved(&format!("{twin}{twin}{tail}"));
+    let r = reconcile(&saved, &[], &parse(&format!("{twin}{tail}")));
+    let n = parse(&twin).paras.len();
+    assert!((0..n).all(|j| is_ambiguous(&r, j)), "{:?}", &r.blocks[..n]);
+    assert!(r.blocks[n..].iter().all(|b| b.resolution == Resolution::Exact));
+    assert!(r.review.iter().all(|x| x.candidates.len() == 1));
+    assert!(r.orphaned.is_empty());
+}
+
+#[test]
+fn an_explicit_correspondence_resolves_the_deletion_of_a_twin_scene() {
+    let twin = scene("CUISINE", "Elle ouvre la fenêtre.", &[("CLARA", "Tu viens ?")]);
+    let tail = scene("CAVE", "Il descend l'escalier.", &[("MARC", "Personne.")]);
+    let (_, saved) = saved(&format!("{twin}{twin}{tail}"));
+    let n = parse(&twin).paras.len();
+    let new = parse(&format!("{twin}{tail}"));
+    let explicit: Vec<Correspondence> = (0..n).map(|k| Correspondence::new(id(n + k), &new.paras[k].text)).collect();
+    let r = reconcile(&saved, &explicit, &new);
+    for (k, b) in r.blocks[..n].iter().enumerate() {
+        assert_eq!((b.id, &b.resolution), (Some(id(n + k)), &Resolution::Explicit));
+    }
+    assert!(r.blocks[n..].iter().all(|b| b.resolution == Resolution::Exact));
+    assert_eq!(r.orphaned, (0..n).map(id).collect::<Vec<_>>());
+}
+
+#[test]
+fn an_explicit_correspondence_is_applied_again_on_every_later_reconciliation() {
+    let (_, saved) = saved(&two_scenes());
+    let edited = two_scenes().replace("Oui, j'arrive dans une minute.", "Oui, j'arrive tout de suite.");
+    let confirmed = Correspondence::new(id(5), "Oui, j'arrive tout de suite.");
+    let r = reconcile(&saved, std::slice::from_ref(&confirmed), &parse(&edited));
+    assert_eq!((r.blocks[5].id, &r.blocks[5].resolution), (Some(id(5)), &Resolution::Explicit));
+    let later = reconcile(&saved, std::slice::from_ref(&confirmed), &parse(&format!("{edited}\nUne ligne ajoutée.\n")));
+    assert_eq!(later.blocks[5].resolution, Resolution::Explicit);
+}
+
+#[test]
+fn a_scene_moved_externally_takes_its_ids_along() {
+    let s = |p: &str, a: &str| scene(p, a, &[("CLARA", &format!("Réplique de {p}.")), ("MARC", &format!("Réponse de {p}."))]);
+    let (cuisine, salon, cave) = (s("CUISINE", ACTION_1), s("SALON", ACTION_2), s("CAVE", "Il descend l'escalier."));
+    let (_, saved) = saved(&format!("{cuisine}{salon}{cave}"));
+    let n = parse(&cuisine).paras.len();
+    let r = reconcile(&saved, &[], &parse(&format!("{cave}{cuisine}{salon}")));
+    for k in 0..n {
+        assert_eq!(r.blocks[k].id, Some(id(2 * n + k)));
+        assert_eq!(r.blocks[n + k].id, Some(id(k)));
+        assert_eq!(r.blocks[2 * n + k].id, Some(id(n + k)));
+    }
+    assert!(r.blocks.iter().all(|b| b.resolution == Resolution::Exact));
+    assert_eq!(r.moves.len(), 1);
+    assert_eq!((r.moves[0].from, r.moves[0].to, r.moves[0].ids.len()), (2 * n, 0, n));
+}
+
+#[test]
+fn a_scene_deleted_externally_orphans_its_ids_and_they_are_never_reused() {
+    let (_, saved) = saved(&two_scenes());
+    let kept = scene("SALON", ACTION_2, &[("MARC", "Tu as vu l'heure qu'il est ?"), ("CLARA", "Laisse-moi finir mon café tranquille.")]);
+    let mut new = parse(&format!("{kept}\nUne scène toute neuve apparaît ici.\n"));
+    let r = reconcile(&saved, &[], &new);
+    assert_eq!(r.orphaned, (0..6).map(id).collect::<Vec<_>>());
+    assert_eq!(r.blocks[r.blocks.len() - 1].resolution, Resolution::New);
+    let amb = r.stamp(&mut new, &saved, &mut SeqGen(BASE - 1));
+    assert!(amb.is_empty());
+    let ids: Vec<BlockId> = new.paras.iter().filter_map(|p| p.id).collect();
+    assert_eq!(ids.len(), new.paras.len());
+    assert!(ids.iter().all(|i| !r.orphaned.contains(i)), "an orphaned id was handed out again");
+    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len());
+}
+
+#[test]
+fn a_block_split_externally_keeps_its_id_on_the_first_part() {
+    let head = "Clara coupe des oignons sous la lumière crue du néon, sans lever les yeux.";
+    let tail = "Elle compte les minutes qui restent avant le retour de Marc.";
+    let (_, saved) = saved(&format!("INT. CUISINE - JOUR\n\n{head} {tail}\n\nCLARA\nTu viens ?\n"));
+    let r = reconcile(&saved, &[], &parse(&format!("INT. CUISINE - JOUR\n\n{head}\n\n{tail}\n\nCLARA\nTu viens ?\n")));
+    assert_eq!((r.blocks[1].id, &r.blocks[1].resolution), (Some(id(1)), &Resolution::Split));
+    assert_eq!((r.blocks[2].id, &r.blocks[2].resolution), (None, &Resolution::New));
+    assert_eq!((r.splits[0].id, r.splits[0].parts.clone()), (id(1), vec![1, 2]));
+    assert!(r.orphaned.is_empty());
+}
+
+#[test]
+fn blocks_merged_externally_keep_the_first_id_and_retire_the_others() {
+    let a = "Clara coupe des oignons sous la lumière crue du néon, sans lever les yeux.";
+    let b = "Elle compte les minutes qui restent avant le retour de Marc.";
+    let (_, saved) = saved(&format!("INT. CUISINE - JOUR\n\n{a}\n\n{b}\n\nCLARA\nTu viens ?\n"));
+    let r = reconcile(&saved, &[], &parse(&format!("INT. CUISINE - JOUR\n\n{a} {b}\n\nCLARA\nTu viens ?\n")));
+    assert_eq!((r.blocks[1].id, &r.blocks[1].resolution), (Some(id(1)), &Resolution::Merged));
+    assert_eq!((r.merges[0].kept, r.merges[0].absorbed.clone(), r.merges[0].into), (id(1), vec![id(2)], 1));
+    assert!(r.orphaned.is_empty(), "an absorbed block is merged, not orphaned: {:?}", r.orphaned);
+}
+
+#[test]
+fn a_changed_heading_over_the_same_scene_keeps_the_scene_id() {
+    let (_, saved) = saved(&two_scenes());
+    let r = reconcile(&saved, &[], &parse(&two_scenes().replace("INT. CUISINE - JOUR", "INT. CUISINE - NUIT")));
+    assert!(matches!(r.blocks[0].resolution, Resolution::Scored { .. }), "{:?}", r.blocks[0]);
+    assert_eq!(r.blocks[0].id, Some(id(0)));
+}
+
+#[test]
+fn a_renamed_heading_follows_its_unchanged_scene_body() {
+    let (_, saved) = saved(&two_scenes());
+    let r = reconcile(&saved, &[], &parse(&two_scenes().replace("INT. CUISINE - JOUR", "EXT. TERRASSE DU PHARE - AUBE")));
+    assert_eq!(r.blocks[0].id, Some(id(0)), "{:?}", r.blocks[0]);
+}
+
+#[test]
+fn text_in_another_unicode_form_or_line_ending_is_the_same_text() {
+    let src = "INT. CUISINE - JOUR\n\nÀ l'œuvre, déjà prêt 🎬 pour la scène.\n\nCLARA\nÇa va ? 👍\n";
+    let (_, saved) = saved(src);
+    for variant in [src.nfd().collect::<String>(), src.replace('\n', "\r\n"), src.replace("scène.", "scène.   ")] {
+        let r = reconcile(&saved, &[], &parse(&variant));
+        assert!(r.blocks.iter().all(|b| b.resolution == Resolution::Exact), "{variant:?}: {:?}", r.blocks);
+    }
+    assert_eq!(normalize("e\u{301}\r\n"), "é");
+}
+
+#[test]
+fn the_stored_fingerprint_of_a_block_is_the_raw_text_hash() {
+    let (script, saved) = saved(&two_scenes());
+    assert_eq!(saved.blocks[3].fingerprint, Fingerprint::of(&script.paras[3].text));
+}
+
+#[test]
+fn stamping_reports_each_ambiguity_with_the_ids_the_candidates_now_have() {
+    let twin = scene("CUISINE", "Elle ouvre la fenêtre.", &[("CLARA", "Tu viens ?")]);
+    let (_, saved) = saved(&format!("{twin}{twin}"));
+    let mut new = parse(&twin);
+    let r = reconcile(&saved, &[], &new);
+    let amb = r.stamp(&mut new, &saved, &mut SeqGen(BASE - 1));
+    assert_eq!(amb.len(), r.review.len());
+    assert!(amb.iter().all(|a| a.old.is_some() && a.candidates.len() == 1));
+    let saved_ids: Vec<BlockId> = saved.blocks.iter().map(|b| b.id).collect();
+    assert!(new.paras.iter().all(|p| p.id.is_some_and(|i| !saved_ids.contains(&i))), "fresh ids must avoid the saved ones");
+}
