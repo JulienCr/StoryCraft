@@ -7,8 +7,9 @@ use scriptcraft_doc::{BlockId, Element, Script};
 
 use super::signature::{AFFIX_CHARS, Signature};
 use super::{
-    Correspondence, HEADING_BODY_SHARE, MARGIN, MATCH_THRESHOLD, MIN_CONTENT, MergeGuess, Move, PAIR_BUDGET, REVIEW_THRESHOLD, Reconciled,
-    Reconciliation, Resolution, Review, SavedBlock, SavedMapping, SplitGuess, WEIGHT_CONTENT, WEIGHT_NEIGHBOURS, WEIGHT_SCENE, WINDOW,
+    Correspondence, HEADING_BODY_SHARE, MARGIN, MATCH_THRESHOLD, MIN_CONTENT, MIN_STRUCTURE, MergeGuess, Move, PAIR_BUDGET, REVIEW_CONTENT,
+    REVIEW_STRUCTURE, REVIEW_THRESHOLD, Reconciled, Reconciliation, Resolution, Review, SavedBlock, SavedMapping, SplitGuess, WEIGHT_CONTENT,
+    WEIGHT_NEIGHBOURS, WEIGHT_SCENE, WINDOW,
 };
 use crate::ids::Fingerprint;
 
@@ -22,6 +23,8 @@ const MAX_PARTS: usize = 6;
 const SEPARATOR_CHARS: u32 = 2;
 /// How much of a text its parts must rebuild to be called a split or a merge.
 const CUT_SIMILARITY: f32 = 0.85;
+/// Two candidates whose content differs by less than this are told apart by structure only.
+const NEAR_CONTENT: f32 = 0.15;
 const EPS: f32 = 1e-6;
 
 const LEFT: u8 = 1;
@@ -50,6 +53,8 @@ struct Engine<'a> {
     splits: Vec<(usize, Vec<usize>)>,
     merges: Vec<(Vec<usize>, usize)>,
     candidates: Vec<Vec<usize>>,
+    /// Texts that occur more than once on one side: never matched by elimination alone.
+    repeated: HashSet<Key>,
 }
 
 pub(super) fn run(saved: &SavedMapping, explicit: &[Correspondence], new: &Script) -> Reconciliation {
@@ -66,6 +71,7 @@ pub(super) fn run(saved: &SavedMapping, explicit: &[Correspondence], new: &Scrip
         splits: Vec::new(),
         merges: Vec::new(),
         candidates: vec![Vec::new(); m],
+        repeated: HashSet::new(),
     };
     e.explicit(explicit);
     e.exact();
@@ -153,6 +159,27 @@ impl Engine<'_> {
     /// Stage (b): same normalized text and kind. A text that is alone on both sides matches;
     /// copies are told apart by [`Engine::anchored`].
     fn exact(&mut self) {
+        let mut seen: HashMap<Key, usize> = HashMap::new();
+        for i in 0..self.n() {
+            *seen.entry(self.okey(i)).or_default() += 1;
+        }
+        self.repeated.extend(seen.iter().filter(|(_, c)| **c > 1).map(|(k, _)| *k));
+        seen.clear();
+        for j in 0..self.m() {
+            *seen.entry(self.nkey(j)).or_default() += 1;
+        }
+        self.repeated.extend(seen.iter().filter(|(_, c)| **c > 1).map(|(k, _)| *k));
+        loop {
+            let unique = self.unique_exact();
+            if !self.anchored() && !unique {
+                break;
+            }
+        }
+    }
+
+    /// A text that is alone among the free blocks on both sides. A text that repeats elsewhere
+    /// is matched this way only with a matched neighbour beside it.
+    fn unique_exact(&mut self) -> bool {
         let mut groups: HashMap<Key, (Vec<usize>, Vec<usize>)> = HashMap::new();
         for i in (0..self.n()).filter(|&i| self.free_o(i) && !self.old[i].signature.is_empty()) {
             groups.entry(self.okey(i)).or_default().0.push(i);
@@ -160,12 +187,29 @@ impl Engine<'_> {
         for j in (0..self.m()).filter(|&j| self.free_n(j) && !self.new_sig[j].is_empty()) {
             groups.entry(self.nkey(j)).or_default().1.push(j);
         }
-        for (os, ns) in groups.values() {
-            if let ([i], [j]) = (os.as_slice(), ns.as_slice()) {
-                self.assign(*i, *j, How::Exact);
+        let mut pairs: Vec<(usize, usize)> =
+            groups.values().filter_map(|(os, ns)| if let ([i], [j]) = (os.as_slice(), ns.as_slice()) { Some((*i, *j)) } else { None }).collect();
+        pairs.sort_unstable();
+        let mut found = false;
+        for (i, j) in pairs {
+            let side = |step| self.corresponds(i, j, step);
+            if self.repeated.contains(&self.okey(i)) && !(side(-1) || side(1)) {
+                continue;
             }
+            self.assign(i, j, How::Exact);
+            found = true;
         }
-        while self.anchored() {}
+        found
+    }
+
+    /// Whether the neighbours of `i` and `j` on one side are matched to each other (or both
+    /// are the edge of the document).
+    fn corresponds(&self, i: usize, j: usize, step: isize) -> bool {
+        match (i.checked_add_signed(step).filter(|&k| k < self.n()), j.checked_add_signed(step).filter(|&k| k < self.m())) {
+            (None, None) => true,
+            (Some(a), Some(b)) => self.o2n[a] == Some(b),
+            _ => false,
+        }
     }
 
     /// Pairs of equal blocks reached from a matched pair (or a document edge) by walking both
@@ -208,8 +252,7 @@ impl Engine<'_> {
         };
         let mut accepted = Vec::new();
         for (&(i, j), &f) in &flags {
-            let both_ends = f == LEFT | RIGHT;
-            if self.old[i].signature.is_empty() && !both_ends {
+            if f != LEFT | RIGHT {
                 continue;
             }
             if top(&per_o[&i]).map(|x| x.0) == Some(j) && top(&per_n[&j]).map(|x| x.0) == Some(i) {
@@ -331,7 +374,8 @@ impl Engine<'_> {
     /// Stage (c) and (d): score the pairs of what is left, accept the clear ones, flag the rest.
     fn scored(&mut self) {
         let free_o: Vec<usize> = (0..self.n()).filter(|&i| self.free_o(i)).collect();
-        let free_n: Vec<usize> = (0..self.m()).filter(|&j| self.free_n(j)).collect();
+        let matched_keys: HashSet<Key> = (0..self.m()).filter(|&j| !self.free_n(j)).map(|j| self.nkey(j)).collect();
+        let free_n: Vec<usize> = (0..self.m()).filter(|&j| self.free_n(j) && !matched_keys.contains(&self.nkey(j))).collect();
         if free_o.is_empty() || free_n.is_empty() {
             return;
         }
@@ -341,18 +385,7 @@ impl Engine<'_> {
         for _ in 0..MAX_ROUNDS {
             pairs.retain(|p| self.free_o(p.i) && self.free_n(p.j));
             let scored = self.score_pairs(&pairs, &o_scene, &n_scene);
-            let mut accepted = Vec::new();
-            let (mut best_o, mut best_n) = (HashMap::<usize, Top>::new(), HashMap::<usize, Top>::new());
-            for s in &scored {
-                best_o.entry(s.i).or_default().add(s.score, s.j);
-                best_n.entry(s.j).or_default().add(s.score, s.i);
-            }
-            for s in &scored {
-                let rival = best_o[&s.i].other(s.j).max(best_n[&s.j].other(s.i));
-                if s.score + EPS >= MATCH_THRESHOLD && s.content + EPS >= MIN_CONTENT && s.score - rival + EPS >= MARGIN {
-                    accepted.push(*s);
-                }
-            }
+            let accepted = Self::clear_winners(&scored);
             if accepted.is_empty() {
                 break;
             }
@@ -363,15 +396,76 @@ impl Engine<'_> {
         pairs.retain(|p| self.free_o(p.i) && self.free_n(p.j));
         let scored = self.score_pairs(&pairs, &o_scene, &n_scene);
         let mut per_n: HashMap<usize, Vec<Scored>> = HashMap::new();
-        for s in scored.into_iter().filter(|s| s.score + EPS >= REVIEW_THRESHOLD && s.content + EPS >= MIN_CONTENT) {
+        for s in scored
+            .into_iter()
+            .filter(|s| s.score + EPS >= REVIEW_THRESHOLD && s.content + EPS >= REVIEW_CONTENT && s.structure + EPS >= REVIEW_STRUCTURE)
+        {
             per_n.entry(s.j).or_default().push(s);
         }
-        for (j, v) in per_n {
+        let mut open: HashSet<(usize, usize)> = HashSet::new();
+        for v in per_n.values() {
             let best = v.iter().map(|s| s.score).fold(0.0, f32::max);
-            let mut is: Vec<usize> = v.iter().filter(|s| s.score + EPS >= best - MARGIN).map(|s| s.i).collect();
-            is.sort_unstable();
-            self.candidates[j] = is;
+            open.extend(v.iter().filter(|s| s.score + EPS >= best - MARGIN).map(|s| (s.i, s.j)));
         }
+        self.extend_open(&mut open);
+        for &(i, j) in &open {
+            self.candidates[j].push(i);
+        }
+        self.candidates.iter_mut().for_each(|c| c.sort_unstable());
+    }
+
+    /// The blocks of a run of equal text next to an open pair are open with it: a scene that
+    /// cannot be told from its twin is flagged whole, not by its edges.
+    fn extend_open(&self, open: &mut HashSet<(usize, usize)>) {
+        let mut stack: Vec<(usize, usize)> = open.iter().copied().collect();
+        while let Some((i, j)) = stack.pop() {
+            for step in [-1isize, 1] {
+                let next = (i.checked_add_signed(step).filter(|&k| k < self.n()), j.checked_add_signed(step).filter(|&k| k < self.m()));
+                if let (Some(i2), Some(j2)) = next
+                    && self.free_o(i2)
+                    && self.free_n(j2)
+                    && !self.new_sig[j2].is_empty()
+                    && self.okey(i2) == self.nkey(j2)
+                    && open.insert((i2, j2))
+                {
+                    stack.push((i2, j2));
+                }
+            }
+        }
+    }
+
+    /// The pairs that clear the threshold and beat every rival of either block. A rival whose
+    /// content is nearly as good (a copy, an edit of a copy) is beaten on structure alone, and
+    /// a neighbouring block that also resembles the other one (a cut, a join) is never beaten.
+    fn clear_winners(scored: &[Scored]) -> Vec<Scored> {
+        let (mut per_i, mut per_j): (HashMap<usize, Vec<usize>>, HashMap<usize, Vec<usize>>) = (HashMap::new(), HashMap::new());
+        for (k, s) in scored.iter().enumerate() {
+            per_i.entry(s.i).or_default().push(k);
+            per_j.entry(s.j).or_default().push(k);
+        }
+        let beats = |s: &Scored, r: &Scored| {
+            let beside = (r.i == s.i && r.j.abs_diff(s.j) == 1) || (r.j == s.j && r.i.abs_diff(s.i) == 1);
+            if beside && r.content + EPS >= PAIR_FLOOR {
+                false
+            } else if r.content + EPS < REVIEW_CONTENT {
+                true
+            } else if (s.content - r.content).abs() <= NEAR_CONTENT {
+                s.structure - r.structure + EPS >= MARGIN
+            } else {
+                s.score - r.score + EPS >= MARGIN
+            }
+        };
+        scored
+            .iter()
+            .enumerate()
+            .filter(|&(k, s)| {
+                s.score + EPS >= MATCH_THRESHOLD
+                    && s.structure + EPS >= MIN_STRUCTURE
+                    && s.content + EPS >= MIN_CONTENT
+                    && per_i[&s.i].iter().chain(&per_j[&s.j]).filter(|&&o| o != k).all(|&o| beats(s, &scored[o]))
+            })
+            .map(|(_, s)| *s)
+            .collect()
     }
 
     /// Same-kind pairs worth scoring. All of them while that is cheap, else those near the
@@ -429,8 +523,8 @@ impl Engine<'_> {
                 let heading_follows =
                     p.content < MIN_CONTENT && self.new_kind[j] == Element::SceneHeading && total >= 2 && share + EPS >= HEADING_BODY_SHARE;
                 let content = if heading_follows { MIN_CONTENT } else { p.content };
-                let score = WEIGHT_CONTENT * content + WEIGHT_SCENE * share + WEIGHT_NEIGHBOURS * neighbours;
-                Scored { i, j, content, score }
+                let structure = WEIGHT_SCENE * share + WEIGHT_NEIGHBOURS * neighbours;
+                Scored { i, j, content, structure, score: WEIGHT_CONTENT * content + structure }
             })
             .collect()
     }
@@ -532,28 +626,7 @@ struct Scored {
     i: usize,
     j: usize,
     content: f32,
+    /// The part of the score that does not come from the text.
+    structure: f32,
     score: f32,
-}
-
-/// The two best scores of a block and the partner of the best.
-#[derive(Default)]
-struct Top {
-    first: (f32, Option<usize>),
-    second: f32,
-}
-
-impl Top {
-    fn add(&mut self, score: f32, partner: usize) {
-        if self.first.1.is_none() || score > self.first.0 {
-            self.second = self.second.max(self.first.0);
-            self.first = (score, Some(partner));
-        } else {
-            self.second = self.second.max(score);
-        }
-    }
-
-    /// The best score among the partners other than `partner`.
-    fn other(&self, partner: usize) -> f32 {
-        if self.first.1 == Some(partner) { self.second } else { self.first.0 }
-    }
 }

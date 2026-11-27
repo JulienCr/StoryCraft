@@ -30,8 +30,16 @@ pub const WEIGHT_NEIGHBOURS: f32 = 0.15;
 pub const MATCH_THRESHOLD: f32 = 0.60;
 /// A pair between this score and [`MATCH_THRESHOLD`], or a tie, is submitted to review.
 pub const REVIEW_THRESHOLD: f32 = 0.50;
-/// Content similarity below which a pair is a rewrite, whatever its structure.
-pub const MIN_CONTENT: f32 = 0.50;
+/// Content similarity a pair needs to be matched, whatever its structure: below it the block
+/// was rewritten. Unrelated sentences of one language share about half their bigrams.
+pub const MIN_CONTENT: f32 = 0.70;
+/// Content similarity a pair needs to be worth a review; below it the paragraph is simply new.
+pub const REVIEW_CONTENT: f32 = 0.55;
+/// Structure score (scene context plus neighbours) a pair needs to be matched: a text is never
+/// matched on content alone. Both neighbours, or most of the scene, are required.
+pub const MIN_STRUCTURE: f32 = 0.10;
+/// Structure score a pair needs to be worth a review; below it the paragraph is simply new.
+pub const REVIEW_STRUCTURE: f32 = 0.05;
 /// The best pair of a block must beat every other pair of either block by this much.
 pub const MARGIN: f32 = 0.10;
 /// A scene heading whose scene body mostly followed is matched on structure: its content
