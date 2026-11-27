@@ -1,0 +1,22 @@
+[package]
+name = "storycraft-bible"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "StoryCraft story bible: typed characters, locations, relations and facts as ADR-004 side patches, with cue-based queries over the script (L2, SC-013a)"
+
+[lints]
+workspace = true
+
+[dependencies]
+scriptcraft-doc = { workspace = true }
+storycraft-project = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+tempfile = { workspace = true }
