@@ -186,8 +186,23 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), WriteError> {
     }
     crashed(Stage::Renamed, path)?;
     // The file is replaced already: a filesystem that cannot flush a directory must not turn that into a failed save.
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        let _ = sync_dir(dir);
-    }
+    let _ = sync_dir(containing_dir(path));
     Ok(())
+}
+
+/// The directory to flush for `path`: a bare file name lives in the current directory.
+fn containing_dir(path: &Path) -> &Path {
+    path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::containing_dir;
+    use std::path::Path;
+
+    #[test]
+    fn a_bare_file_name_flushes_the_current_directory() {
+        assert_eq!(containing_dir(Path::new("draft.fountain")), Path::new("."));
+        assert_eq!(containing_dir(Path::new("sub/draft.fountain")), Path::new("sub"));
+    }
 }
