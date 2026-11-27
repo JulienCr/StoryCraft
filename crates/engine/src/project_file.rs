@@ -10,8 +10,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use scriptcraft_doc::{BlockId, Para, Script};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use storycraft_fountain_src::{Encoding, SaveOutcome, SourceDoc, native_fields};
+use storycraft_fountain_src::{Encoding, NativeFields, SaveOutcome, SourceDoc, native_fields};
 use storycraft_identity::{EventKind, Fingerprint, IdGen, Retirement, Uuid7Gen};
 use storycraft_project::{
     AmbiguityRow, BackupPolicy, BlockRow, Error as StoreError, FoundAutosave, IdentityEvent, IdentityRows, OpenOptions, Project, RecoveryAction,
@@ -52,6 +53,10 @@ pub struct AutosaveOffer {
     pub stale: bool,
     pub bytes: usize,
     pub patches: usize,
+    /// Native data of the autosaved script: what a `.fountain` save cannot keep.
+    pub native: NativeFields,
+    /// The autosaved script, when the autosave carries one (exact content and ids).
+    script: Option<Arc<Script>>,
     found: Arc<FoundAutosave>,
 }
 
@@ -68,6 +73,8 @@ struct Inner {
     offer: Option<AutosaveOffer>,
     notes: Vec<String>,
     last_backup: Option<Instant>,
+    /// The last autosave left the script payload out (too large): the status is said once, not at every autosave.
+    payload_skipped: bool,
 }
 
 /// The open project: shared with the hook that carries side effects through undo and redo.
@@ -474,6 +481,62 @@ fn refuse_in_collab(s: &Session) -> Result<(), CmdError> {
     Ok(())
 }
 
+fn offer_json(o: &AutosaveOffer) -> Value {
+    json!({"stale": o.stale, "bytes": o.bytes, "patches": o.patches, "exactScript": o.script.is_some(), "native": crate::fountain_file::native_json(&o.native)})
+}
+
+/// The document as the file holds it now. An unreadable file stops the command with the open dialog.
+fn read_disk(s: &mut Session, path: &Path, v: &Value) -> Result<(Vec<u8>, SourceDoc), CmdError> {
+    let bytes = if path.exists() { crate::io::read_bytes(path).map_err(CmdError::Failed)? } else { Vec::new() };
+    let opened = match requested_encoding(v)? {
+        Some(e) => SourceDoc::open_with_encoding(&bytes, e),
+        None => SourceDoc::open(&bytes),
+    };
+    match opened {
+        Ok(doc) => Ok((bytes, doc)),
+        Err(e) => Err(pend(s, open_error(Some(path.to_path_buf()), &e))),
+    }
+}
+
+/// The script of `doc` with the stored ids put back, and the note to give when ids changed.
+fn stamped(doc: &SourceDoc, rows: &[BlockRow], changed_outside: bool, notes: &mut Vec<String>) -> (Script, Stamp) {
+    let mut script = doc.script().clone();
+    let stamp = stamp_ids(&mut script, rows);
+    if (stamp.fresh > 0 && !rows.is_empty()) || stamp.unmatched > 0 || changed_outside {
+        notes.push(format!(
+            "The script changed outside StoryCraft: {} of {} blocks kept their ids, {} got new ids and {} stored ids matched no block (they are retired, never given to other blocks).",
+            stamp.kept,
+            rows.len(),
+            stamp.fresh,
+            stamp.unmatched
+        ));
+    }
+    (script, stamp)
+}
+
+/// The offer an autosave makes against the document as opened (`bytes`, `opened`); `None` when it holds nothing new.
+fn offer_for(f: FoundAutosave, bytes: &[u8], opened: &Script, notes: &mut Vec<String>) -> Option<AutosaveOffer> {
+    let script = match (f.record.extra.is_empty(), decode_payload(&f.record.extra)) {
+        (true, _) => None,
+        (false, Ok(sc)) => Some(Arc::new(sc)),
+        (false, Err(why)) => {
+            notes.push(format!("The script kept with the autosave could not be read ({why}): only its text and ids come back."));
+            None
+        }
+    };
+    let req = &f.record.request;
+    let new = req.text != bytes || !req.side.patches.is_empty() || script.as_ref().is_some_and(|sc| without_ids(sc) != without_ids(opened));
+    let (bytes_len, patches) = (req.text.len(), req.side.patches.len());
+    new.then(|| AutosaveOffer {
+        stale: f.stale,
+        bytes: bytes_len,
+        patches,
+        native: script.as_ref().map(|sc| native_fields(sc)).unwrap_or_default(),
+        script,
+        found: Arc::new(f),
+    })
+}
+
 /// `file.open` of a `.storycraft` folder.
 pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
     s.pending = None;
@@ -524,38 +587,14 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
         });
         changed_outside = true;
     }
-    let bytes = if path.exists() { crate::io::read_bytes(&path).map_err(CmdError::Failed)? } else { Vec::new() };
-    let opened = match requested_encoding(v)? {
-        Some(e) => SourceDoc::open_with_encoding(&bytes, e),
-        None => SourceDoc::open(&bytes),
-    };
-    let doc = match opened {
-        Ok(d) => d,
-        Err(e) => return Err(pend(s, open_error(Some(path), &e))),
-    };
+    let (bytes, doc) = read_disk(s, &path, v)?;
     let state = project.doc_state(&info.doc_id).map_err(failed)?;
-    let mut script = doc.script().clone();
-    let stamp = stamp_ids(&mut script, &state.rows);
-    if (stamp.fresh > 0 && !state.rows.is_empty()) || stamp.unmatched > 0 || changed_outside {
-        notes.push(format!(
-            "The script changed outside StoryCraft: {} of {} blocks kept their ids, {} got new ids and {} stored ids matched no block (they are retired, never given to other blocks).",
-            stamp.kept,
-            state.rows.len(),
-            stamp.fresh,
-            stamp.unmatched
-        ));
-    }
+    let (script, stamp) = stamped(&doc, &state.rows, changed_outside, &mut notes);
     if let Some(dir) = &s.autosave_dir {
         project.set_autosave_dir(dir);
     }
-    let offer = match project.read_autosave(&info.doc_id) {
-        Ok(Some(f)) if f.record.request.text != bytes || !f.record.request.side.patches.is_empty() => Some(AutosaveOffer {
-            stale: f.stale,
-            bytes: f.record.request.text.len(),
-            patches: f.record.request.side.patches.len(),
-            found: Arc::new(f),
-        }),
-        Ok(_) => None,
+    let found = match project.read_autosave(&info.doc_id) {
+        Ok(f) => f,
         Err(e) => {
             notes.push(format!("An autosave of this project could not be read: {e}"));
             None
@@ -568,6 +607,7 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
     s.reset_script(script);
     s.source = Some(Source { path: Some(path.clone()), doc });
     s.path = Some(path.clone());
+    let offer = found.and_then(|f| offer_for(f, &bytes, &s.script, &mut notes));
     let link = ProjectLink {
         shared: Arc::new(Mutex::new(Inner {
             project,
@@ -582,12 +622,13 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
             offer: offer.clone(),
             notes: notes.clone(),
             last_backup: None,
+            payload_skipped: false,
         })),
     };
     s.side_effects = Some(Box::new(Hook(link.clone())));
     s.project = Some(link);
     s.status = format!("Opened project {}{warn}", root.display());
-    let autosave = offer.map(|o| json!({"stale": o.stale, "bytes": o.bytes, "patches": o.patches}));
+    let autosave = offer.map(|o| offer_json(&o));
     Ok(open_result(
         s,
         json!({"project": {"root": root.display().to_string(), "doc": info.doc_id, "path": path.display().to_string(), "revision": state.revision},
@@ -661,6 +702,7 @@ pub(crate) fn create(s: &mut Session, v: &Value) -> CmdResult {
             offer: None,
             notes: Vec::new(),
             last_backup: None,
+            payload_skipped: false,
         })),
     };
     s.side_effects = Some(Box::new(Hook(link.clone())));
@@ -670,6 +712,46 @@ pub(crate) fn create(s: &mut Session, v: &Value) -> CmdResult {
         "root": root.display().to_string(), "doc": doc_id, "path": target.display().to_string(), "revision": revision,
         "original": original.map(|o| o.display().to_string()),
     }))
+}
+
+const PAYLOAD_VERSION: u32 = 1;
+
+#[derive(Serialize)]
+struct PayloadOut<'a> {
+    version: u32,
+    script: &'a Script,
+}
+
+#[derive(Deserialize)]
+struct PayloadIn {
+    version: u32,
+    script: Script,
+}
+
+/// The whole script as JSON, the way the recovery copy of a standalone file keeps it: native data and ids included.
+fn encode_payload(script: &Script) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(&PayloadOut { version: PAYLOAD_VERSION, script }).map_err(|e| e.to_string())
+}
+
+pub(crate) fn decode_payload(bytes: &[u8]) -> Result<Script, String> {
+    let p: PayloadIn = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if p.version != PAYLOAD_VERSION {
+        return Err(format!("it was written by another version (format {})", p.version));
+    }
+    let mut script = p.script;
+    script.normalize().map_err(|e| e.to_string())?;
+    Ok(script)
+}
+
+fn without_ids(script: &Script) -> Script {
+    let mut s = script.clone();
+    s.paras.iter_mut().for_each(|p| p.id = None);
+    s
+}
+
+/// What the author is told about native data an autosave brings back; empty when it brings none.
+fn native_note(n: &NativeFields) -> String {
+    if n.is_empty() { String::new() } else { format!("it holds {}, which a .fountain file cannot keep", crate::fountain_file::native_summary(n)) }
 }
 
 /// The text of the document as a recovery copy: patched where possible, a full export otherwise.
@@ -682,6 +764,61 @@ fn any_bytes(doc: &SourceDoc, script: &Script) -> Vec<u8> {
             _ => doc.original_bytes().to_vec(),
         },
     }
+}
+
+/// Write `bytes` to `at` (folders created); returns the path for the report.
+fn keep_copy(at: &Path, bytes: &[u8]) -> Result<String, CmdError> {
+    let written = (|| -> Result<(), String> {
+        if let Some(dir) = at.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        storycraft_fs::atomic_write(at, bytes).map_err(|e| e.to_string())
+    })();
+    written.map_err(|e| CmdError::Failed(format!("a copy of this window could not be kept first ({}): {e}", at.display())))?;
+    Ok(at.display().to_string())
+}
+
+/// The author keeps the file on disk over a diverged journal: the journaled text goes to `backups/diverged/`
+/// and the session reloads the disk version, ids as `open` gives them. Unsaved text edits are replaced.
+fn keep_disk_file(s: &mut Session, g: &mut Inner, v: &Value) -> CmdResult {
+    let (doc_id, path) = (g.doc_id.clone(), g.script_path.clone());
+    // Read first: a file that cannot be opened stops here, with the journal still in place.
+    let (_, doc) = read_disk(s, &path, v)?;
+    // Edits made after the interrupted save are in no journal: keep them, native data included, before the session is replaced.
+    let (mut session_text, mut session_script) = (None, None);
+    if s.dirty
+        && let Some(src) = &s.source
+    {
+        let text = any_bytes(&src.doc, &s.script);
+        let text_moved = g.journaled.as_ref().is_none_or(|j| j.bytes != text);
+        let native = !native_fields(&s.script).is_empty();
+        let stem = g.root.join("backups/diverged").join(&doc_id).join(format!("session-{:013x}", now_ms()));
+        if text_moved {
+            session_text = Some(keep_copy(&stem.with_extension("fountain"), &text)?);
+        }
+        if text_moved || native {
+            let json = encode_payload(&s.script).map_err(CmdError::Failed)?;
+            session_script = Some(keep_copy(&stem.with_extension("json"), &json)?);
+        }
+    }
+    let done = g.project.resolve_diverged_keep_file(&doc_id).map_err(failed)?;
+    let state = g.project.doc_state(&doc_id).map_err(failed)?;
+    let mut notes = Vec::new();
+    let (script, stamp) = stamped(&doc, &state.rows, true, &mut notes);
+    s.reset_script(script);
+    s.source = Some(Source { path: Some(path.clone()), doc });
+    s.path = Some(path.clone());
+    (g.revision, g.journaled, g.events_saved) = (state.revision, None, 0);
+    s.dirty = !g.pending().is_empty();
+    let copy = done.journal_copy.display().to_string();
+    s.status = format!("Kept the file on disk; the text of the interrupted save is in {copy}");
+    if let Some(c) = session_text.as_ref().or(session_script.as_ref()) {
+        s.status.push_str(&format!(", and the edits made since in {c}"));
+    }
+    Ok(json!({
+        "path": path.display().to_string(), "revision": g.revision, "written": false, "outcome": "keptDiskFile",
+        "interruptedSave": copy, "sessionText": session_text, "sessionScript": session_script, "notes": notes, "idsKept": stamp.kept, "idsFresh": stamp.fresh,
+    }))
 }
 
 /// `project.save` and `file.save` while a project is open.
@@ -700,6 +837,9 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
     if g.journaled.is_some() || g.project.pending_save(&doc_id).map_err(failed)?.is_some() {
         match g.project.recover() {
             Ok(r) if r.actions.iter().any(|(_, a)| *a == RecoveryAction::Diverged) => {
+                if p::bool(v, "keepDiskFile").unwrap_or(false) {
+                    return keep_disk_file(s, &mut g, v);
+                }
                 return Err(pend(s, Pending::ProjectDiverged { path: script_path, doc: doc_id }));
             }
             Ok(_) => {}
@@ -808,7 +948,7 @@ pub(crate) fn autosave(s: &mut Session) -> CmdResult {
     if s.autosave_dir.is_none() {
         return Ok(json!({"written": false, "reason": "no autosave folder"}));
     }
-    let g = link.lock();
+    let mut g = link.lock();
     if g.offer.is_some() {
         return Ok(json!({"written": false, "reason": "an autosave is waiting for an answer"}));
     }
@@ -819,8 +959,23 @@ pub(crate) fn autosave(s: &mut Session) -> CmdResult {
     let read = readback(&bytes, &[Encoding::Utf8, src_encoding], &s.script);
     let built = build_rows(s, &g.project, &doc_id, g.events_saved, false, &read)?;
     let req = SaveRequest::new(bytes, built.rows).with_patches(g.pending());
-    g.project.write_autosave(&doc_id, &req).map_err(failed)?;
-    Ok(json!({"written": true, "bytes": req.text.len(), "patches": req.side.patches.len()}))
+    // The text alone cannot carry native data or ids exactly: the whole script rides along (ADR-003 section 13).
+    let payload = encode_payload(&s.script).map_err(CmdError::Failed)?;
+    let kept = match g.project.write_autosave_with(&doc_id, &req, &payload) {
+        Ok(()) => {
+            g.payload_skipped = false;
+            true
+        }
+        Err(StoreError::TooLarge { .. }) => {
+            g.project.write_autosave(&doc_id, &req).map_err(failed)?;
+            if !std::mem::replace(&mut g.payload_skipped, true) {
+                s.status = "Autosave: the script is too large to be kept whole; only its text and ids are kept.".into();
+            }
+            false
+        }
+        Err(e) => return Err(failed(e)),
+    };
+    Ok(json!({"written": true, "bytes": req.text.len(), "patches": req.side.patches.len(), "scriptBytes": if kept { payload.len() } else { 0 }}))
 }
 
 /// `project.restoreAutosave`: the autosaved text, ids and edits replace what was opened.
@@ -829,23 +984,38 @@ pub(crate) fn restore_autosave(s: &mut Session) -> CmdResult {
     let mut g = link.lock();
     let Some(offer) = g.offer.take() else { return Err(CmdError::Failed("there is no autosave to restore".into())) };
     let rec = &offer.found.record.request;
-    let encoding = s.source.as_ref().map(|x| x.doc.encoding());
-    // Same order as `autosave` read it back to derive the identity rows: an export is UTF-8, a patch keeps the document's encoding.
-    let doc = SourceDoc::open_with_encoding(&rec.text, Encoding::Utf8)
-        .or_else(|e| encoding.map_or(Err(e), |x| SourceDoc::open_with_encoding(&rec.text, x)))
-        .map_err(|e| CmdError::Failed(format!("the autosaved text cannot be read: {e:?}")))?;
-    let mut script = doc.script().clone();
-    let stamp = stamp_ids(&mut script, &rec.identity.blocks);
+    let (script, stamp, mut note) = match &offer.script {
+        Some(exact) => {
+            let n = exact.paras.len();
+            (
+                Script::clone(exact),
+                Stamp { kept: n, fresh: 0, unmatched: 0 },
+                format!("Restored the autosave: the script is back as it was, ids included ({n} blocks)"),
+            )
+        }
+        None => {
+            let encoding = s.source.as_ref().map(|x| x.doc.encoding());
+            // Same order as `autosave` read it back to derive the identity rows: an export is UTF-8, a patch keeps the document's encoding.
+            let doc = SourceDoc::open_with_encoding(&rec.text, Encoding::Utf8)
+                .or_else(|e| encoding.map_or(Err(e), |x| SourceDoc::open_with_encoding(&rec.text, x)))
+                .map_err(|e| CmdError::Failed(format!("the autosaved text cannot be read: {e:?}")))?;
+            let mut script = doc.script().clone();
+            let stamp = stamp_ids(&mut script, &rec.identity.blocks);
+            (script, stamp, format!("Restored the autosave: {} blocks kept their ids", stamp.kept))
+        }
+    };
     let source = s.source.take();
     s.reset_script(script);
     s.source = source;
     s.dirty = true;
-    let mut note = format!("Restored the autosave: {} blocks kept their ids", stamp.kept);
     if let Err(why) = g.apply(&rec.side.patches) {
         note.push_str(&format!("; its edits of the project data were not restored ({why})"));
     }
+    if !offer.native.is_empty() {
+        note.push_str(&format!("; {}", native_note(&offer.native)));
+    }
     s.status = note;
-    Ok(json!({"restored": true, "stale": offer.stale, "idsKept": stamp.kept, "idsFresh": stamp.fresh}))
+    Ok(json!({"restored": true, "stale": offer.stale, "idsKept": stamp.kept, "idsFresh": stamp.fresh, "exactScript": offer.script.is_some()}))
 }
 
 pub(crate) fn discard_autosave(s: &mut Session) -> CmdResult {
@@ -910,7 +1080,7 @@ pub(crate) fn status(s: &Session) -> CmdResult {
         "open": true, "root": g.root.display().to_string(), "doc": g.doc_id, "path": g.script_path.display().to_string(),
         "revision": g.revision, "pendingPatches": g.pending().len(), "dirty": s.dirty,
         "pristine": g.pristine.as_ref().map(|c| c.display().to_string()),
-        "autosaveOffered": g.offer.as_ref().map(|o| json!({"stale": o.stale, "bytes": o.bytes, "patches": o.patches})),
+        "autosaveOffered": g.offer.as_ref().map(offer_json),
     }))
 }
 

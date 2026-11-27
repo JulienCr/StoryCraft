@@ -24,6 +24,7 @@ pub fn dialogs(_app: &mut ScriptApp, _ctx: &egui::Context) {}
 /// Show whichever project dialog is due: one at a time.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
+    use scriptcraft_engine::fountain_file::native_summary;
     let lang = app.prefs.appearance.language;
     let Some(link) = app.session.project.clone() else { return };
     let root = link.root();
@@ -40,6 +41,12 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
                     "StoryCraft kept {bytes} bytes of unsaved changes for this project after it stopped unexpectedly.",
                     &[("bytes", offer.bytes.to_string())],
                 ));
+                if !offer.native.is_empty() {
+                    ui.label(lang.format(
+                        "They include {list}, which a .fountain file cannot keep. Saving will ask before dropping them.",
+                        &[("list", native_summary(&offer.native))],
+                    ));
+                }
                 if offer.stale {
                     ui.label(lang.text("The project has changed since then: restoring them replaces what you see now."));
                 }

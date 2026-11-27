@@ -122,7 +122,7 @@ impl Pending {
                 path.display()
             ),
             Pending::ProjectDiverged { path, .. } => format!(
-                "{} matches neither side of an interrupted save, so nothing was touched. Pass `keepDiskFile`: true to keep the file as it is on disk; the interrupted save's text is kept in the project's backups first",
+                "{} matches neither side of an interrupted save, so nothing was touched. Pass `keepDiskFile`: true to keep the file as it is on disk and reload it; the interrupted save's text and the unsaved edits of this window are kept in the project's backups first",
                 path.display()
             ),
             Pending::ProjectExternal { path, previous_copy } => format!(

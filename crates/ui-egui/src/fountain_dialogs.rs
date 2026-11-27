@@ -261,6 +261,7 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
                 lang.format("{name} matches neither side of a save that was interrupted, so nothing was touched.", &[("name", file_name(path))]),
             );
             ui.label(lang.text("Keeping the file as it is on disk first puts the text of the interrupted save in the project's backups folder."));
+            ui.label(lang.text("The window then shows the file as it is on disk. The edits you made since are kept in the same folder."));
         }
         Pending::ProjectExternal { path, previous_copy } => {
             ui.label(lang.format("{name} was changed by another program since the project last saved it.", &[("name", file_name(path))]));
