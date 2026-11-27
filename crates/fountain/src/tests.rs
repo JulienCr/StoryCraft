@@ -155,3 +155,12 @@ fn russian_screenplay_round_trips() {
     assert_eq!(parse(&write(&script)), script);
     assert!(!is_heading("ИНТЕРЕСНЫЙ ДЕНЬ"));
 }
+
+#[test]
+fn bom_is_ignored_by_parse() {
+    let s = parse("\u{FEFF}Title: X\nAuthor: Y\n\nINT. A - DAY\n");
+    assert_eq!(s.title.title, "X");
+    assert_eq!(s.title.author, "Y");
+    assert!(s.paras.iter().all(|p| !p.text.contains('\u{FEFF}')));
+    assert_eq!(s.paras[0].element, Element::SceneHeading);
+}
