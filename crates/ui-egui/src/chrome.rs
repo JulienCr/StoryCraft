@@ -71,6 +71,22 @@ fn item(app: &mut ScriptApp, ui: &mut Ui, label: &str, id: &str, key: &str) {
     }
 }
 
+/// File menu entries of the `.storycraft` project: open, create from the open script, close.
+#[cfg(not(target_arch = "wasm32"))]
+fn project_items(app: &mut ScriptApp, ui: &mut Ui) {
+    let (open, collab) = (app.session.has_project(), app.session.collab.active());
+    for (label, id, enabled) in [
+        ("Open Project…", "ui.openProject", !collab),
+        ("Create Enriched Project…", "ui.createProject", !open && !collab),
+        ("Close Project", "ui.closeProject", open),
+    ] {
+        if ui.add_enabled(enabled, egui::Button::new(app.prefs.appearance.language.text(label))).clicked() {
+            app.run(id, json!({}));
+            ui.close();
+        }
+    }
+}
+
 fn check(app: &mut ScriptApp, ui: &mut Ui, label: &str, on: bool, id: &str, params: serde_json::Value) {
     let lang = app.prefs.appearance.language;
     let mut v = on;
@@ -119,6 +135,8 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 crate::drafts::new_menu(app, ui);
                 item(app, ui, "Open…", "ui.open", "Mod+O");
                 item(app, ui, "Import from Word, Celtx or PDF…", "ui.import", "");
+                #[cfg(not(target_arch = "wasm32"))]
+                project_items(app, ui);
                 ui.menu_button(lang.text("Open Recent"), |ui| {
                     let recent = app.prefs.files.recent.clone();
                     if recent.is_empty() {
@@ -970,6 +988,7 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
         }
     }
     crate::fountain_dialogs::dialogs(app, ctx);
+    crate::project_ui::dialogs(app, ctx);
     if app.confirm_close {
         egui::Window::new(lang.text("Save changes?")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
             ctx,

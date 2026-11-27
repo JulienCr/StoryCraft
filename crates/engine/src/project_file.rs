@@ -719,6 +719,9 @@ pub(crate) fn autosave(s: &mut Session) -> CmdResult {
         return Ok(json!({"written": false, "reason": "no autosave folder"}));
     }
     let g = link.lock();
+    if g.offer.is_some() {
+        return Ok(json!({"written": false, "reason": "an autosave is waiting for an answer"}));
+    }
     let Some(src) = &s.source else { return Ok(json!({"written": false, "reason": "no source"})) };
     let bytes = any_bytes(&src.doc, &s.script);
     let doc_id = g.doc_id.clone();
@@ -821,11 +824,6 @@ pub(crate) fn status(s: &Session) -> CmdResult {
 }
 
 impl Session {
-    /// The folder of the open project.
-    pub fn project_root(&self) -> Option<PathBuf> {
-        self.project.as_ref().map(ProjectLink::root)
-    }
-
     /// Close the project cleanly: manifest hints, a copy of the text, rotation of the copies. With
     /// `discard_autosave` the unsaved changes are given up for good. The script stays as it is.
     pub fn close_project(&mut self, discard_autosave: bool) -> Result<(), String> {
@@ -833,8 +831,9 @@ impl Session {
         self.side_effects = None;
         let Ok(mutex) = Arc::try_unwrap(link.shared) else { return Err("the project is still in use".into()) };
         let inner = mutex.into_inner().unwrap_or_else(|e| e.into_inner());
-        let Inner { project, doc_id, .. } = inner;
-        if discard_autosave {
+        let Inner { project, doc_id, offer, .. } = inner;
+        // An autosave nobody answered about is the only copy of work lost to a crash.
+        if discard_autosave && offer.is_none() {
             let _ = project.discard_autosave(&doc_id);
         }
         project.close(&BackupPolicy::default(), now_ms()).map_err(|e| format!("the project was not closed cleanly: {e}"))

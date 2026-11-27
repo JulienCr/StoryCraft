@@ -187,7 +187,8 @@ fn run(a: &[String]) -> Result<(), String> {
             "--encoding" => {
                 it.next().ok_or("--encoding needs a name")?;
             }
-            "--allow-lossy" | "--allow-native" | "--convert-utf8" | "--overwrite-external" | "--accept-external" | "--keep-disk-file" | "--retry" => {}
+            "--allow-lossy" | "--allow-native" | "--convert-utf8" | "--overwrite-external" | "--accept-external" | "--keep-disk-file" | "--retry" => {
+            }
             "--open" => {
                 let f = it.next().ok_or("--open needs a file")?;
                 exec(&mut s, "file.open", with_flags(json!({"path": f}), &flags))?;

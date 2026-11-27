@@ -50,7 +50,12 @@ pub(crate) fn after_open(app: &mut ScriptApp) {
     if !app.dialogs {
         return;
     }
-    let warnings: Vec<String> = app.session.source.as_ref().map(|s| s.doc.warnings().iter().map(warning_text).collect()).unwrap_or_default();
+    #[allow(unused_mut)]
+    let mut warnings: Vec<String> = app.session.source.as_ref().map(|s| s.doc.warnings().iter().map(warning_text).collect()).unwrap_or_default();
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(link) = &app.session.project {
+        warnings.extend(link.take_notes());
+    }
     app.fountain.warnings = (!warnings.is_empty()).then_some(warnings);
 }
 
@@ -99,10 +104,17 @@ pub fn answer(app: &mut ScriptApp, choice: usize) {
             // Reloading is the author's explicit choice: the unsaved edits go.
             // If the reload fails (bad encoding, I/O) nothing was replaced, so the edits are still unsaved.
             let was_dirty = std::mem::replace(&mut app.session.dirty, false);
-            if app.execute("file.open", json!({"path": path.display().to_string()})).is_err() {
+            let reopened = match app.session.project_root() {
+                Some(root) => app.execute("file.open", json!({"path": root.display().to_string(), "acceptExternal": true})),
+                None => app.execute("file.open", json!({"path": path.display().to_string()})),
+            };
+            if reopened.is_err() {
                 app.session.dirty = was_dirty;
             }
         }
+        (Pending::ProjectBusy { .. }, 0) => retry(app, "retry", json!(true)),
+        (Pending::ProjectDiverged { .. }, 0) => retry(app, "keepDiskFile", json!(true)),
+        (Pending::ProjectExternal { .. }, 0) => retry(app, "acceptExternal", json!(true)),
         (Pending::ExternalChange { .. }, 1) => retry(app, "overwriteExternal", json!(true)),
         (Pending::NativeFields { path, .. }, 0) => {
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
@@ -123,10 +135,13 @@ pub fn buttons(p: &Pending) -> Vec<&'static str> {
         Pending::EncodingConvert { .. } => vec!["Convert to UTF-8 and save", "Cancel"],
         Pending::ExternalChange { .. } => vec!["Reload from disk", "Overwrite, keeping their version", "Cancel"],
         Pending::NativeFields { .. } => vec!["Save as FDX…", "Save .fountain without them", "Cancel"],
+        Pending::ProjectBusy { .. } => vec!["Try again", "Cancel"],
+        Pending::ProjectDiverged { .. } => vec!["Keep the file on disk", "Cancel"],
+        Pending::ProjectExternal { .. } => vec!["Open the file as it is", "Cancel"],
     }
 }
 
-fn ask(
+pub(crate) fn ask(
     app_buttons: &mut Vec<(String, egui::Rect)>,
     ctx: &egui::Context,
     title: &str,
@@ -229,6 +244,22 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
                 &[("list", native_summary(native))],
             ));
         }
+        Pending::ProjectBusy { path } => {
+            ui.label(lang.format(
+                "{name} is held open by another program. Your save is recorded and nothing was lost. Close that program, then try again.",
+                &[("name", file_name(path))],
+            ));
+        }
+        Pending::ProjectDiverged { path, .. } => {
+            ui.label(
+                lang.format("{name} matches neither side of a save that was interrupted, so nothing was touched.", &[("name", file_name(path))]),
+            );
+            ui.label(lang.text("Keeping the file as it is on disk first puts the text of the interrupted save in the project's backups folder."));
+        }
+        Pending::ProjectExternal { path } => {
+            ui.label(lang.format("{name} was changed by another program since the project last saved it.", &[("name", file_name(path))]));
+            ui.label(lang.text("Blocks that still match keep their identity. The others get new ones; the old ones are retired and never reused."));
+        }
     };
     let title = match &pending {
         Pending::Encoding { .. } => "Choose the file's encoding",
@@ -236,6 +267,9 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
         Pending::EncodingConvert { .. } => "The file's encoding cannot hold this text",
         Pending::ExternalChange { .. } => "The file changed on disk",
         Pending::NativeFields { .. } => "Data a .fountain cannot hold",
+        Pending::ProjectBusy { .. } => "The file is held by another program",
+        Pending::ProjectDiverged { .. } => "An interrupted save does not match the file",
+        Pending::ProjectExternal { .. } => "The file changed outside StoryCraft",
     };
     let chosen = ask(&mut app.dialog_buttons, ctx, lang.text(title), body, &labels);
     match chosen {

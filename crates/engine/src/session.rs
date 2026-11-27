@@ -191,7 +191,7 @@ impl Session {
     pub fn replace_script(&mut self, script: Script) {
         #[cfg(not(target_arch = "wasm32"))]
         if self.project.is_some()
-            && let Err(why) = self.close_project(false)
+            && let Err(why) = self.close_project(!self.dirty)
         {
             self.status = why;
         }
@@ -521,6 +521,22 @@ impl Session {
         }
         self.invalidate();
         renewed
+    }
+
+    /// The folder of the open project.
+    pub fn project_root(&self) -> Option<PathBuf> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.project.as_ref().map(crate::project_file::ProjectLink::root);
+        #[cfg(target_arch = "wasm32")]
+        None
+    }
+
+    /// An autosave found at open is waiting for the author's answer.
+    pub fn project_offer_pending(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.project.as_ref().is_some_and(|l| l.autosave_offer().is_some());
+        #[cfg(target_arch = "wasm32")]
+        false
     }
 
     /// A `.storycraft` project is open (always false in the browser build).

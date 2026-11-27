@@ -21,6 +21,7 @@ pub mod outline;
 pub mod persist;
 pub mod printing;
 pub mod production;
+pub mod project_ui;
 mod reports;
 pub mod speech;
 pub mod split;
@@ -112,6 +113,9 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.elementSettings", "Element Settings…", "Format", ""),
     ("ui.open", "Open…", "File", "Mod+O"),
     ("ui.import", "Import…", "File", ""),
+    ("ui.openProject", "Open Project…", "File", ""),
+    ("ui.createProject", "Create Enriched Project…", "File", ""),
+    ("ui.closeProject", "Close Project", "File", ""),
     ("ui.save", "Save", "File", "Mod+S"),
     ("ui.saveAs", "Save As…", "File", "Mod+Shift+S"),
     ("ui.print", "Print…", "File", "Mod+P"),
@@ -223,6 +227,8 @@ pub struct ScriptApp {
     pub confirm_replace: Option<(String, Value)>,
     /// The lossless Fountain dialogs: encoding, losses, external change, native data, export.
     pub fountain: fountain_dialogs::State,
+    /// What the author answered "later" or "keep it" to in the project dialogs.
+    pub project_ui: project_ui::State,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,
     /// Status-bar message and when it was set (seconds since start).
@@ -289,6 +295,7 @@ impl ScriptApp {
             last_autosave: 0.0,
             confirm_replace: None,
             fountain: fountain_dialogs::State::default(),
+            project_ui: project_ui::State::default(),
             dialog_buttons: Vec::new(),
             host: None,
             inbox: Inbox::default(),
@@ -342,6 +349,7 @@ impl ScriptApp {
                 self.recovery_dir = Some(from);
             }
             self.session.pristine_dir = Some(dir.join("pristine"));
+            self.session.autosave_dir = Some(dir.clone());
             self.state_dir = Some(dir);
         }
         self.folders = Some(f);
@@ -435,6 +443,11 @@ impl ScriptApp {
     pub fn on_exit(&mut self) {
         self.flush_prefs();
         printing::cleanup(self);
+        // "Don't save" gives the unsaved changes up: the project's autosave goes with them.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(why) = self.session.close_project(self.quit_requested && self.session.dirty) {
+            eprintln!("scriptcraft: {why}");
+        }
         if !self.session.dirty || self.quit_requested {
             self.clear_recovery();
         }
@@ -453,7 +466,11 @@ impl ScriptApp {
     /// The process is being terminated: keep unsaved changes as a recovery copy (offered at the
     /// next start) and save settings. Unlike [`ScriptApp::on_exit`] it never clears recovery.
     pub fn emergency_save(&mut self) {
-        if let Some(dir) = self.state_dir.clone()
+        if self.session.has_project() {
+            if self.session.dirty {
+                let _ = self.session.run("project.autosave", &json!({}));
+            }
+        } else if let Some(dir) = self.state_dir.clone()
             && self.session.dirty
         {
             let _ = persist::write_recovery(&dir, self.session.path.as_deref(), &self.session.script);
@@ -480,10 +497,11 @@ impl ScriptApp {
 
     /// After a successful open or save: remember the file; a saved script needs no recovery copy.
     fn after_file(&mut self, id: &str) {
-        if !matches!(id, "file.open" | "file.save" | "file.saveAs") {
+        if !matches!(id, "file.open" | "file.save" | "file.saveAs" | "project.create" | "project.save") {
             return;
         }
-        if let Some(p) = self.session.path.as_ref().map(|p| p.display().to_string()) {
+        let remembered = self.session.project_root().or_else(|| self.session.path.clone());
+        if let Some(p) = remembered.map(|p| p.display().to_string()) {
             self.prefs.touch_recent(&p);
         }
         if !self.session.dirty && self.state_dir.is_some() {
@@ -497,6 +515,14 @@ impl ScriptApp {
         let Some(dir) = self.state_dir.clone() else { return };
         let every = f64::from(self.prefs.files.autosave_seconds);
         if every <= 0.0 || !self.session.dirty || self.recovery_offer.is_some() || now - self.last_autosave < every {
+            return;
+        }
+        if self.session.has_project() {
+            // The project's autosave lives in the data folder too, keyed by project; recovery.json is for standalone files.
+            self.last_autosave = now;
+            if let Err(e) = self.session.run("project.autosave", &json!({})) {
+                self.status = Some((format!("Autosave failed: {e}"), 0.0));
+            }
             return;
         }
         self.last_autosave = now;
@@ -529,7 +555,19 @@ impl ScriptApp {
         // Replacing a script with unsaved changes asks first (interactive windows only).
         if self.dialogs
             && self.session.dirty
-            && matches!(id, "file.new" | "file.sample" | "file.open" | "file.import" | "ui.open" | "ui.import" | "ui.openRecent" | "template.new")
+            && matches!(
+                id,
+                "file.new"
+                    | "file.sample"
+                    | "file.open"
+                    | "file.import"
+                    | "ui.open"
+                    | "ui.import"
+                    | "ui.openRecent"
+                    | "ui.openProject"
+                    | "ui.closeProject"
+                    | "template.new"
+            )
             && self.confirm_replace.is_none()
         {
             self.confirm_replace = Some((id.to_string(), params));
@@ -749,6 +787,18 @@ impl ScriptApp {
             "ui.exportPdf" if self.host.is_some() && path.is_none() => return self.host_save("pdf"),
             "ui.exportFdx" if self.host.is_some() && path.is_none() => return self.host_save("fdx"),
             "ui.exportFountain" if self.host.is_some() && path.is_none() => return self.host_save("fountain"),
+            "ui.openProject" => {
+                let Some(path) = path.or_else(|| self.pick_folder("Open Project")) else { return Ok(json!({})) };
+                return self.execute("file.open", json!({"path": path}));
+            }
+            "ui.createProject" => {
+                let stem = self.session.path.as_ref().and_then(|p| p.file_stem()).and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
+                let Some(path) = path.or_else(|| self.pick(true, "Create Enriched Project", &["storycraft"], &format!("{stem}.storycraft"))) else {
+                    return Ok(json!({}));
+                };
+                return self.execute("project.create", json!({"path": path}));
+            }
+            "ui.closeProject" => return self.execute("project.close", json!({"discardAutosave": true})),
             "ui.open" => {
                 let Some(path) = path.or_else(|| self.pick(false, "Open Script", &scriptcraft_engine::io::OPEN_EXTENSIONS, "")) else {
                     return Ok(json!({}));
@@ -856,6 +906,22 @@ impl ScriptApp {
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (save, title, exts, name);
+            None
+        }
+    }
+
+    /// A native folder dialog (none in tests, headless runs or the browser).
+    fn pick_folder(&self, title: &str) -> Option<String> {
+        if !self.dialogs {
+            return None;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            rfd::FileDialog::new().set_title(self.prefs.appearance.language.text(title)).pick_folder().map(|p| p.display().to_string())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = title;
             None
         }
     }
