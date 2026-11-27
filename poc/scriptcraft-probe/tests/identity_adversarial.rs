@@ -45,12 +45,8 @@ fn without_carriers(s: &Script) -> Script {
     c
 }
 
-const SCENE: [(Element, &str); 4] = [
-    (Element::SceneHeading, "INT. CUISINE - JOUR"),
-    (Element::Action, "Clara entre."),
-    (Element::Character, "Clara"),
-    (Element::Dialogue, "Oui."),
-];
+const SCENE: [(Element, &str); 4] =
+    [(Element::SceneHeading, "INT. CUISINE - JOUR"), (Element::Action, "Clara entre."), (Element::Character, "Clara"), (Element::Dialogue, "Oui.")];
 
 #[test]
 fn deleting_one_of_two_identical_scenes_externally_is_refused_not_guessed() {
@@ -361,8 +357,7 @@ fn content_matcher_never_silently_swaps_over_random_command_sequences() {
             let Some(name) = random_op(&mut s, &mut rng, &mut undo) else { continue };
             let new_ids = carried_ids(&s);
             let old_ids = carried_ids(&old);
-            let old_pos: std::collections::HashMap<BlockId, usize> =
-                old_ids.iter().enumerate().filter_map(|(i, id)| id.map(|id| (id, i))).collect();
+            let old_pos: std::collections::HashMap<BlockId, usize> = old_ids.iter().enumerate().filter_map(|(i, id)| id.map(|id| (id, i))).collect();
             let (ofp, nfp) = (fingerprints(&old), fingerprints(&s));
             let m = match_blocks(&ofp, &nfp, &[]);
             *t.ops.entry(name).or_default() += 1;
@@ -391,10 +386,16 @@ fn content_matcher_never_silently_swaps_over_random_command_sequences() {
                             row[3] += 1;
                         } else {
                             t.wrong_hard += 1;
-                            let dump = |sc: &Script| sc.paras.iter().map(|p| format!("{}:{}", carried(p).map_or(0, |i| i.0), p.text)).collect::<Vec<_>>().join(" | ");
-                            hard_examples.push(format!("seed {seed} op {name} para {i}: {slot:?} truth {truth:?}
+                            let dump = |sc: &Script| {
+                                sc.paras.iter().map(|p| format!("{}:{}", carried(p).map_or(0, |i| i.0), p.text)).collect::<Vec<_>>().join(" | ")
+                            };
+                            hard_examples.push(format!(
+                                "seed {seed} op {name} para {i}: {slot:?} truth {truth:?}
   old {}
-  new {}", dump(&old), dump(&s)));
+  new {}",
+                                dump(&old),
+                                dump(&s)
+                            ));
                         }
                     }
                     (Slot::Ambiguous { .. }, _) => {
@@ -412,10 +413,16 @@ fn content_matcher_never_silently_swaps_over_random_command_sequences() {
             let rep = if restore { complete_restore(&mut reg, &old, &mut s, &mut minter) } else { complete(&mut reg, &old, &mut s, &mut minter) };
             t.conflicts += rep.conflicts.len();
             if !rep.conflicts.is_empty() {
-                let dump = |sc: &Script| sc.paras.iter().map(|p| format!("{}:{}", carried(p).map_or(0, |i| i.0), p.text)).collect::<Vec<_>>().join(" | ");
-                hard_examples.push(format!("seed {seed} op {name} conflicts {:?}
+                let dump =
+                    |sc: &Script| sc.paras.iter().map(|p| format!("{}:{}", carried(p).map_or(0, |i| i.0), p.text)).collect::<Vec<_>>().join(" | ");
+                hard_examples.push(format!(
+                    "seed {seed} op {name} conflicts {:?}
   old {}
-  new {}", rep.conflicts, dump(&old), dump(&s)));
+  new {}",
+                    rep.conflicts,
+                    dump(&old),
+                    dump(&s)
+                ));
             }
             if let Err(e) = check_invariants(&reg, &s) {
                 panic!("seed {seed} op {name}: {e}");

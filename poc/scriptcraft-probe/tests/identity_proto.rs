@@ -53,12 +53,7 @@ pub fn carried_ids(s: &Script) -> Vec<Option<BlockId>> {
 /// The scene ids of a script: the block id of each heading paragraph (ADR-001: SceneId = the
 /// BlockId of its heading). Paragraphs before the first heading belong to no scene.
 pub fn scene_ids(s: &Script) -> Vec<(usize, BlockId)> {
-    s.paras
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| p.element == Element::SceneHeading)
-        .filter_map(|(i, p)| carried(p).map(|id| (i, id)))
-        .collect()
+    s.paras.iter().enumerate().filter(|(_, p)| p.element == Element::SceneHeading).filter_map(|(i, p)| carried(p).map(|id| (i, id))).collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -143,10 +138,15 @@ impl Stage {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slot {
-    Matched { old: usize, stage: Stage },
+    Matched {
+        old: usize,
+        stage: Stage,
+    },
     Fresh,
     /// Several old paragraphs (or one with several candidates) fit: refused, flagged.
-    Ambiguous { candidates: Vec<usize> },
+    Ambiguous {
+        candidates: Vec<usize>,
+    },
 }
 
 #[derive(Debug)]
@@ -216,8 +216,7 @@ fn lcs_pairs(old: &[Fp], new: &[Fp]) -> Vec<(usize, usize)> {
     let w = m + 1;
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            t[i * w + j] =
-                if om[i] == nm[j] { t[(i + 1) * w + j + 1] + 1 } else { t[(i + 1) * w + j].max(t[i * w + j + 1]) };
+            t[i * w + j] = if om[i] == nm[j] { t[(i + 1) * w + j + 1] + 1 } else { t[(i + 1) * w + j].max(t[i * w + j + 1]) };
         }
     }
     let mut out: Vec<(usize, usize)> = (0..pre).map(|i| (i, i)).collect();
@@ -260,7 +259,8 @@ fn bind_runs(st: &mut State, old: &[Fp], new: &[Fp]) {
                 }
             }
         }
-        let overlaps = |a: &(usize, usize, usize), b: &(usize, usize, usize)| (a.0 < b.0 + b.2 && b.0 < a.0 + a.2) || (a.1 < b.1 + b.2 && b.1 < a.1 + a.2);
+        let overlaps =
+            |a: &(usize, usize, usize), b: &(usize, usize, usize)| (a.0 < b.0 + b.2 && b.0 < a.0 + a.2) || (a.1 < b.1 + b.2 && b.1 < a.1 + a.2);
         let winners: Vec<(usize, usize, usize)> =
             runs.iter().copied().filter(|r| !runs.iter().any(|q| q != r && q.2 >= r.2 && overlaps(r, q))).collect();
         if winners.is_empty() {
@@ -364,7 +364,6 @@ pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matc
     // (b2') content the backbone could not place (non-monotone moves): runs once more.
     bind_runs(&mut st, old, new);
 
-
     // (b3) exact concatenation: split (one old -> two new) and join (two old -> one new). Unique
     // pairing only; the half that keeps the id follows the text (the first, unless it is empty).
     let todo: Vec<usize> = (0..no).filter(|o| !old[*o].text.is_empty()).collect();
@@ -373,8 +372,9 @@ pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matc
             continue;
         }
         let want = old[o].text.to_lowercase();
-        let hits: Vec<usize> =
-            (0..nn.saturating_sub(1)).filter(|n| st.free_new(*n) && st.free_new(*n + 1) && lower_concat(&new[*n].text, &new[*n + 1].text) == want).collect();
+        let hits: Vec<usize> = (0..nn.saturating_sub(1))
+            .filter(|n| st.free_new(*n) && st.free_new(*n + 1) && lower_concat(&new[*n].text, &new[*n + 1].text) == want)
+            .collect();
         if let [n] = hits.as_slice() {
             let rivals = (0..no).filter(|o2| st.free_old(*o2) && old[*o2].text.to_lowercase() == want).count();
             if rivals == 1 {
@@ -390,8 +390,9 @@ pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matc
             continue;
         }
         let want = new[n].text.to_lowercase();
-        let hits: Vec<usize> =
-            (0..no.saturating_sub(1)).filter(|o| st.free_old(*o) && st.free_old(*o + 1) && lower_concat(&old[*o].text, &old[*o + 1].text) == want).collect();
+        let hits: Vec<usize> = (0..no.saturating_sub(1))
+            .filter(|o| st.free_old(*o) && st.free_old(*o + 1) && lower_concat(&old[*o].text, &old[*o + 1].text) == want)
+            .collect();
         if let [o] = hits.as_slice() {
             let rivals = (0..nn).filter(|n2| st.free_new(*n2) && new[*n2].text.to_lowercase() == want).count();
             if rivals == 1 {
@@ -451,8 +452,7 @@ pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matc
         if st.o2n[o].is_some() {
             continue;
         }
-        let c: Vec<usize> =
-            (0..nn).filter(|n| st.n2o[*n].is_none() && (old[o] == new[*n] || similarity(&old[o], &new[*n]) >= WEAK)).collect();
+        let c: Vec<usize> = (0..nn).filter(|n| st.n2o[*n].is_none() && (old[o] == new[*n] || similarity(&old[o], &new[*n]) >= WEAK)).collect();
         if !c.is_empty() {
             for n in &c {
                 amb_new.entry(*n).or_default().push(o);
