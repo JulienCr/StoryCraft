@@ -83,10 +83,7 @@ pub(crate) fn declare_table(conn: &Connection, name: &str, class: SideClass) -> 
 }
 
 pub(crate) fn table_class(conn: &Connection, name: &str) -> Result<Option<SideClass>> {
-    Ok(conn
-        .query_row("SELECT class FROM side_tables WHERE name = ?1", [name], |r| r.get::<_, String>(0))
-        .optional()?
-        .map(|s| SideClass::parse(&s)))
+    Ok(conn.query_row("SELECT class FROM side_tables WHERE name = ?1", [name], |r| r.get::<_, String>(0)).optional()?.map(|s| SideClass::parse(&s)))
 }
 
 pub(crate) fn read_row(conn: &Connection, table: &str, id: &str) -> Result<Option<Value>> {

@@ -387,6 +387,8 @@ pub(crate) fn read_ambiguities(conn: &Connection, doc_id: &str) -> Result<Vec<Am
         .query_map([doc_id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     rows.into_iter()
-        .map(|(old_block_id, cands, status)| Ok(AmbiguityRow { old_block_id, candidates: serde_json::from_str(&cands)?, resolved: status == "resolved" }))
+        .map(|(old_block_id, cands, status)| {
+            Ok(AmbiguityRow { old_block_id, candidates: serde_json::from_str(&cands)?, resolved: status == "resolved" })
+        })
         .collect()
 }

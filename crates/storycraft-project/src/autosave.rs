@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use storycraft_fs::atomic_write;
 
 use crate::error::{Error, Result, invalid};
-use crate::ids::validate_id;
 use crate::identity::IdentityRows;
+use crate::ids::validate_id;
 use crate::project::Project;
 use crate::save::SaveRequest;
 use crate::side::SideEffects;

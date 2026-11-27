@@ -22,18 +22,14 @@ pub use assets::{AssetInfo, AssetMeta, AssetProblem};
 pub use autosave::{AutosaveRecord, FoundAutosave};
 pub use backup::BackupPolicy;
 pub use error::{Error, Result};
+pub use fault::Step;
 #[cfg(feature = "fault-injection")]
 pub use fault::{Fault, FaultMode, MigrationFault};
-pub use fault::Step;
-pub use identity::{
-    AmbiguityRow, BlockRow, IdentityEvent, IdentityRows, RetireReason, StoredEvent, StoredTombstone, TombstoneRow,
-};
+pub use identity::{AmbiguityRow, BlockRow, IdentityEvent, IdentityRows, RetireReason, StoredEvent, StoredTombstone, TombstoneRow};
 pub use ids::validate_rel_path;
 pub use manifest::{AppStamp, FORMAT_VERSION, Manifest, ManifestDoc};
 pub use project::{DB_FILE, DocInfo, DocState, Limits, MANIFEST_FILE, OpenOptions, Project};
-pub use save::{
-    ExternalState, PendingSave, RecoveryAction, RecoveryReport, RevisionRecord, SaveOptions, SaveOutcome, SaveRequest, pristine_rel,
-};
+pub use save::{ExternalState, PendingSave, RecoveryAction, RecoveryReport, RevisionRecord, SaveOptions, SaveOutcome, SaveRequest, pristine_rel};
 pub use side::{DerivedRow, SideClass, SideEffects, SidePatch};
 pub use storycraft_fs::sha256_hex;
 

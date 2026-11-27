@@ -307,13 +307,19 @@ impl Project {
             "SELECT revision, parent_revision, save_id, text_sha256, text_size, created_at_ms, side_json              FROM revisions WHERE doc_id = ?1 ORDER BY revision",
         )?;
         let rows = stmt
-            .query_map([doc_id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, i64>(4)?, r.get(5)?, r.get::<_, String>(6)?))
-            })?
+            .query_map([doc_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, i64>(4)?, r.get(5)?, r.get::<_, String>(6)?)))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         rows.into_iter()
             .map(|(revision, parent_revision, save_id, text_sha256, size, created_at_ms, side)| {
-                Ok(RevisionRecord { revision, parent_revision, save_id, text_sha256, text_size: size as u64, created_at_ms, side: serde_json::from_str(&side)? })
+                Ok(RevisionRecord {
+                    revision,
+                    parent_revision,
+                    save_id,
+                    text_sha256,
+                    text_size: size as u64,
+                    created_at_ms,
+                    side: serde_json::from_str(&side)?,
+                })
             })
             .collect()
     }
@@ -410,13 +416,12 @@ impl Project {
         let armed = crate::fault_fs::arm(&self.fault, target);
         let result = atomic_write(target, bytes);
         #[cfg(feature = "fault-injection")]
-        if let Some(armed) = armed {
-            if let Err(storycraft_fs::WriteError::Io { source, .. }) = &result
-                && source.to_string().starts_with("injected crash")
-            {
-                self.fault = None;
-                return armed.fire();
-            }
+        if let Some(armed) = armed
+            && let Err(storycraft_fs::WriteError::Io { source, .. }) = &result
+            && source.to_string().starts_with("injected crash")
+        {
+            self.fault = None;
+            return armed.fire();
         }
         Ok(result?)
     }

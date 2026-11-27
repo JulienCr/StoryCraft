@@ -6,6 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result, invalid};
+use crate::ids::validate_id;
 
 /// Layout version this build writes and understands.
 pub const FORMAT_VERSION: u32 = 1;
@@ -63,7 +64,8 @@ impl Manifest {
         }
     }
 
-    /// Read and check a manifest: right format name, layout not newer than this build.
+    /// Read and check a manifest: right format name, layout not newer than this build, a path-safe project id
+    /// (it names a folder under the application's recovery directory).
     pub fn read(path: &Path) -> Result<Manifest> {
         let m: Manifest = serde_json::from_slice(&std::fs::read(path)?)?;
         if m.format != FORMAT_NAME {
@@ -72,6 +74,7 @@ impl Manifest {
         if m.format_version > FORMAT_VERSION {
             return Err(Error::NewerFormat { found: m.format_version, supported: FORMAT_VERSION });
         }
+        validate_id("project id", &m.project_id)?;
         Ok(m)
     }
 

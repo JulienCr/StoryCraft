@@ -84,11 +84,9 @@ impl Project {
         }
         let row = self
             .conn
-            .query_row(
-                "SELECT sha256, size, mime, original_name, imported_at_ms, provenance_json FROM assets WHERE sha256 = ?1",
-                [sha256],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get::<_, String>(5)?)),
-            )
+            .query_row("SELECT sha256, size, mime, original_name, imported_at_ms, provenance_json FROM assets WHERE sha256 = ?1", [sha256], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get::<_, String>(5)?))
+            })
             .optional()?;
         let Some((sha256, size, mime, original_name, imported_at_ms, prov)) = row else { return Ok(None) };
         let rel = rel_path(&sha256);

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use storycraft_project::{
-    BlockRow, DerivedRow, IdentityRows, OpenOptions, Project, SaveOptions, SaveRequest, SideClass, SidePatch, TombstoneRow, RetireReason,
+    BlockRow, DerivedRow, IdentityRows, OpenOptions, Project, RetireReason, SaveOptions, SaveRequest, SideClass, SidePatch, TombstoneRow,
 };
 
 pub const DOC: &str = "doc1";

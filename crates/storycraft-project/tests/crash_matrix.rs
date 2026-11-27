@@ -85,7 +85,16 @@ fn crash(dir: &Path, seed: Seed, step: Step, how: How) {
             fs::write(&text, &req.text).unwrap();
             fs::write(&request, serde_json::to_vec(&req).unwrap()).unwrap();
             let status = Command::new(env!("CARGO_BIN_EXE_storycraft-project-crash"))
-                .args(["save", dir.to_str().unwrap(), DOC, &base.to_string(), request.to_str().unwrap(), text.to_str().unwrap(), step.name(), "backup"])
+                .args([
+                    "save",
+                    dir.to_str().unwrap(),
+                    DOC,
+                    &base.to_string(),
+                    request.to_str().unwrap(),
+                    text.to_str().unwrap(),
+                    step.name(),
+                    "backup",
+                ])
                 .status()
                 .unwrap();
             assert_aborted(status, step.name());

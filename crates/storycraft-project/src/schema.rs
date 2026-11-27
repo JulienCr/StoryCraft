@@ -173,12 +173,10 @@ pub(crate) fn migrate(
     migrations: &[Migration],
     after_statement: &mut dyn FnMut(u32, usize) -> Result<()>,
 ) -> Result<()> {
-    let mut expected = from + 1;
-    for m in migrations.iter().filter(|m| m.to > from) {
+    for (expected, m) in (from + 1..).zip(migrations.iter().filter(|m| m.to > from)) {
         if m.to != expected {
             return invalid(format!("migration list skips schema {expected}"));
         }
-        expected += 1;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for (i, sql) in m.steps.iter().enumerate() {
             tx.execute_batch(sql).map_err(|e| Error::MigrationFailed { to: m.to, step: i + 1, reason: e.to_string() })?;
