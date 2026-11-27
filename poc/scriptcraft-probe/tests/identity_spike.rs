@@ -111,7 +111,7 @@ fn split_at_the_start_moves_the_id_with_the_text() {
     assert_eq!(after[4], before[3], "the id follows the text");
     assert_ne!(after[3], before[3]);
     let m = pure(&old, &d.s);
-    assert_eq!(m.new[4], Slot::Matched { old: 3, stage: Stage::Aligned });
+    assert!(matches!(m.new[4], Slot::Matched { old: 3, stage } if stage.is_exact()), "{:?}", m.new[4]);
 }
 
 #[test]
@@ -297,7 +297,7 @@ fn undo_and_redo_restore_exact_ids_without_minting() {
         let snap = undo.pop().expect("snapshot");
         let cur = d.s.clone();
         let mut restored = snap;
-        let rep = complete(&mut d.reg, &cur, &mut restored, &mut d.m);
+        let rep = complete_restore(&mut d.reg, &cur, &mut restored, &mut d.m);
         assert!(rep.minted.is_empty() && rep.conflicts.is_empty(), "undo must not mint: {rep:?}");
         redo.push(cur);
         d.s = restored;
@@ -310,7 +310,7 @@ fn undo_and_redo_restore_exact_ids_without_minting() {
         let snap = redo.pop().expect("snapshot");
         let cur = d.s.clone();
         let mut restored = snap;
-        let rep = complete(&mut d.reg, &cur, &mut restored, &mut d.m);
+        let rep = complete_restore(&mut d.reg, &cur, &mut restored, &mut d.m);
         assert!(rep.minted.is_empty() && rep.conflicts.is_empty(), "redo must not mint: {rep:?}");
         d.s = restored;
         check_invariants(&d.reg, &d.s).expect("invariants");

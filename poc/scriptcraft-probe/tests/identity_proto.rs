@@ -237,6 +237,43 @@ fn lcs_pairs(old: &[Fp], new: &[Fp]) -> Vec<(usize, usize)> {
     out
 }
 
+/// Bind maximal exact runs among free paragraphs. A run is bound only when no other run at
+/// least as long shares one of its old or new positions.
+fn bind_runs(st: &mut State, old: &[Fp], new: &[Fp]) {
+    let (no, nn) = (old.len(), new.len());
+    loop {
+        let mut runs: Vec<(usize, usize, usize)> = Vec::new();
+        for o in 0..no {
+            for n in 0..nn {
+                if st.free_old(o) && st.free_new(n) && old[o] == new[n] {
+                    let starts_run = !(o > 0 && n > 0 && st.free_old(o - 1) && st.free_new(n - 1) && old[o - 1] == new[n - 1]);
+                    if starts_run {
+                        let mut len = 1;
+                        while o + len < no && n + len < nn && st.free_old(o + len) && st.free_new(n + len) && old[o + len] == new[n + len] {
+                            len += 1;
+                        }
+                        // An empty paragraph says nothing about which one it is.
+                        if (0..len).any(|k| !old[o + k].text.is_empty()) {
+                            runs.push((o, n, len));
+                        }
+                    }
+                }
+            }
+        }
+        let overlaps = |a: &(usize, usize, usize), b: &(usize, usize, usize)| (a.0 < b.0 + b.2 && b.0 < a.0 + a.2) || (a.1 < b.1 + b.2 && b.1 < a.1 + a.2);
+        let winners: Vec<(usize, usize, usize)> =
+            runs.iter().copied().filter(|r| !runs.iter().any(|q| q != r && q.2 >= r.2 && overlaps(r, q))).collect();
+        if winners.is_empty() {
+            return;
+        }
+        for (o, n, len) in winners {
+            for k in 0..len {
+                st.bind(o + k, n + k, Stage::Run);
+            }
+        }
+    }
+}
+
 pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matching {
     let (no, nn) = (old.len(), new.len());
     let mut st = State { o2n: vec![None; no], n2o: vec![None; nn], contested_old: vec![false; no], contested_new: vec![false; nn] };
@@ -250,7 +287,11 @@ pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matc
         }
     }
 
-    // (b1) the monotone backbone: longest common subsequence over the paragraphs still free.
+    // (b1) moved, copied or shifted content: maximal exact runs. A run binds only when no other
+    // run at least as long competes for any of its positions; ties stay free and get flagged.
+    bind_runs(&mut st, old, new);
+
+    // (b2) the monotone backbone: longest common subsequence over the paragraphs still free.
     let fo: Vec<usize> = (0..no).filter(|o| st.free_old(*o)).collect();
     let fnw: Vec<usize> = (0..nn).filter(|n| st.free_new(*n)).collect();
     let (sub_o, sub_n): (Vec<Fp>, Vec<Fp>) = (fo.iter().map(|o| old[*o].clone()).collect(), fnw.iter().map(|n| new[*n].clone()).collect());
@@ -262,39 +303,42 @@ pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matc
     // alignment: the paragraphs it could swap with are contested, not guessed.
     let mut bounds: Vec<(usize, usize)> = pairs.iter().map(|&(i, j)| (fo[i], fnw[j])).collect();
     bounds.sort_unstable();
-    let mut prev: Option<(usize, usize)> = None;
     bounds.push((no, nn));
+    let mut prev: Option<(usize, usize)> = None;
     for &(o, n) in &bounds {
         let (oa, na) = prev.map_or((0, 0), |(a, b)| (a + 1, b + 1));
         prev = Some((o, n));
-        let (ob, nb) = (o, n);
-        let aligned_old = |i: usize| st.o2n.get(i).is_some_and(Option::is_some);
-        let aligned_new = |j: usize| st.n2o.get(j).is_some_and(Option::is_some);
-        let slide = |seq: &[Fp], a: usize, b: usize, matched: &dyn Fn(usize) -> bool| -> (usize, usize) {
-            let mut l = 0;
-            while a > l && seq[a - 1 - l] == seq[b - 1 - l] && matched(a - 1 - l) {
-                l += 1;
+        let gap_old: Vec<usize> = (oa..o).filter(|i| st.free_old(*i)).collect();
+        let gap_new: Vec<usize> = (na..n).filter(|j| st.free_new(*j)).collect();
+        if gap_old.is_empty() == gap_new.is_empty() {
+            continue;
+        }
+        let contiguous = |g: &[usize]| g.last().zip(g.first()).is_none_or(|(l, f)| l - f + 1 == g.len());
+        let (seq, gap, is_new) = if gap_old.is_empty() { (new, &gap_new, true) } else { (old, &gap_old, false) };
+        if !contiguous(gap) {
+            for i in gap {
+                if is_new { st.contested_new[*i] = true } else { st.contested_old[*i] = true }
             }
-            let mut r = 0;
-            while b + r < seq.len() && seq[a + r] == seq[b + r] && matched(b + r) {
-                r += 1;
-            }
-            (l, r)
-        };
-        if oa == ob && na < nb {
-            let (l, r) = slide(new, na, nb, &aligned_new);
-            if l + r > 0 {
-                for j in na - l..nb + r {
-                    st.contested_new[j] = true;
-                    if let Some((p, _)) = st.n2o[j] {
+            continue;
+        }
+        let (a, b) = (gap[0], gap[gap.len() - 1] + 1);
+        let matched = |i: usize| if is_new { st.n2o[i].is_some() } else { st.o2n[i].is_some() };
+        let mut l = 0;
+        while a > l && seq[a - 1 - l] == seq[b - 1 - l] && matched(a - 1 - l) {
+            l += 1;
+        }
+        let mut r = 0;
+        while b + r < seq.len() && seq[a + r] == seq[b + r] && matched(b + r) {
+            r += 1;
+        }
+        if l + r > 0 {
+            for i in a - l..b + r {
+                if is_new {
+                    st.contested_new[i] = true;
+                    if let Some((p, _)) = st.n2o[i] {
                         st.contested_old[p] = true;
                     }
-                }
-            }
-        } else if na == nb && oa < ob {
-            let (l, r) = slide(old, oa, ob, &aligned_old);
-            if l + r > 0 {
-                for i in oa - l..ob + r {
+                } else {
                     st.contested_old[i] = true;
                     if let Some((p, _)) = st.o2n[i] {
                         st.contested_new[p] = true;
@@ -317,38 +361,9 @@ pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matc
         }
     }
 
-    // (b2) moved or copied content: maximal exact runs among what is left; a run binds only when
-    // no other run at least as long competes for any of its positions.
-    loop {
-        let mut runs: Vec<(usize, usize, usize)> = Vec::new();
-        for o in 0..no {
-            for n in 0..nn {
-                if st.free_old(o) && st.free_new(n) && old[o] == new[n] {
-                    let starts_run = !(o > 0 && n > 0 && st.free_old(o - 1) && st.free_new(n - 1) && old[o - 1] == new[n - 1]);
-                    if starts_run {
-                        let mut len = 1;
-                        while o + len < no && n + len < nn && st.free_old(o + len) && st.free_new(n + len) && old[o + len] == new[n + len] {
-                            len += 1;
-                        }
-                        runs.push((o, n, len));
-                    }
-                }
-            }
-        }
-        let overlaps = |a: &(usize, usize, usize), b: &(usize, usize, usize)| {
-            (a.0 < b.0 + b.2 && b.0 < a.0 + a.2) || (a.1 < b.1 + b.2 && b.1 < a.1 + a.2)
-        };
-        let winners: Vec<(usize, usize, usize)> =
-            runs.iter().copied().filter(|r| !runs.iter().any(|q| q != r && q.2 >= r.2 && overlaps(r, q))).collect();
-        if winners.is_empty() {
-            break;
-        }
-        for (o, n, len) in winners {
-            for k in 0..len {
-                st.bind(o + k, n + k, Stage::Run);
-            }
-        }
-    }
+    // (b2') content the backbone could not place (non-monotone moves): runs once more.
+    bind_runs(&mut st, old, new);
+
 
     // (b3) exact concatenation: split (one old -> two new) and join (two old -> one new). Unique
     // pairing only; the half that keeps the id follows the text (the first, unless it is empty).
@@ -380,8 +395,14 @@ pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matc
         if let [o] = hits.as_slice() {
             let rivals = (0..nn).filter(|n2| st.free_new(*n2) && new[*n2].text.to_lowercase() == want).count();
             if rivals == 1 {
-                st.bind(*o, n, Stage::Concat);
-                merged.push((*o + 1, *o));
+                // The survivor is the first block, unless it is empty: the id follows the text.
+                if old[*o].text.is_empty() {
+                    st.bind(*o + 1, n, Stage::Concat);
+                    merged.push((*o, *o + 1));
+                } else {
+                    st.bind(*o, n, Stage::Concat);
+                    merged.push((*o + 1, *o));
+                }
             }
         }
     }
@@ -508,6 +529,16 @@ pub fn stamp_initial(reg: &mut Registry, s: &mut Script, minter: &mut Minter) {
 /// The central hook (`Session::run`): compare the script before and after a command and make
 /// the ids consistent. Never rewrites a carrier that content contradicts; it reports instead.
 pub fn complete(reg: &mut Registry, old: &Script, new: &mut Script, minter: &mut Minter) -> Report {
+    complete_with(reg, old, new, minter, true)
+}
+
+/// Same, after a snapshot restore (undo, redo): the snapshot's ids are exact by construction, so
+/// the content audit, which cannot know about history jumps, is skipped.
+pub fn complete_restore(reg: &mut Registry, old: &Script, new: &mut Script, minter: &mut Minter) -> Report {
+    complete_with(reg, old, new, minter, false)
+}
+
+fn complete_with(reg: &mut Registry, old: &Script, new: &mut Script, minter: &mut Minter, audit: bool) -> Report {
     let mut rep = Report::default();
     let old_ids = carried_ids(old);
     let (old_fp, new_fp) = (fingerprints(old), fingerprints(new));
@@ -540,21 +571,25 @@ pub fn complete(reg: &mut Registry, old: &Script, new: &mut Script, minter: &mut
 
     // Audit: a carrier that content contradicts is reported, never silently trusted or fixed.
     // New side first: a paragraph that carries X but whose text is exactly another block Y.
-    for (i, id) in new_ids.iter().enumerate() {
+    for (i, id) in new_ids.iter().enumerate().filter(|_| audit) {
         let (Some(id), Some(&j)) = (id, id.as_ref().and_then(|x| old_pos.get(x))) else { continue };
         if let Slot::Matched { old: j2, stage } = pure.new[i]
             && stage.is_exact()
             && j2 != j
+            && old_fp[j2] != old_fp[j]
+            && !new_fp[i].text.is_empty()
         {
             rep.conflicts.push(format!("paragraph {i} carries block {} but its text is exactly block {:?}", id.0, old_ids[j2].map(|b| b.0)));
         }
     }
     let now: HashMap<BlockId, usize> = holders(&new_ids).into_iter().map(|(i, h)| (i, h[0])).collect();
-    for (j, id) in old_ids.iter().enumerate() {
+    for (j, id) in old_ids.iter().enumerate().filter(|_| audit) {
         let (Some(id), Some(&c)) = (id, id.as_ref().and_then(|i| now.get(i))) else { continue };
         if let Some((p, stage)) = pure.old_to_new[j]
             && stage.is_exact()
             && p != c
+            && new_fp[p] != new_fp[c]
+            && !new_fp[c].text.is_empty()
         {
             rep.conflicts.push(format!("block {} is carried by paragraph {c} but its content is at paragraph {p}", id.0));
         }
