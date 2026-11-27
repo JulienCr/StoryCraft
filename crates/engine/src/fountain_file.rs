@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use scriptcraft_doc::Script;
 use serde_json::{Value, json};
 use storycraft_fountain_src::{
-    Encoding, ExportOptions, ExportReport, FallbackReason, LossReport, NativeFields, NormalizationKind, OpenError, OpenWarning, RegionKind, SaveOutcome,
-    SourceDoc, TruncationCause, export_fountain_with, native_fields,
+    Encoding, ExportOptions, ExportReport, FallbackReason, LossReport, NativeFields, NormalizationKind, OpenError, OpenWarning, RegionKind,
+    SaveOutcome, SourceDoc, TruncationCause, export_fountain_with, native_fields,
 };
 use storycraft_fs::{PristineStore, atomic_write};
 
@@ -91,7 +91,10 @@ impl Pending {
                 unrepresentable.iter().collect::<String>()
             ),
             Pending::ExternalChange { path } => {
-                format!("not saved: {} changed on disk since it was opened. Reopen it, or pass `overwriteExternal`: true (the other version is kept first)", path.display())
+                format!(
+                    "not saved: {} changed on disk since it was opened. Reopen it, or pass `overwriteExternal`: true (the other version is kept first)",
+                    path.display()
+                )
             }
             Pending::NativeFields { native, .. } => format!(
                 "not saved: the script holds {} that a .fountain file cannot carry. Save as .fdx, or pass `allowNative`: true to drop them",
@@ -142,7 +145,7 @@ pub fn native_json(n: &NativeFields) -> Value {
     json!({
         "productionTags": n.production_tags, "alternates": n.alternates, "revisionMarks": n.revision_marks,
         "pendingChanges": n.pending_changes, "lockedPages": n.locked_pages, "omittedScenes": n.omitted_scenes,
-        "settingsCustomized": n.settings_customized,
+        "boardOnEmptyParagraphs": n.board_on_empty_paragraphs, "settingsCustomized": n.settings_customized,
     })
 }
 
@@ -182,11 +185,19 @@ pub fn warning_json(w: &OpenWarning) -> Value {
 pub fn warning_text(w: &OpenWarning) -> String {
     match w {
         OpenWarning::UnclosedRegion { kind, line } => match kind {
-            RegionKind::Boneyard => format!("the comment opened by /* on line {line} is never closed: the reader ignores everything after it (kept, not deleted)"),
-            RegionKind::Note => format!("the note opened by [[ on line {line} is never closed: the reader ignores everything after it (kept, not deleted)"),
+            RegionKind::Boneyard => {
+                format!("the comment opened by /* on line {line} is never closed: the reader ignores everything after it (kept, not deleted)")
+            }
+            RegionKind::Note => {
+                format!("the note opened by [[ on line {line} is never closed: the reader ignores everything after it (kept, not deleted)")
+            }
         },
-        OpenWarning::TruncatedTail { line, .. } => format!("the file is too large to read past line {line}; the rest is kept as is and cannot be edited"),
-        OpenWarning::ParagraphAtByteLimit { paragraph } => format!("paragraph {} reaches the size limit and may have been cut when read", paragraph + 1),
+        OpenWarning::TruncatedTail { line, .. } => {
+            format!("the file is too large to read past line {line}; the rest is kept as is and cannot be edited")
+        }
+        OpenWarning::ParagraphAtByteLimit { paragraph } => {
+            format!("paragraph {} reaches the size limit and may have been cut when read", paragraph + 1)
+        }
         OpenWarning::NotAligned { reason } => format!("the file cannot be patched ({reason}); the first edit will ask before rewriting it"),
     }
 }
@@ -205,7 +216,11 @@ pub fn loss_summary(l: &LossReport) -> String {
         parts.push(format!("the text after the unclosed {} on line {}", region_name(r.kind), r.line));
     }
     if !l.unknown_title_keys.is_empty() {
-        parts.push(format!("{} ({})", plural(l.unknown_title_keys.len(), "unknown title key", "unknown title keys"), l.unknown_title_keys.join(", ")));
+        parts.push(format!(
+            "{} ({})",
+            plural(l.unknown_title_keys.len(), "unknown title key", "unknown title keys"),
+            l.unknown_title_keys.join(", ")
+        ));
     }
     if l.joined_lines > 0 {
         parts.push(plural(l.joined_lines, "joined line break", "joined line breaks"));
@@ -235,6 +250,7 @@ pub fn native_summary(n: &NativeFields) -> String {
         (n.pending_changes, "pending tracked change", "pending tracked changes"),
         (n.locked_pages, "locked page", "locked pages"),
         (n.omitted_scenes, "omitted scene", "omitted scenes"),
+        (n.board_on_empty_paragraphs, "bookmark or beat link on an empty paragraph", "bookmarks or beat links on empty paragraphs"),
     ] {
         if count > 0 {
             parts.push(plural(count, one, many));
@@ -251,7 +267,9 @@ fn reason_text(r: &FallbackReason) -> String {
         FallbackReason::NotAligned(why) => format!("the file cannot be patched: {why}"),
         FallbackReason::TitlePageEdited => "the title page changed".into(),
         FallbackReason::OutlineTailEdited => "the outline after the last scene changed".into(),
-        FallbackReason::UnclosedRegionInEditedBlock { kind, line } => format!("an edited block holds the unclosed {} on line {line}", region_name(*kind)),
+        FallbackReason::UnclosedRegionInEditedBlock { kind, line } => {
+            format!("an edited block holds the unclosed {} on line {line}", region_name(*kind))
+        }
         FallbackReason::NoBlockForChange => "the change falls outside any block".into(),
         FallbackReason::PatchNotVerified(why) => format!("no patch could be verified: {why}"),
     }
@@ -308,7 +326,9 @@ fn warnings_status(doc: &SourceDoc) -> String {
     let w = doc.warnings();
     match w.first() {
         None => String::new(),
-        Some(first) => format!(" (warning: {}{})", warning_text(first), if w.len() > 1 { format!("; and {} more", w.len() - 1) } else { String::new() }),
+        Some(first) => {
+            format!(" (warning: {}{})", warning_text(first), if w.len() > 1 { format!("; and {} more", w.len() - 1) } else { String::new() })
+        }
     }
 }
 
@@ -406,7 +426,14 @@ enum Mode {
 enum Plan {
     /// Nothing Fountain can express changed: leave the file alone.
     Skip,
-    Write { bytes: Vec<u8>, encoding: Encoding, kind: &'static str, blocks: usize, normalizations: Vec<(NormalizationKind, usize)>, pristine: bool },
+    Write {
+        bytes: Vec<u8>,
+        encoding: Encoding,
+        kind: &'static str,
+        blocks: usize,
+        normalizations: Vec<(NormalizationKind, usize)>,
+        pristine: bool,
+    },
 }
 
 fn plan_from_source(doc: &SourceDoc, script: &Script, mode: Mode, opts: &SaveOpts, target: &Path) -> Result<Plan, Stop> {
@@ -414,7 +441,9 @@ fn plan_from_source(doc: &SourceDoc, script: &Script, mode: Mode, opts: &SaveOpt
     let mut converted = false;
     if let SaveOutcome::NeedsEncodingChoice { unrepresentable } = &outcome {
         if !opts.convert_utf8 {
-            return Err(Pending::EncodingConvert { path: target.to_path_buf(), encoding: doc.encoding(), unrepresentable: unrepresentable.clone() }.into());
+            return Err(
+                Pending::EncodingConvert { path: target.to_path_buf(), encoding: doc.encoding(), unrepresentable: unrepresentable.clone() }.into()
+            );
         }
         outcome = doc.save_as(script, Encoding::Utf8);
         converted = true;

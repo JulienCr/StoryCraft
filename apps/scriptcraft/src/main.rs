@@ -134,6 +134,7 @@ fn main() -> eframe::Result<()> {
             other => file = Some(other.to_string()),
         }
     }
+    let startup_file = file.clone();
     let mut session = if blank { Session::new(Default::default()) } else { Session::sample() };
     if let Some(f) = &file
         && let Err(e) = session.run("file.open", &json!({"path": f}))
@@ -167,6 +168,9 @@ fn main() -> eframe::Result<()> {
                 *g = Some(cc.egui_ctx.clone());
             }
             let mut app = ScriptApp::new(session);
+            if let Some(f) = &startup_file {
+                app.resume_open(f);
+            }
             app.dark = cc.egui_ctx.system_theme() == Some(egui::Theme::Dark);
             let folders = scriptcraft_control_key::folders(config_dir);
             let data = folders.data.clone();

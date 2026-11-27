@@ -14,6 +14,7 @@ mod chrome;
 pub mod collab_ui;
 pub mod control;
 pub mod drafts;
+pub mod fountain_dialogs;
 pub mod i18n;
 pub mod icons;
 pub mod outline;
@@ -220,6 +221,8 @@ pub struct ScriptApp {
     pub dialog_buttons: Vec<(String, egui::Rect)>,
     /// An open/new waiting for the user to save or discard unsaved changes.
     pub confirm_replace: Option<(String, Value)>,
+    /// The lossless Fountain dialogs: encoding, losses, external change, native data, export.
+    pub fountain: fountain_dialogs::State,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,
     /// Status-bar message and when it was set (seconds since start).
@@ -285,6 +288,7 @@ impl ScriptApp {
             recovery_dir: None,
             last_autosave: 0.0,
             confirm_replace: None,
+            fountain: fountain_dialogs::State::default(),
             dialog_buttons: Vec::new(),
             host: None,
             inbox: Inbox::default(),
@@ -337,9 +341,17 @@ impl ScriptApp {
                 self.recovery_offer = Some(r);
                 self.recovery_dir = Some(from);
             }
+            self.session.pristine_dir = Some(dir.join("pristine"));
             self.state_dir = Some(dir);
         }
         self.folders = Some(f);
+    }
+
+    /// Show what opening `path` before the window existed left to say: an encoding to choose, or
+    /// warnings about the file.
+    pub fn resume_open(&mut self, path: &str) {
+        fountain_dialogs::capture(self, "file.open", &json!({"path": path}));
+        fountain_dialogs::after_open(self);
     }
 
     /// Keep settings and data in one folder (tests, demos).
@@ -457,7 +469,9 @@ impl ScriptApp {
             return;
         }
         let target = params.get("path").and_then(Value::as_str).map(std::path::PathBuf::from).or_else(|| self.session.path.clone());
+        // A Fountain file we hold the source of is patched, not rewritten: no rotating copy.
         if let Some(t) = target
+            && !self.session.has_source_for(&t)
             && let Err(e) = persist::backup(&dir, &t, self.prefs.files.backups_kept)
         {
             self.status = Some((format!("Backup failed: {e}"), 0.0));
@@ -538,9 +552,15 @@ impl ScriptApp {
             }
             self.session.run(id, &params)
         };
+        if r.is_err() {
+            fountain_dialogs::capture(self, id, &params);
+        }
         match &r {
             Ok(_) => {
                 self.after_file(id);
+                if matches!(id, "file.open" | "file.load") {
+                    fountain_dialogs::after_open(self);
+                }
                 if id == "spell.addWord"
                     && let Some(dir) = &self.state_dir
                     && let Err(e) = persist::save_words(dir, &self.session.user_words)
@@ -762,6 +782,9 @@ impl ScriptApp {
                 };
                 let stem = self.session.path.as_ref().and_then(|p| p.file_stem()).and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
                 let Some(path) = path.or_else(|| self.pick(true, "Export", &[ext], &format!("{stem}.{ext}"))) else { return Ok(json!({})) };
+                if cmd == "file.exportFountain" {
+                    return fountain_dialogs::export(self, path);
+                }
                 return self.session.run(cmd, &json!({"path": path}));
             }
             other => return Err(CmdError::Unknown(other.to_string())),

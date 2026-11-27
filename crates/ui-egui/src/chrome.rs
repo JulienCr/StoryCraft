@@ -969,6 +969,7 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
             app.confirm_replace = None;
         }
     }
+    crate::fountain_dialogs::dialogs(app, ctx);
     if app.confirm_close {
         egui::Window::new(lang.text("Save changes?")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
             ctx,

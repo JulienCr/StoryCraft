@@ -1,0 +1,169 @@
+//! The lossless Fountain dialogs through the window (ADR-002 sections 7 and 8).
+
+use std::path::PathBuf;
+
+use scriptcraft_engine::Session;
+use scriptcraft_engine::fountain_file::Pending;
+use scriptcraft_ui_egui::{ScriptApp, fountain_dialogs, persist};
+use serde_json::json;
+
+const NIGHT: &str = "Title: Night\nAuthor: Jo\n\nINT. KITCHEN - NIGHT\n\nMarta pours coffee. /* check the mug */\n\nMARTA\nIs it morning?\n";
+
+fn harness(app: ScriptApp) -> egui_kittest::Harness<'static, ScriptApp> {
+    egui_kittest::Harness::builder().with_size(egui::vec2(1280.0, 800.0)).build_ui_state(
+        |ui, app: &mut ScriptApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    )
+}
+
+fn step(h: &mut egui_kittest::Harness<'static, ScriptApp>, n: usize) {
+    for _ in 0..n {
+        let mut raw = std::mem::take(h.input_mut());
+        h.state_mut().raw_input_hook(&mut raw);
+        *h.input_mut() = raw;
+        h.step();
+    }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("storycraft-ui-fountain-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn buttons(h: &egui_kittest::Harness<'static, ScriptApp>) -> Vec<String> {
+    h.state().dialog_buttons.iter().map(|(n, _)| n.clone()).collect()
+}
+
+fn app_in(dir: &std::path::Path) -> ScriptApp {
+    let mut app = ScriptApp::new(Session::new(Default::default())).with_state_dir(dir.join("state"));
+    app.dialogs = true;
+    app
+}
+
+#[test]
+fn a_lossy_save_asks_first_and_keeps_the_original_outside_the_rotation() {
+    let dir = scratch("fallback");
+    let file = dir.join("night.fountain");
+    std::fs::write(&file, NIGHT).unwrap();
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    h.state_mut().execute("title.set", json!({"field": "author", "value": "Someone"})).unwrap();
+    assert!(h.state_mut().execute("ui.save", json!({})).is_err());
+    step(&mut h, 3);
+    assert!(matches!(h.state().fountain.waiting.as_ref().map(|w| &w.pending), Some(Pending::Fallback { .. })));
+    assert_eq!(buttons(&h), ["Save anyway", "Cancel"], "the dialog is on screen");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), NIGHT, "nothing is written before the answer");
+
+    fountain_dialogs::answer(h.state_mut(), 0);
+    assert!(!h.state().session.dirty);
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("check the mug"));
+    let state = dir.join("state");
+    let kept = std::fs::read(state.join("pristine").read_dir().unwrap().next().unwrap().unwrap().path().join("original.fountain")).unwrap();
+    assert_eq!(kept, NIGHT.as_bytes());
+
+    // Many more saves: the original is still there, and no rotating copy was made of the file.
+    for i in 0..7 {
+        let s = &mut h.state_mut().session;
+        let last = s.script.paras.len() - 1;
+        s.sel = scriptcraft_engine::Selection::caret(scriptcraft_doc::Pos::new(last, s.script.paras[last].text.len()));
+        h.state_mut().execute("text.insert", json!({"text": format!(" {i}")})).unwrap();
+        h.state_mut().execute("ui.save", json!({})).unwrap();
+    }
+    assert_eq!(state.join("pristine").read_dir().unwrap().count(), 1);
+    assert!(!state.join(persist::BACKUPS).exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cancel_writes_nothing() {
+    let dir = scratch("cancel");
+    let file = dir.join("night.fountain");
+    std::fs::write(&file, NIGHT).unwrap();
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    h.state_mut().execute("title.set", json!({"field": "author", "value": "Someone"})).unwrap();
+    assert!(h.state_mut().execute("ui.save", json!({})).is_err());
+    h.state_mut().fountain.waiting = None;
+    step(&mut h, 2);
+    assert!(h.state().session.dirty);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), NIGHT);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_that_is_not_utf8_asks_for_its_encoding() {
+    let dir = scratch("encoding");
+    let file = dir.join("cafe.fountain");
+    std::fs::write(&file, b"INT. CAFE - DAY\n\nLe caf\xE9.\n").unwrap();
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    assert!(h.state_mut().execute("ui.openRecent", json!({"path": file.to_str().unwrap()})).is_err());
+    step(&mut h, 3);
+    assert_eq!(buttons(&h), ["Latin-1 (ISO 8859-1)", "Windows-1252", "Cancel"], "UTF-8 with replacement characters is not offered");
+    assert!(h.state().session.script.paras.iter().all(|p| !p.text.contains("caf")), "nothing was opened");
+    fountain_dialogs::answer(h.state_mut(), 0);
+    assert!(h.state().session.script.paras.iter().any(|p| p.text.contains("caf\u{e9}")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_changed_on_disk_can_be_reloaded() {
+    let dir = scratch("external");
+    let file = dir.join("night.fountain");
+    std::fs::write(&file, NIGHT).unwrap();
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    let theirs = format!("{NIGHT}\nTHEIRS\nExtra line.\n");
+    std::fs::write(&file, &theirs).unwrap();
+    h.state_mut().execute("text.insert", json!({"text": "mine"})).unwrap();
+    assert!(h.state_mut().execute("ui.save", json!({})).is_err());
+    step(&mut h, 3);
+    assert_eq!(buttons(&h), ["Reload from disk", "Overwrite, keeping their version", "Cancel"]);
+    fountain_dialogs::answer(h.state_mut(), 0);
+    assert!(!h.state().session.dirty);
+    assert!(h.state().session.script.paras.iter().any(|p| p.text.contains("Extra line")));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn export_shows_its_report_before_writing() {
+    let dir = scratch("export");
+    let file = dir.join("night.fountain");
+    std::fs::write(&file, NIGHT).unwrap();
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    h.state_mut().session.script.paras[1].page_lock = vec!["2".into()];
+    let out = dir.join("export.fountain");
+    h.state_mut().execute("ui.exportFountain", json!({"path": out.to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    assert!(buttons(&h).contains(&"Export".to_string()), "{:?}", buttons(&h));
+    assert!(!out.exists(), "the report comes first");
+    fountain_dialogs::confirm_export(h.state_mut());
+    assert!(out.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn unclosed_comment_warning_is_shown_on_open() {
+    let dir = scratch("warn");
+    let file = dir.join("a.fountain");
+    std::fs::write(&file, "INT. A - DAY\n\nOne.\n\nTwo /* oops\n\nThree.\n").unwrap();
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    assert_eq!(buttons(&h), ["OK"]);
+    assert!(h.state().fountain.warnings.as_ref().unwrap()[0].contains("line 5"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

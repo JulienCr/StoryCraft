@@ -88,9 +88,7 @@ pub fn parse(bytes: &[u8], format: Format) -> Result<Script, String> {
 /// Parse file contents, with notes on how an imported file was read.
 pub fn parse_noted(bytes: &[u8], format: Format) -> Result<(Script, Vec<String>), String> {
     match format {
-        Format::Fountain => {
-            storycraft_fountain_src::SourceDoc::open(bytes).map(|d| (d.script().clone(), Vec::new())).map_err(|e| e.to_string())
-        }
+        Format::Fountain => storycraft_fountain_src::SourceDoc::open(bytes).map(|d| (d.script().clone(), Vec::new())).map_err(|e| e.to_string()),
         Format::Fdx => scriptcraft_fdx::parse(&decode(bytes)).map(|s| (s, Vec::new())).map_err(|e| e.to_string()),
         Format::Pdf | Format::Docx | Format::Celtx => {
             let kind = format.import_kind().ok_or("not an imported format")?;

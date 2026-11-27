@@ -95,10 +95,7 @@ fn stored_originals(dir: &Dir) -> Vec<PathBuf> {
 
 #[test]
 fn unmodified_fountain_is_not_rewritten() {
-    for (label, bytes) in [
-        ("lf", NIGHT.as_bytes().to_vec()),
-        ("crlf+bom", [b"\xEF\xBB\xBF".as_slice(), crlf(NIGHT).as_bytes()].concat()),
-    ] {
+    for (label, bytes) in [("lf", NIGHT.as_bytes().to_vec()), ("crlf+bom", [b"\xEF\xBB\xBF".as_slice(), crlf(NIGHT).as_bytes()].concat())] {
         let d = Dir::new();
         let p = d.file("night.fountain", &bytes);
         let before = age(&p);
@@ -490,4 +487,19 @@ fn file_load_keeps_the_dropped_bytes_as_the_source() {
     let target = d.0.join("dropped.fountain");
     run(&mut s, "file.saveAs", json!({"path": path_str(&target)}));
     assert_eq!(fs::read(&target).unwrap(), crlf(NIGHT).as_bytes());
+}
+
+/// Issue #22: the placeholder paragraph of an empty document cannot carry a bookmark into a file.
+#[test]
+fn a_bookmark_on_an_empty_paragraph_asks_before_a_fountain_save() {
+    let d = Dir::new();
+    let p = d.file("empty.fountain", b"");
+    let mut s = d.session();
+    open(&mut s, &p);
+    run(&mut s, "bookmark.add", json!({"name": "Fog"}));
+    assert!(s.dirty);
+    let e = save(&mut s, json!({})).unwrap_err();
+    assert!(matches!(pending(&s), Pending::NativeFields { native, .. } if native.board_on_empty_paragraphs == 1), "{e}");
+    assert!(s.dirty, "the bookmark is not saved: the document must stay dirty until the author decides");
+    assert_eq!(fs::read(&p).unwrap(), b"");
 }

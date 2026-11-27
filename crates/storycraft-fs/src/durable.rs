@@ -28,10 +28,17 @@ pub enum Stage {
 #[derive(Debug)]
 pub enum WriteError {
     /// Another program holds the target open without share-delete (Windows): retry later.
-    TargetBusy { path: PathBuf },
+    TargetBusy {
+        path: PathBuf,
+    },
     /// The target is read-only.
-    ReadOnly { path: PathBuf },
-    Io { path: PathBuf, source: io::Error },
+    ReadOnly {
+        path: PathBuf,
+    },
+    Io {
+        path: PathBuf,
+        source: io::Error,
+    },
 }
 
 impl fmt::Display for WriteError {
@@ -84,9 +91,9 @@ pub mod fault {
 
     pub(super) fn hit(stage: Stage, path: &Path) -> bool {
         CRASH_AFTER.with(|c| {
-            c.borrow().as_ref().is_some_and(|(s, name)| {
-                *s == stage && name.as_deref().is_none_or(|n| path.file_name().and_then(|f| f.to_str()) == Some(n))
-            })
+            c.borrow()
+                .as_ref()
+                .is_some_and(|(s, name)| *s == stage && name.as_deref().is_none_or(|n| path.file_name().and_then(|f| f.to_str()) == Some(n)))
         })
     }
 }
