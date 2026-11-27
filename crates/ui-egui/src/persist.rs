@@ -38,7 +38,7 @@ pub enum Theme {
     Dark,
 }
 
-/// ScriptCraft's settings: the sections of `config.toml`.
+/// StoryCraft's settings: the sections of `config.toml`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
@@ -60,7 +60,7 @@ pub struct Appearance {
 
 impl Default for Appearance {
     fn default() -> Self {
-        Appearance { theme: Theme::System, language: Default::default(), zoom: 1.0 }
+        Appearance { theme: Theme::System, language: crate::i18n::Language::UI_DEFAULT, zoom: 1.0 }
     }
 }
 
@@ -344,7 +344,13 @@ mod tests {
     #[test]
     fn prefs_recovery_backups() {
         let dir = tmp("state");
-        let folders = scriptcraft_control_key::Folders { config: Some(dir.clone()), data: Some(dir.clone()), rule: "test".into(), legacy: None, ..Default::default() };
+        let folders = scriptcraft_control_key::Folders {
+            config: Some(dir.clone()),
+            data: Some(dir.clone()),
+            rule: "test".into(),
+            legacy: None,
+            ..Default::default()
+        };
         let (mut store, report) = open_settings(&folders);
         assert!(!report.has_problems());
         assert_eq!(store.get(), &Prefs::default());

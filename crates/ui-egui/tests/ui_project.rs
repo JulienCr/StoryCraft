@@ -45,6 +45,7 @@ fn buttons(h: &egui_kittest::Harness<'static, ScriptApp>) -> Vec<String> {
 fn app_in(dir: &Path) -> ScriptApp {
     let mut app = ScriptApp::new(Session::new(Default::default())).with_state_dir(dir.join("state"));
     app.dialogs = true;
+    app.prefs.appearance.language = scriptcraft_ui_egui::i18n::Language::English;
     app
 }
 

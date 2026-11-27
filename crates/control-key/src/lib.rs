@@ -357,11 +357,7 @@ mod tests {
             Sandbox(d)
         }
         fn folders(&self) -> Folders {
-            let probe = craft_settings::Probe {
-                env: Box::new(|_| None),
-                exe_dir: None,
-                platform_config_dir: Some(self.0.join("config")),
-            };
+            let probe = craft_settings::Probe { env: Box::new(|_| None), exe_dir: None, platform_config_dir: Some(self.0.join("config")) };
             let data = |n: &str| Some(self.0.join("data").join(n));
             folders_with(&craft_settings::Location::Auto, &probe, data("storycraft"), data("scriptcraft"), None)
         }

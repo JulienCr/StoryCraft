@@ -106,7 +106,7 @@ fn install_signal_handler(ctx: Arc<Mutex<Option<egui::Context>>>, key: Arc<Mutex
         });
     });
     if let Err(e) = r {
-        eprintln!("scriptcraft: no signal handler ({e})");
+        eprintln!("storycraft: no signal handler ({e})");
     }
 }
 
@@ -127,7 +127,7 @@ fn main() -> eframe::Result<()> {
             "--sample" => blank = false,
             "--help" | "-h" => {
                 println!(
-                    "scriptcraft [--new | --sample] [--config-dir <dir>] [--control <port>] [file.fountain|file.fdx|file.docx|file.celtx|file.pdf]"
+                    "storycraft [--new | --sample] [--config-dir <dir>] [--control <port>] [file.fountain|file.fdx|file.docx|file.celtx|file.pdf]"
                 );
                 return Ok(());
             }
@@ -139,14 +139,14 @@ fn main() -> eframe::Result<()> {
     if let Some(f) = &file
         && let Err(e) = session.run("file.open", &json!({"path": f}))
     {
-        eprintln!("scriptcraft: {e}");
+        eprintln!("storycraft: {e}");
     }
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([720.0, 480.0])
-            .with_title("ScriptCraft")
+            .with_title("StoryCraft")
             .with_icon(icon()),
         ..Default::default()
     };
@@ -161,7 +161,7 @@ fn main() -> eframe::Result<()> {
         }));
     }
     eframe::run_native(
-        "ScriptCraft",
+        "StoryCraft",
         options,
         Box::new(move |cc| {
             if let Ok(mut g) = ctx_slot.lock() {

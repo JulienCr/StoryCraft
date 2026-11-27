@@ -185,7 +185,7 @@ fn loss_lines(lang: crate::i18n::Language, losses: &Value) -> Vec<String> {
     }
     let keys: Vec<&str> = losses["unknownTitleKeys"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     if !keys.is_empty() {
-        out.push(lang.format("Title page keys ScriptCraft does not know: {keys}", &[("keys", keys.join(", "))]));
+        out.push(lang.format("Title page keys StoryCraft does not know: {keys}", &[("keys", keys.join(", "))]));
     }
     for (key, label) in [
         ("joinedLines", "Joined line breaks: {n}"),
@@ -197,7 +197,7 @@ fn loss_lines(lang: crate::i18n::Language, losses: &Value) -> Vec<String> {
         }
     }
     if !losses["truncatedTail"].is_null() {
-        out.push(lang.text("The end of the file that ScriptCraft cannot read").to_string());
+        out.push(lang.text("The end of the file that StoryCraft cannot read").to_string());
     }
     out
 }
@@ -210,16 +210,16 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
     let body = |ui: &mut egui::Ui| match &pending {
         Pending::Encoding { line, byte, utf16_bom, .. } => {
             ui.label(lang.format(
-                "This file is not valid UTF-8 (byte {byte} on line {line}). ScriptCraft will not guess: pick the encoding it was written in.",
+                "This file is not valid UTF-8 (byte {byte} on line {line}). StoryCraft will not guess: pick the encoding it was written in.",
                 &[("byte", format!("0x{byte:02X}")), ("line", line.to_string())],
             ));
             if *utf16_bom {
-                ui.label(lang.text("The file looks like UTF-16, which ScriptCraft cannot read yet."));
+                ui.label(lang.text("The file looks like UTF-16, which StoryCraft cannot read yet."));
             }
         }
         Pending::Fallback { path, reason, losses, pristine } => {
             ui.label(lang.format(
-                "ScriptCraft cannot patch {name} safely ({reason}). Writing the whole file again would lose:",
+                "StoryCraft cannot patch {name} safely ({reason}). Writing the whole file again would lose:",
                 &[("name", file_name(path)), ("reason", reason.clone())],
             ));
             for line in loss_lines(lang, &loss_json(losses)) {
@@ -337,7 +337,7 @@ fn export_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
                 ui.checkbox(
                     &mut include,
                     lang.format(
-                        "Include the private ScriptCraft board comment ({beats} beats, {bookmarks} bookmarks, {links} beat links)",
+                        "Include the private StoryCraft board comment ({beats} beats, {bookmarks} bookmarks, {links} beat links)",
                         &[("beats", r["beats"].to_string()), ("bookmarks", r["bookmarks"].to_string()), ("links", r["beatLinks"].to_string())],
                     ),
                 );
@@ -371,7 +371,7 @@ fn warnings_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
         ctx,
         lang.text("Opened with warnings"),
         |ui| {
-            ui.label(lang.text("ScriptCraft opened the file, and will not delete anything it could not read."));
+            ui.label(lang.text("StoryCraft opened the file, and will not delete anything it could not read."));
             for w in &list {
                 ui.label(format!("• {w}"));
             }

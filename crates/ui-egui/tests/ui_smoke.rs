@@ -397,3 +397,22 @@ fn russian_language_switch_preserves_script_and_command_ids() {
     assert!(h.query_by_label("File").is_some());
     assert!(h.query_by_label("Файл").is_none());
 }
+
+#[test]
+fn the_desktop_profile_starts_in_french_unless_a_language_was_saved() {
+    use scriptcraft_ui_egui::i18n::Language;
+    let root = std::env::temp_dir().join(format!("storycraft-ui-language-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let language_of = |name: &str, config: Option<&str>| {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        if let Some(toml) = config {
+            std::fs::write(dir.join("config.toml"), toml).unwrap();
+        }
+        ScriptApp::new(Session::new(Default::default())).with_state_dir(dir).prefs.appearance.language
+    };
+    assert_eq!(language_of("fresh", None), Language::French);
+    assert_eq!(language_of("english", Some("schema_version = 2\n[appearance]\nlanguage = \"en\"\n")), Language::English);
+    assert_eq!(language_of("russian", Some("schema_version = 2\n[appearance]\nlanguage = \"ru\"\n")), Language::Russian);
+    let _ = std::fs::remove_dir_all(&root);
+}

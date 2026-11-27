@@ -307,7 +307,7 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 crate::drafts::tools_menu(app, ui);
             });
             ui.menu_button(lang.text("Help"), |ui| {
-                item(app, ui, "About ScriptCraft", "ui.about", "");
+                item(app, ui, "About StoryCraft", "ui.about", "");
                 item(app, ui, "Open Sample Script", "file.sample", "");
             });
         });
@@ -894,8 +894,8 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
     }
     if app.about {
         let mut open = true;
-        egui::Window::new(lang.text("About ScriptCraft")).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
-            ui.heading("ScriptCraft");
+        egui::Window::new(lang.text("About StoryCraft")).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+            ui.heading("StoryCraft");
             ui.label(lang.format("Version {version}", &[("version", (env!("CARGO_PKG_VERSION")).to_string())]));
             ui.label(lang.text("Open-source screenwriting in pure Rust, by the ArtCraft community."));
             ui.label(lang.text("MIT OR Apache-2.0. Typeface: Courier Badi (SIL Open Font License 1.1)."));
@@ -929,7 +929,7 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
                     .unwrap_or(lang.text("an untitled script"))
                     .to_string();
                 ui.label(lang.format(
-                    "ScriptCraft did not close normally. An autosaved copy of {name} ({scenes} scenes) is available.",
+                    "StoryCraft did not close normally. An autosaved copy of {name} ({scenes} scenes) is available.",
                     &[("name", (name).to_string()), ("scenes", (r.script.scenes().len()).to_string())],
                 ));
                 ui.horizontal(|ui| {

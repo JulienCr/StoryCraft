@@ -20,7 +20,7 @@ import unicodedata
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-EXE_NAME = "scriptcraft.exe" if os.name == "nt" else "scriptcraft"
+EXE_NAME = "storycraft.exe" if os.name == "nt" else "storycraft"
 
 ACCENTS = "\u00e9 \u00e8 \u00ea \u00e0 \u00e7 \u0153 \u00c9 \u00ab \u00bb \u2019 \u2026 \u2014"
 HEADING = "INT. CAF\u00c9 DE LA GARE - NUIT"
@@ -559,7 +559,7 @@ def diff(a, b):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--exe", help="path to the scriptcraft binary (default: target/<profile>/scriptcraft)")
+    ap.add_argument("--exe", help="path to the storycraft binary (default: target/<profile>/storycraft)")
     ap.add_argument("--profile", default="debug", choices=["debug", "release"])
     ap.add_argument("--strict", action="store_true", help="count reproduced known anomalies (ANOM) as failures")
     ap.add_argument("--port", type=int, default=7991)

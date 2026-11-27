@@ -123,8 +123,8 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.exportPdf", "Export PDF…", "File", ""),
     ("ui.exportFdx", "Export Final Draft (FDX)…", "File", ""),
     ("ui.exportFountain", "Export Fountain…", "File", ""),
-    ("ui.about", "About ScriptCraft", "Help", ""),
-    ("ui.quit", "Quit ScriptCraft", "File", "Mod+Q"),
+    ("ui.about", "About StoryCraft", "Help", ""),
+    ("ui.quit", "Quit StoryCraft", "File", "Mod+Q"),
     ("ui.openRecent", "Open Recent", "File", ""),
     ("ui.clearRecent", "Clear Recent Files", "File", ""),
     ("ui.notes", "Show Script Notes", "Tools", ""),
@@ -252,6 +252,9 @@ pub struct FindBar {
     pub focus: bool,
 }
 
+const MIGRATION_COPIED: &str = "Your ScriptCraft settings and data were copied to StoryCraft. The ScriptCraft folder was left untouched.";
+const MIGRATION_FAILED: &str = "Could not copy your ScriptCraft folder ({e}). It is used as it is for this session.";
+
 impl ScriptApp {
     pub fn new(session: Session) -> Self {
         ScriptApp {
@@ -287,7 +290,11 @@ impl ScriptApp {
             enter_picker: true,
             state_dir: None,
             folders: None,
-            prefs: persist::Prefs::default(),
+            // Headless and browser runs keep the catalogue keys; a saved profile decides for the desktop app.
+            prefs: persist::Prefs {
+                appearance: persist::Appearance { language: i18n::Language::English, ..Default::default() },
+                ..Default::default()
+            },
             #[cfg(not(target_arch = "wasm32"))]
             settings: None,
             recovery_offer: None,
@@ -332,6 +339,12 @@ impl ScriptApp {
             }
             self.apply_prefs(store.get().clone().sanitized());
             self.settings = Some(store);
+            let lang = self.prefs.appearance.language;
+            match &f.migration {
+                scriptcraft_control_key::Migration::None => {}
+                scriptcraft_control_key::Migration::Copied => self.set_status(lang.text(MIGRATION_COPIED)),
+                scriptcraft_control_key::Migration::Failed(e) => self.set_status(lang.format(MIGRATION_FAILED, &[("e", e.clone())])),
+            }
         }
         if let Some(dir) = f.data.clone() {
             let mut words = persist::load_words(&dir);
@@ -364,7 +377,13 @@ impl ScriptApp {
 
     /// Keep settings and data in one folder (tests, demos).
     pub fn with_state_dir(self, dir: std::path::PathBuf) -> Self {
-        self.with_folders(scriptcraft_control_key::Folders { config: Some(dir.clone()), data: Some(dir), rule: "override".into(), legacy: None, ..Default::default() })
+        self.with_folders(scriptcraft_control_key::Folders {
+            config: Some(dir.clone()),
+            data: Some(dir),
+            rule: "override".into(),
+            legacy: None,
+            ..Default::default()
+        })
     }
 
     /// Show loaded settings.
@@ -403,7 +422,7 @@ impl ScriptApp {
         if let Some(store) = self.settings.as_mut()
             && let Err(e) = store.flush()
         {
-            eprintln!("scriptcraft: settings not saved: {e}");
+            eprintln!("storycraft: settings not saved: {e}");
         }
     }
 
@@ -446,7 +465,7 @@ impl ScriptApp {
         // "Don't save" gives the unsaved changes up: the project's autosave goes with them.
         #[cfg(not(target_arch = "wasm32"))]
         if let Err(why) = self.session.close_project(self.quit_requested && self.session.dirty) {
-            eprintln!("scriptcraft: {why}");
+            eprintln!("storycraft: {why}");
         }
         if !self.session.dirty || self.quit_requested {
             self.clear_recovery();
@@ -1010,7 +1029,7 @@ impl ScriptApp {
             .and_then(|n| n.to_str())
             .unwrap_or(self.prefs.appearance.language.text("Untitled"))
             .to_string();
-        let title = format!("{name}{} — ScriptCraft", if self.session.dirty { " •" } else { "" });
+        let title = format!("{name}{} — StoryCraft", if self.session.dirty { " •" } else { "" });
         if title != self.sent_title {
             // The browser backend has no window title.
             #[cfg(not(target_arch = "wasm32"))]
