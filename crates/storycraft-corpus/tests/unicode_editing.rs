@@ -1,7 +1,7 @@
 //! Editing around multibyte characters, through `Session::run` and `Script` methods.
 
 use scriptcraft_doc::{Pos, Script};
-use scriptcraft_engine::{Selection, Session};
+use scriptcraft_engine::{CmdError, Selection, Session};
 use scriptcraft_fountain::parse;
 use serde_json::json;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -50,6 +50,10 @@ fn edits_at_every_char_boundary_undo_and_redo_exactly() {
                 let ctx = format!("{id} at para {para} off {off}");
                 let r = catch_unwind(AssertUnwindSafe(|| s.run(id, params)));
                 assert!(r.is_ok(), "{ctx}: panicked");
+                // Session::run converts a command panic into Err(Failed) and restores the script.
+                if let Ok(Err(e)) = &r {
+                    assert!(!matches!(e, CmdError::Failed(_)), "{ctx}: command failed: {e:?}");
+                }
                 assert_boundaries(&s.script, &ctx);
                 let sel = s.script.clamp(s.sel.focus);
                 assert_eq!(sel, s.sel.focus, "{ctx}: caret left off a char boundary");
