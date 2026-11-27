@@ -142,6 +142,13 @@ fn document_paths_are_package_relative_and_portable() {
         "scripts//a.fountain",
         "scripts/",
         "scripts/a:b.fountain",
+        "scripts/draft?.fountain",
+        "scripts/a<b>.fountain",
+        "scripts/q\"uote.fountain",
+        "scripts/pipe|.fountain",
+        "scripts/star*.fountain",
+        "scripts/draft.sc-tmp",
+        "scripts/sub/Draft.SC-TMP",
         &format!("scripts/{}", "a".repeat(200)),
     ] {
         assert!(validate_rel_path(bad).is_err(), "{bad:?} must be rejected");
@@ -161,6 +168,10 @@ fn two_paths_or_ids_differing_only_by_case_collide() {
     let err = p.register_document("DOC1", "scripts/other.fountain").unwrap_err();
     assert!(err.to_string().contains("collides"), "{err}");
     assert_eq!(p.documents().unwrap().len(), 1);
+    p.register_document("doc3", "scripts/\u{c9}pisode.fountain").unwrap();
+    let err = p.register_document("doc4", "scripts/\u{e9}pisode.fountain").unwrap_err();
+    assert!(err.to_string().contains("already used"), "{err}");
+    assert_eq!(p.documents().unwrap().len(), 2);
 }
 
 #[test]

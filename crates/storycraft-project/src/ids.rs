@@ -7,6 +7,11 @@ pub const MAX_ID_LEN: usize = 64;
 const MAX_FINGERPRINT_LEN: usize = 128;
 const MAX_ROW_ID_LEN: usize = 128;
 
+/// Characters Windows refuses in a file name (`:` also blocks drive prefixes); `/` and `\` are handled apart.
+const WINDOWS_FORBIDDEN: &str = "<>:\"|?*";
+/// Suffix of `storycraft_fs` temporaries; `recover` deletes every file that ends with it.
+const TEMP_SUFFIX: &str = ".sc-tmp";
+
 fn is_reserved_device_name(s: &str) -> bool {
     let up = s.to_ascii_uppercase();
     matches!(up.as_str(), "CON" | "PRN" | "AUX" | "NUL")
@@ -62,8 +67,8 @@ pub fn validate_rel_path(p: &str) -> Result<()> {
     if p.is_empty() || p.len() > 200 {
         return bad("empty or too long");
     }
-    if p.contains('\\') || p.contains(':') || p.starts_with('/') || p.chars().any(char::is_control) {
-        return bad("separator, drive or control character");
+    if p.contains('\\') || p.starts_with('/') || p.chars().any(|c| c.is_control() || WINDOWS_FORBIDDEN.contains(c)) {
+        return bad("separator, drive, control or Windows-forbidden character");
     }
     let mut comps = p.split('/');
     if comps.next() != Some("scripts") {
@@ -75,6 +80,9 @@ pub fn validate_rel_path(p: &str) -> Result<()> {
         let stem = c.split('.').next().unwrap_or("");
         if c.is_empty() || c == "." || c == ".." || c.ends_with('.') || c.ends_with(' ') || is_reserved_device_name(stem) {
             return bad("component not portable");
+        }
+        if c.to_ascii_lowercase().ends_with(TEMP_SUFFIX) {
+            return bad("the suffix .sc-tmp is reserved for temporaries that recovery deletes");
         }
     }
     if !any {
