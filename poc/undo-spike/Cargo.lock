@@ -643,6 +643,7 @@ dependencies = [
  "serde_json",
  "storycraft-fountain-src",
  "storycraft-fs",
+ "storycraft-identity",
  "thiserror",
 ]
 
@@ -839,6 +840,16 @@ name = "storycraft-fs"
 version = "0.5.0"
 dependencies = [
  "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "storycraft-identity"
+version = "0.5.0"
+dependencies = [
+ "getrandom",
+ "scriptcraft-doc",
+ "serde",
  "sha2 0.10.9",
 ]
 
