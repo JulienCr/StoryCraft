@@ -52,19 +52,19 @@ Référence visuelle : [capture archivée par Wondershare](https://drfone.wonder
 
 ### 6. Traitement de texte natif
 
-![WordCraft — page et outils d'écriture](screenshots/wordcraft-editor.png)
+[capture d'origine (dépôt storytold/wordcraft)](https://github.com/storytold/wordcraft/blob/main/docs/images/hero.png)
 
 **À retenir :** vraie interface desktop, typographie et navigation, commandes bien segmentées. **À adapter :** une page de scénario nécessite des styles et comportements plus contraints qu'un traitement de texte généraliste.
 
-Source : [storytold/wordcraft — docs/images/hero.png](https://github.com/storytold/wordcraft/blob/main/docs/images/hero.png). Copie locale de référence : [`screenshots/wordcraft-editor.png`](screenshots/wordcraft-editor.png).
+Source : [storytold/wordcraft — docs/images/hero.png](https://github.com/storytold/wordcraft/blob/main/docs/images/hero.png).
 
 ### 7. Commentaires et suivi des modifications
 
-![WordCraft — commentaires et suivi des modifications](screenshots/wordcraft-review.png)
+[capture d'origine (dépôt storytold/wordcraft)](https://github.com/storytold/wordcraft/blob/main/docs/images/review.png)
 
 **À retenir :** ballon de commentaire, suivi de modifications, acceptation/rejet. **À adapter :** révisions IA sur sélection, notes dramaturgiques, couches propres aux différentes productions.
 
-Source : [storytold/wordcraft — docs/images/review.png](https://github.com/storytold/wordcraft/blob/main/docs/images/review.png). Copie locale de référence : [`screenshots/wordcraft-review.png`](screenshots/wordcraft-review.png).
+Source : [storytold/wordcraft — docs/images/review.png](https://github.com/storytold/wordcraft/blob/main/docs/images/review.png).
 
 ## ScriptCraft — notre candidat principal pour le moteur scénaristique
 
