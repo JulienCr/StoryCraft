@@ -1,2 +1,11 @@
 .target/
 /poc/scriptcraft-probe/target/
+/target
+/.target
+*.pdf
+!docs/**/*.pdf
+.DS_Store
+/apps/scriptcraft-web/dist
+
+/.target/
+/poc/scriptcraft-probe/target/

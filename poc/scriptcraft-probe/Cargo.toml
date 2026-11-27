@@ -7,6 +7,8 @@ publish = false
 description = "Independent feasibility tests of the upstream ScriptCraft screenplay engine"
 
 [dependencies]
-scriptcraft-doc = { path = "../../prototype/scriptcraft/crates/doc" }
-scriptcraft-fountain = { path = "../../prototype/scriptcraft/crates/fountain" }
-scriptcraft-layout = { path = "../../prototype/scriptcraft/crates/layout" }
+scriptcraft-doc = { path = "../../crates/doc" }
+scriptcraft-fountain = { path = "../../crates/fountain" }
+scriptcraft-layout = { path = "../../crates/layout" }
+
+[workspace]
