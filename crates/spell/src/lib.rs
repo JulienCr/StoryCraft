@@ -270,7 +270,7 @@ mod tests {
         assert_eq!(bad_words(sp, "peut-êtrr"), ["êtrr"]);
         let nfd = "e\u{301}cole l'e\u{301}te\u{301} garc\u{327}on";
         assert!(bad_words(sp, nfd).is_empty(), "{nfd}");
-        assert!(sp.check("ECOLE") == false && sp.check("ÉCOLE"));
+        assert!(!sp.check("ECOLE") && sp.check("ÉCOLE"));
     }
 
     #[test]

@@ -6,17 +6,28 @@
 use std::collections::HashSet;
 
 use scriptcraft_doc::{Element, Pos, Script};
-use scriptcraft_spell::{english, key, words};
+use scriptcraft_spell::{Speller, for_language, key, words};
 use serde_json::{Value, json};
 
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
+/// Spell-check language when a command gets no `lang` param.
+pub const DEFAULT_LANG: &str = "fr";
+
+fn lang(v: &Value) -> &str {
+    p::str(v, "lang").unwrap_or(DEFAULT_LANG)
+}
+
 pub fn specs() -> Vec<CommandSpec> {
     const L: &str = "Tools › Spelling";
     vec![
-        CommandSpec::new("spell.check", "Check Spelling", L, check).params(r#"{"para": n (optional: one paragraph)}"#).pure(),
-        CommandSpec::new("spell.next", "Next Misspelling", L, next).key("Mod+;").pure(),
-        CommandSpec::new("spell.suggest", "Spelling Suggestions", L, suggest).params(r#"{"word": string, "count": n}"#).pure(),
+        CommandSpec::new("spell.check", "Check Spelling", L, check)
+            .params(r#"{"para": n (optional: one paragraph), "lang": "fr" | "en" (default "fr")}"#)
+            .pure(),
+        CommandSpec::new("spell.next", "Next Misspelling", L, next).key("Mod+;").params(r#"{"lang": "fr" | "en" (default "fr")}"#).pure(),
+        CommandSpec::new("spell.suggest", "Spelling Suggestions", L, suggest)
+            .params(r#"{"word": string, "count": n, "lang": "fr" | "en" (default "fr")}"#)
+            .pure(),
         CommandSpec::new("spell.ignore", "Ignore Word", L, ignore).params(r#"{"word": string (default: the selection)}"#).pure(),
         CommandSpec::new("spell.addWord", "Add to Dictionary", L, add_word).params(r#"{"word": string (default: the selection)}"#).pure(),
     ]
@@ -43,8 +54,13 @@ pub fn script_words(s: &Script) -> HashSet<String> {
     out
 }
 
-/// Misspellings of the script: (paragraph, start, end).
+/// Misspellings of the script in the default language: (paragraph, start, end).
 pub fn misspellings(s: &Session, only: Option<usize>) -> Vec<(usize, usize, usize)> {
+    misspellings_in(s, only, for_language(DEFAULT_LANG))
+}
+
+/// Misspellings of the script against `speller`: (paragraph, start, end).
+pub fn misspellings_in(s: &Session, only: Option<usize>, speller: &Speller) -> Vec<(usize, usize, usize)> {
     let known = script_words(&s.script);
     let ok = |w: &str| known.contains(w) || s.ignored_words.contains(w) || s.user_words.contains(w);
     let mut out = Vec::new();
@@ -52,7 +68,7 @@ pub fn misspellings(s: &Session, only: Option<usize>) -> Vec<(usize, usize, usiz
         if only.is_some_and(|o| o != i) {
             continue;
         }
-        for (a, b) in english().misspelled(&p.text, &ok) {
+        for (a, b) in speller.misspelled(&p.text, &ok) {
             out.push((i, a, b));
         }
     }
@@ -60,7 +76,7 @@ pub fn misspellings(s: &Session, only: Option<usize>) -> Vec<(usize, usize, usiz
 }
 
 fn check(s: &mut Session, v: &Value) -> CmdResult {
-    let list = misspellings(s, p::usize(v, "para"));
+    let list = misspellings_in(s, p::usize(v, "para"), for_language(lang(v)));
     Ok(json!({
         "count": list.len(),
         "misspellings": list.iter().take(5000).map(|&(i, a, b)| json!({
@@ -70,21 +86,22 @@ fn check(s: &mut Session, v: &Value) -> CmdResult {
     }))
 }
 
-fn next(s: &mut Session, _: &Value) -> CmdResult {
+fn next(s: &mut Session, v: &Value) -> CmdResult {
+    let speller = for_language(lang(v));
     let after = s.sel.ordered().1;
-    let list = misspellings(s, None);
+    let list = misspellings_in(s, None, speller);
     let hit = list.iter().find(|&&(i, a, _)| Pos::new(i, a) >= after).or_else(|| list.first()).copied();
     let (i, a, b) = hit.ok_or_else(|| CmdError::Failed("no misspellings".into()))?;
     s.sel = Selection { anchor: Pos::new(i, a), focus: Pos::new(i, b) };
     let word = s.script.para(i).and_then(|p| p.text.get(a..b)).unwrap_or("").to_string();
-    Ok(json!({"para": i, "start": a, "end": b, "word": word, "suggestions": english().suggest(&word, 8)}))
+    Ok(json!({"para": i, "start": a, "end": b, "word": word, "suggestions": speller.suggest(&word, 8)}))
 }
 
-fn suggest(s: &mut Session, v: &Value) -> CmdResult {
+fn suggest(_s: &mut Session, v: &Value) -> CmdResult {
     let word = p::req_str(v, "word")?;
     let n = p::usize(v, "count").unwrap_or(8).clamp(1, 50);
-    let _ = s;
-    Ok(json!({"word": word, "correct": english().check(word), "suggestions": english().suggest(word, n)}))
+    let speller = for_language(lang(v));
+    Ok(json!({"word": word, "correct": speller.check(word), "suggestions": speller.suggest(word, n)}))
 }
 
 /// The `word` param, or the selected text.
