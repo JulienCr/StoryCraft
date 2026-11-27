@@ -102,11 +102,27 @@ pub fn apply_text_edits(script: &mut Script, edits: &[TextEdit]) -> Result<()> {
             return invalid(format!("the script changed since the rename was planned (paragraph {})", e.para));
         }
     }
+    check_sizes(script, edits)?;
     let mut ordered: Vec<&TextEdit> = edits.iter().collect();
     ordered.sort_by_key(|e| std::cmp::Reverse((e.para, e.start)));
     for e in ordered {
         script.delete_range(Pos::new(e.para, e.start), Pos::new(e.para, e.end));
         script.insert_text(Pos::new(e.para, e.start), &e.replacement).map_err(|err| BibleError::Invalid(err.to_string()))?;
+    }
+    Ok(())
+}
+
+/// Refuse edits that would push a paragraph past the document limit, which would truncate a name silently.
+fn check_sizes(script: &Script, edits: &[TextEdit]) -> Result<()> {
+    let mut delta: BTreeMap<usize, isize> = BTreeMap::new();
+    for e in edits {
+        *delta.entry(e.para).or_default() += e.replacement.len() as isize - (e.end - e.start) as isize;
+    }
+    for (para, d) in delta {
+        let len = script.paras.get(para).map_or(0, |p| p.text.len());
+        if len.saturating_add_signed(d) > scriptcraft_doc::MAX_PARA_BYTES {
+            return invalid(format!("the rename would make paragraph {para} longer than the document allows"));
+        }
     }
     Ok(())
 }
@@ -122,6 +138,18 @@ fn restyle(hit: &str, new_name: &str) -> String {
     }
 }
 
+/// Whether the text around a hit of `old_key` spells `key`, a longer name that holds `old_key` as whole words.
+fn inside_longer_name(key: &str, old_key: &str, head: &str, rest: &str) -> bool {
+    key.match_indices(old_key).any(|(i, _)| {
+        let (before, after) = (&key[..i], &key[i + old_key.len()..]);
+        (before.is_empty() || before.ends_with(' '))
+            && (after.is_empty() || after.starts_with(' '))
+            && key.len() > old_key.len()
+            && head.ends_with(before)
+            && rest.starts_with(&key[i..])
+    })
+}
+
 impl Bible {
     fn suspicion_of(&self, text: &str, start: usize, end: usize, owner: &str, old_key: &str, old_name: &str) -> Option<Suspicion> {
         let hit = &text[start..end];
@@ -134,11 +162,10 @@ impl Bible {
         if glued(&before) || glued(&after) {
             return Some(Suspicion::HyphenCompound);
         }
-        let rest = text[start..].to_uppercase();
-        let longer = format!("{old_key} ");
+        let (head, rest) = (text[..start].to_uppercase(), text[start..].to_uppercase());
         self.aliases
             .iter()
-            .find(|(key, row)| row.character_id != owner && key.starts_with(&longer) && rest.starts_with(key.as_str()))
+            .find(|(key, row)| row.character_id != owner && inside_longer_name(key, old_key, &head, &rest))
             .map(|(_, row)| Suspicion::LongerName { character_id: row.character_id.clone() })
     }
 
@@ -202,7 +229,8 @@ impl Bible {
             .iter()
             .filter(|o| o.apply)
             .map(|o| TextEdit { para: o.para, start: o.start, end: o.end, expected: o.text.clone(), replacement: o.replacement.clone() })
-            .collect();
+            .collect::<Vec<TextEdit>>();
+        check_sizes(script, &edits)?;
 
         c.aliases.retain(|a| alias_key(a).ok().as_deref() != Some(new_key.as_str()));
         if req.keep_old_as_alias && old_key != new_key {

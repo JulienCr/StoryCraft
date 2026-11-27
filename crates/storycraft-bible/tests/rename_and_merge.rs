@@ -109,6 +109,39 @@ fn false_positives_are_flagged_and_left_alone_unless_the_author_says_otherwise()
 }
 
 #[test]
+fn a_mention_inside_a_longer_name_is_flagged_wherever_the_shorter_name_sits_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    for c in [character("c-marie", "Marie"), character("c-am", "Anne Marie")] {
+        let patches = bible.create_character(c).unwrap();
+        commit(&mut p, &mut bible, patches);
+    }
+    let script = script(&[(Element::Action, "Anne Marie entre. Marie sort.")]);
+    let req = RenameRequest { new_name: "Maria".into(), ..Default::default() };
+    let plan = bible.plan_rename("c-marie", &script, &req).unwrap();
+    let longer = Suspicion::LongerName { character_id: "c-am".into() };
+    let hits: Vec<(usize, Option<&Suspicion>)> = plan.preview.occurrences.iter().map(|o| (o.start, o.suspicion.as_ref())).collect();
+    assert_eq!(hits, [(5, Some(&longer)), (18, None)]);
+}
+
+#[test]
+fn a_rename_that_would_overflow_a_paragraph_is_refused_before_anything_is_edited() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let bible = clara_and_marc(&mut p);
+    let filler = "x".repeat(scriptcraft_doc::MAX_PARA_BYTES - "Clara ".len() - 2);
+    let mut s = script(&[(Element::Action, &format!("Clara {filler}"))]);
+    let req = RenameRequest { new_name: "Clarabelle".into(), ..Default::default() };
+    let err = bible.plan_rename("c-clara", &s, &req).unwrap_err();
+    assert!(matches!(err, BibleError::Invalid(_)), "{err}");
+
+    let edit = TextEdit { para: 0, start: 0, end: 5, expected: "Clara".into(), replacement: "Clarabelle".into() };
+    assert!(apply_text_edits(&mut s, &[edit]).is_err());
+    assert!(texts(&s)[0].starts_with("Clara x"), "the script is untouched");
+}
+
+#[test]
 fn a_rename_can_keep_the_old_name_as_an_alias_and_refuses_a_name_that_is_taken() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = new_project(dir.path());
