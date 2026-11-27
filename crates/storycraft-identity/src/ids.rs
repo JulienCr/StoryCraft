@@ -43,6 +43,12 @@ impl Fingerprint {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// A fingerprint read back from a store: `None` unless it is `v1:` and 64 lowercase hex digits.
+    pub fn parse(s: &str) -> Option<Self> {
+        let hex = s.strip_prefix("v1:")?;
+        (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).then(|| Fingerprint(s.to_string()))
+    }
 }
 
 impl fmt::Display for Fingerprint {

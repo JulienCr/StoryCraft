@@ -7,11 +7,16 @@
 mod complete;
 mod event;
 mod ids;
+mod reconcile;
 
 use scriptcraft_doc::{BlockId, Element, Script};
 
 pub use event::{Ambiguity, Cause, ConflictKind, Event, EventKind, MappedBlock, Mapping, Retirement, Revival, Tombstone};
 pub use ids::{CounterGen, Fingerprint, IdGen, SceneId, SeqGen, Uuid7Gen};
+pub use reconcile::{
+    Correspondence, Counts, MergeGuess, Move, Reconciled, Reconciliation, Resolution, Review, SavedBlock, SavedMapping, Signature, SplitGuess,
+    normalize, reconcile,
+};
 
 use ids::{IdMap, IdSet};
 
