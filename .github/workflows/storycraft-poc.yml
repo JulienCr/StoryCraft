@@ -1,0 +1,35 @@
+name: StoryCraft — ScriptCraft foundation probe
+
+on:
+  push:
+    branches:
+      - 'poc/**'
+    paths:
+      - '.gitmodules'
+      - 'prototype/**'
+      - 'poc/**'
+      - '.github/workflows/storycraft-poc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify upstream pin
+        run: |
+          test "$(git -C prototype/scriptcraft rev-parse HEAD)" = "fce1d3c57a1964742d989d6488df638fc97f089d"
+      - name: Test upstream parser, document and pagination crates
+        run: |
+          cargo test --manifest-path prototype/scriptcraft/Cargo.toml \
+            -p scriptcraft-doc -p scriptcraft-fountain -p scriptcraft-layout
+      - name: Run StoryCraft feasibility tests
+        run: cargo test --manifest-path poc/scriptcraft-probe/Cargo.toml
