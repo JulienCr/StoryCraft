@@ -299,3 +299,30 @@ La prochaine étape naturelle est un **POC de l'éditeur et du modèle Fountain*
 ---
 
 _À enrichir au fil des découvertes. Toute évolution notable doit indiquer la décision, sa raison et ce qui reste incertain._
+
+
+## Addendum — 27/11/2026 : découverte de ScriptCraft
+
+**Modification notable à l'hypothèse d'architecture** : pendant l'étude des crates Craft et du moteur WordCraft, nous avons identifié [`NoJuanNobody/scriptcraft`](https://github.com/NoJuanNobody/scriptcraft), une application **spécialisée scénarisation, native Rust/egui, open source**. Elle couvre déjà Fountain, FDX, PDF, mise en page scénaristique, Navigator, index cards, tags/révisions, CLI/MCP.
+
+**Orientation recommandée désormais :** évaluer **prioritairement un fork/import de ScriptCraft comme moteur d'édition**, avant d'envisager d'extraire WordCraft ou de développer le nôtre. `craft-libs` reste utile, mais son adoption doit être **sélective** à cause du décalage actuel des versions egui (`ScriptCraft 0.36` contre `craft-libs/WordCraft 0.37`).
+
+```mermaid
+flowchart LR
+   Core["ScriptCraft\néditeur & commandes"] --> ID["StoryCraft\nIDs et ancres stables"]
+   ID --> Bible["Bible, notes, faits"]
+   Bible --> AI["IA dramaturgique"]
+   AI --> Reader["theatre-reader\nlecture & répétitions"]
+   Craft["craft-libs\nservices à intégrer au besoin"] -.-> Core
+```
+
+**Limitations importantes relevées dans le code :**
+
+- Les scènes de ScriptCraft référencent des **indices de paragraphes**, pas des UUID persistants : une couche d'identités / ancres durables est nécessaire pour la bible, les notes et l'IA.
+- Le parseur Fountain ne préserve **pas** tout le texte source à l'identique (Boneyard générique retiré, certains marqueurs ignorés, métadonnées de production non exportées). Un sidecar et des tests lossless/sémantiques s'imposent. [`fountain-syntax`](https://docs.rs/fountain-syntax/latest/fountain_syntax/) est une piste complémentaire pour conserver le source.
+- La qualité de l'implémentation et des releases **n'a pas été testée dans notre environnement**.
+- Le dépôt StoryCraft est actuellement **privé** ; un import Git avec conservation de l'historique et remote `upstream` paraît mieux adapté qu'un fork public GitHub. **Aucune copie du code amont n'a encore été effectuée.**
+
+**Livrables de l'étude :** [01 — craft-libs](studies/01-CRAFT-LIBS.md), [02 — WordCraft](studies/02-WORDCRAFT.md), [03 — ScriptCraft](studies/03-SCRIPTCRAFT.md) et [04 — protocole du POC](studies/04-STRATEGIE-POC.md).
+
+**Impact sur la suite :** le premier prototype devra d'abord éprouver ScriptCraft (build, édition française, pagination et export), puis ajouter **ID stables + une fiche de personnage + une proposition IA en diff**. Les autres hypothèses du pré-cadrage restent utiles, mais sont subordonnées à cet essai.
