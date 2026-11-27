@@ -9,6 +9,9 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'crates/**'
+      - 'apps/**'
+      - 'xtask/**'
+      - '.cargo/**'
       - 'poc/**'
       - '.github/workflows/storycraft-poc.yml'
   pull_request:
@@ -16,23 +19,59 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'crates/**'
+      - 'apps/**'
+      - 'xtask/**'
+      - '.cargo/**'
       - 'poc/**'
       - '.github/workflows/storycraft-poc.yml'
   workflow_dispatch:
 
+concurrency:
+  group: storycraft-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+  # Set but empty: isolated, so no test ever writes a real settings profile on a runner.
+  SCRIPTCRAFT_CONFIG_DIR: ""
+
 jobs:
-  rust-core:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  build-test:
+    name: Build and test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: System libraries for the window and GPU stack
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libudev-dev \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
       - uses: dtolnay/rust-toolchain@stable
-      - name: Test imported screenplay core
-        run: cargo test --locked -p scriptcraft-doc -p scriptcraft-fountain -p scriptcraft-layout
-      - name: Test StoryCraft Fountain and scene identities
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            poc/scriptcraft-probe
+            poc/project-spike
+      # --workspace picks up every crate added later (e.g. crates/storycraft-corpus).
+      - name: Build everything (apps, tests, examples)
+        run: cargo build --locked --workspace --all-targets
+      - name: Test the workspace
+        run: cargo test --locked --workspace
+      - name: Test StoryCraft Fountain and scene identities (probe)
         run: cargo test --locked --manifest-path poc/scriptcraft-probe/Cargo.toml
+      - name: Test the project package spike (ADR-003)
+        run: cargo test --locked --manifest-path poc/project-spike/Cargo.toml
