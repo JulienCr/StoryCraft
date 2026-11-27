@@ -200,6 +200,19 @@ fn rewrite(kind: RewriteKind, units: Range<usize>, text_range: Range<usize>) -> 
     RewrittenBlock { kind, units, text_range }
 }
 
+/// Every boneyard of `s` (the private board block aside), line terminators unified, in order.
+/// An unclosed one counts up to the end of the text.
+fn boneyard_texts(s: &str) -> Vec<String> {
+    let board = regions::board_range(s);
+    let mut out: Vec<String> = regions::scan(s)
+        .iter()
+        .filter(|r| r.kind == RegionKind::Boneyard && board.as_ref().is_none_or(|b| b.start != r.range.start))
+        .map(|r| text::to_lf(&s[r.range.clone()]))
+        .collect();
+    out.sort();
+    out
+}
+
 fn first_terminator(s: &str) -> &str {
     text::lines(s).first().map_or("", |l| text::terminator(&s[l.clone()]))
 }
@@ -321,6 +334,10 @@ impl SourceDoc {
     fn verify(&self, cand: Candidate, edited: &Script) -> Result<Candidate, PatchError> {
         script_eq(&parse(&cand.text), edited)
             .map_err(|e| PatchError::Unverified(format!("the patched text does not read back as the edited script: {e}")))?;
+        // Boneyards are not in the script, so reading back cannot tell that one disappeared.
+        if boneyard_texts(&self.text) != boneyard_texts(&cand.text) {
+            return Err(PatchError::Unverified("the patch would add, drop or change a boneyard".into()));
+        }
         Ok(cand)
     }
 
