@@ -19,6 +19,8 @@ L’objectif n’est **pas** un chatbot qui écrit à la place de l’auteur : l
 | **WordCraft / craft-libs** | Rust + egui, UI native, composants de pages/révisions, architecture par commandes pilotables par agents |
 | **theatre-reader** | Compatibilité Fountain, lecture comédien, TTS multi-rôles, répétitions et annotations |
 
+**POC actif :** branche [`poc/scriptcraft-foundation`](https://github.com/JulienCr/StoryCraft/tree/poc/scriptcraft-foundation) — upstream ScriptCraft figé en submodule, tests Rust, deux fichiers Fountain et [workflow CI](https://github.com/JulienCr/StoryCraft/actions/workflows/storycraft-poc.yml). Voir [les instructions POC](poc/README.md) et [le journal de bootstrap](docs/studies/05-BOOTSTRAP-POC.md). **Il s'agit d'une préparation de POC, pas encore d'un fork du code.**
+
 ➡️ **[Études techniques (ScriptCraft, craft-libs, WordCraft)](docs/studies/README.md)** · **[Pré-cadrage Mermaid](docs/PRE-CADRAGE.md)** · **[Galerie de captures](docs/references/README.md)** · **[Inventaire des fonctionnalités](docs/FEATURES.md)**
 
 ### Orientation technique actualisée (27/11/2026)

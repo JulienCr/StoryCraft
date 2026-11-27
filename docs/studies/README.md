@@ -11,6 +11,7 @@
 | [02 — WordCraft](02-WORDCRAFT.md) | Cartographie du moteur d'édition, pagination et couplages | Ressource technique, désormais solution de repli |
 | [03 — ScriptCraft](03-SCRIPTCRAFT.md) | Couverture des besoins, code réel, limites Fountain, licences, architecture de fork | **Candidat principal** à l'import dans StoryCraft |
 | [04 — stratégie de POC](04-STRATEGIE-POC.md) | Protocole de validation, critères de décision, matrices d'essais | Tester la base puis les IDs stables et la bible, avant spec détaillée |
+| [05 — bootstrap POC](05-BOOTSTRAP-POC.md) | Submodule amont figé, tests Rust ciblés, fixture FR et CI | Branche de validation exécutable ; aucun fork/import source encore |
 
 ## Arbitrage actuel
 
