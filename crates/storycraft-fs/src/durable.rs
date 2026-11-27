@@ -51,12 +51,13 @@ impl std::error::Error for WriteError {}
 /// Test seam (`fault-injection` feature): stop `atomic_write` after a stage, like a crash.
 #[cfg(feature = "fault-injection")]
 pub mod fault {
-    use std::cell::Cell;
+    use std::cell::RefCell;
+    use std::path::Path;
 
     use super::Stage;
 
     thread_local! {
-        static CRASH_AFTER: Cell<Option<Stage>> = const { Cell::new(None) };
+        static CRASH_AFTER: RefCell<Option<(Stage, Option<String>)>> = const { RefCell::new(None) };
     }
 
     /// Ends the injected fault when dropped.
@@ -64,25 +65,35 @@ pub mod fault {
 
     impl Drop for Guard {
         fn drop(&mut self) {
-            CRASH_AFTER.with(|c| c.set(None));
+            CRASH_AFTER.with(|c| *c.borrow_mut() = None);
         }
     }
 
-    /// Make the next `atomic_write` on this thread fail right after `stage`, leaving its
-    /// temporary file behind as a killed process would.
+    /// Make every `atomic_write` on this thread fail right after `stage`, leaving its temporary
+    /// file behind as a killed process would.
     pub fn crash_after(stage: Stage) -> Guard {
-        CRASH_AFTER.with(|c| c.set(Some(stage)));
+        CRASH_AFTER.with(|c| *c.borrow_mut() = Some((stage, None)));
         Guard
     }
 
-    pub(super) fn hit(stage: Stage) -> bool {
-        CRASH_AFTER.with(|c| c.get() == Some(stage))
+    /// Like [`crash_after`], for the writes whose target file name is `name` only.
+    pub fn crash_after_on(stage: Stage, name: &str) -> Guard {
+        CRASH_AFTER.with(|c| *c.borrow_mut() = Some((stage, Some(name.to_string()))));
+        Guard
+    }
+
+    pub(super) fn hit(stage: Stage, path: &Path) -> bool {
+        CRASH_AFTER.with(|c| {
+            c.borrow().as_ref().is_some_and(|(s, name)| {
+                *s == stage && name.as_deref().is_none_or(|n| path.file_name().and_then(|f| f.to_str()) == Some(n))
+            })
+        })
     }
 }
 
 #[cfg(feature = "fault-injection")]
 fn crashed(stage: Stage, path: &Path) -> Result<(), WriteError> {
-    if fault::hit(stage) {
+    if fault::hit(stage, path) {
         return Err(WriteError::Io { path: path.to_path_buf(), source: io::Error::other(format!("injected crash after {stage:?}")) });
     }
     Ok(())

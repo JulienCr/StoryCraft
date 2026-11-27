@@ -13,6 +13,7 @@ pub mod cmd;
 pub mod collab;
 pub mod compare;
 pub mod dictation;
+pub mod fountain_file;
 pub mod io;
 pub mod reports;
 pub mod sample;
@@ -164,6 +165,8 @@ mod tests;
 mod tests_annot;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_collab;
+#[cfg(test)]
+mod tests_fountain;
 #[cfg(test)]
 mod tests_import;
 #[cfg(test)]

@@ -79,6 +79,12 @@ pub struct Session {
     pub collab: crate::collab::Collab,
     /// Who is writing: the author of tracked changes (the app sets it from its preferences).
     pub author: String,
+    /// The Fountain file the script came from: what the next save patches (ADR-002).
+    pub source: Option<crate::fountain_file::Source>,
+    /// An open or save waiting for the author's answer; the app shows a dialog for it.
+    pub pending: Option<crate::fountain_file::Pending>,
+    /// Where originals are kept before a lossy save; `None` = a folder next to the file.
+    pub pristine_dir: Option<PathBuf>,
 }
 
 impl Session {
@@ -105,6 +111,9 @@ impl Session {
             revision: 0,
             collab: Default::default(),
             author: String::new(),
+            source: None,
+            pending: None,
+            pristine_dir: None,
         };
         let _ = s.script.normalize();
         s
@@ -127,6 +136,8 @@ impl Session {
         self.dirty = false;
         self.goal_x = None;
         self.pending_style = None;
+        self.source = None;
+        self.pending = None;
     }
 
     /// The pagination of the current script (cached until the next change).

@@ -119,7 +119,7 @@ fn fdx(s: &mut Session, _: &Value) -> CmdResult {
 
 fn set_fountain(s: &mut Session, v: &Value) -> CmdResult {
     let text = p::req_str(v, "text")?;
-    s.script = scriptcraft_fountain::parse(text);
+    crate::fountain_file::set_text(s, text);
     s.sel = crate::Selection::default();
     Ok(json!({"paragraphs": s.script.paras.len()}))
 }
