@@ -531,11 +531,7 @@ impl Script {
     /// Same content, whatever the paragraph identities (see [`Para::same_content`]).
     pub fn same_content(&self, o: &Script) -> bool {
         let Script { title, paras, settings, structure_tail, board } = self;
-        *title == o.title
-            && *settings == o.settings
-            && *structure_tail == o.structure_tail
-            && *board == o.board
-            && same_paras(paras, &o.paras)
+        *title == o.title && *settings == o.settings && *structure_tail == o.structure_tail && *board == o.board && same_paras(paras, &o.paras)
     }
 
     /// The identity of paragraph `i`.

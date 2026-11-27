@@ -64,13 +64,14 @@ fn a_recovery_file_written_before_the_field_existed_still_reads() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Consequence to know: a recovery file with one malformed id is dropped as corrupt, whole.
+/// One malformed id does not cost the autosave: the paragraph loads without an id.
 #[test]
-fn one_malformed_id_makes_the_whole_recovery_file_unreadable() {
+fn one_malformed_id_does_not_make_the_recovery_file_unreadable() {
     let dir = scratch("bad");
     std::fs::create_dir_all(&dir).unwrap();
     let bad = r#"{"path":null,"saved_at":1,"script":{"title":{},"paras":[{"element":"action","text":"Hello.","id":"oops"}]}}"#;
     std::fs::write(dir.join(RECOVERY), bad).unwrap();
-    assert!(read_recovery(&dir).is_none());
+    let r = read_recovery(&dir).expect("the file still reads");
+    assert_eq!((r.script.paras.len(), r.script.paras[0].id), (1, None));
     let _ = std::fs::remove_dir_all(&dir);
 }

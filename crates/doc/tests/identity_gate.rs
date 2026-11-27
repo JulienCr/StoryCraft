@@ -81,13 +81,14 @@ fn ids_survive_a_json_round_trip_as_strings() {
     assert_eq!(ids(&back), ids(&s));
 }
 
-/// Consequence to know: one malformed id rejects the whole document, it is not dropped.
+/// A malformed id is dropped: the paragraph and the rest of the document load.
 #[test]
-fn a_malformed_id_rejects_the_whole_document() {
-    let bad = r#"{"title":{},"paras":[{"element":"action","text":"x","id":"not-an-id"}]}"#;
-    assert!(serde_json::from_str::<Script>(bad).is_err());
-    let number = r#"{"title":{},"paras":[{"element":"action","text":"x","id":42}]}"#;
-    assert!(serde_json::from_str::<Script>(number).is_err());
+fn a_malformed_id_loads_as_no_id_and_does_not_reject_the_document() {
+    for id in [r#""not-an-id""#, "42"] {
+        let bad = format!(r#"{{"title":{{}},"paras":[{{"element":"action","text":"x","id":{id}}},{{"element":"action","text":"y"}}]}}"#);
+        let s: Script = serde_json::from_str(&bad).unwrap();
+        assert_eq!((s.paras.len(), s.paras[0].text.as_str(), s.paras[0].id), (2, "x", None), "{id}");
+    }
 }
 
 // ---- identity rules ----
@@ -195,7 +196,7 @@ fn normalize_does_not_deduplicate_or_mint_ids() {
     let mut empty = Script { paras: Vec::new(), ..sample() };
     empty.normalize().unwrap();
     assert_eq!(empty.paras.len(), 1);
-    assert_eq!(empty.paras[0].id.is_some(), cfg!(feature = "stamp-new"), "normalize adds an id only through Para::new under the test hook");
+    assert!(empty.paras[0].id.is_none(), "normalize adds a paragraph without an id: minting is the session's job");
 }
 
 fn marks(s: &Script) -> Vec<Vec<scriptcraft_doc::RevMark>> {

@@ -252,7 +252,10 @@ fn join_keeps_the_first_block_and_tombstones_the_second_as_merged() {
     assert!(!after.contains(&before[2]));
     let t = s.identity.tombstone(before[2]).expect("the absorbed block is retired");
     assert_eq!(t.reason, storycraft_identity::Retirement::MergedInto { into: before[1], at_byte: first_len });
-    assert!(count_events(&s, 1).contains(&EventKind::Merged { absorbed: before[2], into: before[1], at_byte: first_len }), "merge event carries the offset");
+    assert!(
+        count_events(&s, 1).contains(&EventKind::Merged { absorbed: before[2], into: before[1], at_byte: first_len }),
+        "merge event carries the offset"
+    );
     assert_valid(&s);
 }
 
@@ -654,12 +657,14 @@ fn rejecting_a_tracked_join_revives_the_absorbed_block() {
 
 // ---- ambiguity and history ----
 
-/// A test-only command that clones paragraph 1 right after itself, as an unmanaged clone path would.
-fn clone_registry() -> Arc<Registry> {
+/// The catalogue plus a test-only command that clones the caret's paragraph right after itself,
+/// as an unmanaged clone path would.
+pub(crate) fn clone_registry() -> Arc<Registry> {
     let mut specs = cmd::registry().all().to_vec();
     specs.push(CommandSpec::new("test.cloneBlock", "x", "x", |s, _| {
-        let p = s.script.paras[1].clone();
-        s.script.paras.insert(2, p);
+        let i = s.sel.focus.para.min(s.script.paras.len() - 1);
+        let p = s.script.paras[i].clone();
+        s.script.paras.insert(i + 1, p);
         Ok(json!({}))
     }));
     Arc::new(Registry::new(specs))
@@ -671,12 +676,16 @@ fn an_uninstrumented_clone_path_is_resolved_by_context_or_flagged() {
     s.registry = clone_registry();
     let before = ids(&s.script);
     let n = s.identity_events().len();
+    caret(&mut s, 1, 0);
     run(&mut s, "test.cloneBlock", json!({}));
     assert_valid(&s);
     let after = ids(&s.script);
     assert_ne!(after[1], after[2]);
     let ev = count_events(&s, n);
-    assert!(ev.iter().any(|e| matches!(e, EventKind::Ambiguous { old: Some(o), .. } if *o == before[1])), "adjacent identical copies cannot be told apart: {ev:?}");
+    assert!(
+        ev.iter().any(|e| matches!(e, EventKind::Ambiguous { old: Some(o), .. } if *o == before[1])),
+        "adjacent identical copies cannot be told apart: {ev:?}"
+    );
     assert!(s.identity.is_retired(before[1]), "the original id is retained as a tombstone");
     assert!(!after.contains(&before[1]));
 }
@@ -704,6 +713,7 @@ fn undoing_an_ambiguous_clone_restores_the_original_ids() {
     let mut s = session();
     s.registry = clone_registry();
     let before = ids(&s.script);
+    caret(&mut s, 1, 0);
     run(&mut s, "test.cloneBlock", json!({}));
     let cloned = ids(&s.script);
     assert!(!cloned.contains(&before[1]), "ambiguity: neither copy keeps the id");
@@ -798,4 +808,26 @@ fn history_cause_is_trusted() {
     new.paras[2].id = Some(BlockId(0xabc));
     s.identity.complete(&mut old, &mut new, Cause::History);
     assert_eq!(new.paras[2].id, Some(BlockId(0xabc)), "an id restored from history is adopted, never refused");
+}
+
+/// ADR-004 will complete once over a whole undo group: the pair may span several commands.
+#[test]
+fn one_completion_over_several_commands_at_once_stays_consistent() {
+    let mut s = session();
+    let mut old = s.script.clone();
+    let before = ids(&old);
+    let mut new = old.clone();
+    new.split(Pos::new(1, 4), Element::Action).unwrap();
+    new.delete_range(Pos::new(6, 0), Pos::new(9, 2));
+    new.move_scene(0, 2).unwrap();
+    new.paras.insert(3, Para::new(Element::Action, "Pasted raw."));
+    s.identity.complete(&mut old, &mut new, Cause::Command);
+    let after = ids(&new);
+    let unique: HashSet<_> = after.iter().collect();
+    assert_eq!(unique.len(), after.len());
+    for gone in before.iter().filter(|b| !after.contains(b)) {
+        assert!(s.identity.is_retired(*gone), "{gone}");
+    }
+    assert!(after.iter().all(|a| !s.identity.is_retired(*a)));
+    assert!(s.identity.attention().next().is_none(), "{:?}", events(&s));
 }

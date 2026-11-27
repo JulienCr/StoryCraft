@@ -7,9 +7,9 @@ use std::collections::{HashMap, HashSet};
 
 use scriptcraft_doc::{BlockId, Para, Script};
 
+use crate::Identity;
 use crate::event::{Ambiguity, Cause, ConflictKind, EventKind, Retirement, Revival, Tombstone};
 use crate::ids::{Fingerprint, IdMap, IdSet};
-use crate::Identity;
 
 fn same_id(a: &Para, b: &Para) -> bool {
     matches!((a.id, b.id), (Some(x), Some(y)) if x == y)
@@ -130,8 +130,8 @@ impl Identity {
         let mut order: Vec<BlockId> = Vec::new();
         let mut groups: IdMap<Vec<usize>> = IdMap::default();
         let mut pending: Vec<(usize, Why)> = Vec::new();
-        for k in pre..ne {
-            match new.paras[k].id {
+        for (k, p) in new.paras.iter().enumerate().take(ne).skip(pre) {
+            match p.id {
                 None => pending.push((k, Why::Missing)),
                 Some(id) => groups
                     .entry(id)
@@ -193,10 +193,10 @@ impl Identity {
         self.match_by_content(old, new, &pending, &gone, &keep, &ambiguous_ids, &mut assign, &mut hits);
         let mut taken: IdSet = assign.values().map(|v| v.0).collect();
         for &(k, _) in &pending {
-            if !assign.contains_key(&k) {
+            if let std::collections::hash_map::Entry::Vacant(e) = assign.entry(k) {
                 let id = self.fresh(&taken);
                 taken.insert(id);
-                assign.insert(k, (id, Source::Fresh));
+                e.insert((id, Source::Fresh));
             }
         }
         for (&k, &(id, _)) in &assign {
@@ -209,7 +209,8 @@ impl Identity {
         let mut ev: Vec<EventKind> = Vec::new();
         ev.extend(adopted.iter().map(|&id| EventKind::Adopted { id }));
         ev.extend(revived.iter().map(|&(id, how)| EventKind::Revived { id, how }));
-        let fresh_missing: Vec<usize> = pending.iter().filter(|(k, w)| matches!(w, Why::Missing) && assign[k].1 == Source::Fresh).map(|p| p.0).collect();
+        let fresh_missing: Vec<usize> =
+            pending.iter().filter(|(k, w)| matches!(w, Why::Missing) && assign[k].1 == Source::Fresh).map(|p| p.0).collect();
         for &(k, why) in &pending {
             let (id, src) = assign[&k];
             match (src, why) {
@@ -378,6 +379,12 @@ impl Identity {
     }
 }
 
+/// A text cut down from, or grown out of, the other (capitals aside) is an edit of it.
+fn related(a: &str, b: &str) -> bool {
+    let (a, b) = (a.to_lowercase(), b.to_lowercase());
+    a.contains(&b) || b.contains(&a)
+}
+
 /// The finished window: both scripts and how their indices line up.
 struct View<'a> {
     old: &'a Script,
@@ -448,7 +455,9 @@ impl View<'_> {
                 let Some(id) = np[m].id else { continue };
                 // No kept block before it to cut: the empty block is the head of the one after.
                 let moved_down = np[m].text.is_empty()
-                    && np.get(m + 1).is_some_and(|q| !q.text.is_empty() && self.old_of_new(m + 1).is_some_and(|nj| self.old.paras[nj].text == q.text));
+                    && np
+                        .get(m + 1)
+                        .is_some_and(|q| !q.text.is_empty() && self.old_of_new(m + 1).is_some_and(|nj| self.old.paras[nj].text == q.text));
                 match np.get(m + 1).and_then(|q| q.id) {
                     Some(tail) if moved_down => ev.push(EventKind::Split { from: tail, head: id, tail, at_byte: 0 }),
                     _ => ev.push(EventKind::Created { id }),
@@ -467,7 +476,8 @@ impl View<'_> {
                 let ns = self.new_of_old(sj)?;
                 let n = &self.new.paras[ns];
                 let want = if before { format!("{}{}", s.text, y.text) } else { format!("{}{}", y.text, s.text) };
-                (n.id == s.id && n.text == want).then(|| Retirement::MergedInto { into: s.id.unwrap_or(BlockId(0)), at_byte: if before { s.text.len() } else { 0 } })
+                (n.id == s.id && n.text == want)
+                    .then(|| Retirement::MergedInto { into: s.id.unwrap_or(BlockId(0)), at_byte: if before { s.text.len() } else { 0 } })
             };
             if let Some(r) = j.checked_sub(1).and_then(|sj| into(sj, true)).or_else(|| into(j + 1, false)) {
                 return r;
@@ -476,13 +486,15 @@ impl View<'_> {
         Retirement::Deleted
     }
 
-    /// Flag a block that took exactly the text of a different block that is gone or changed.
+    /// Flag a block that took exactly the text of a different block that is gone or changed,
+    /// with a text unrelated to its own.
     fn audit(&self, ev: &mut Vec<EventKind>) {
         let mut by_text: HashMap<&str, Vec<BlockId>> = HashMap::new();
         let mut changed: Vec<(BlockId, usize)> = Vec::new();
         for (&id, &j) in self.old_pos {
             let Some(&k) = self.new_pos.get(&id).filter(|_| self.keep.contains(&id)) else { continue };
-            if self.old.paras[j].text != self.new.paras[k].text {
+            let (o, n) = (&self.old.paras[j].text, &self.new.paras[k].text);
+            if o != n && !related(o, n) {
                 changed.push((id, k));
             }
         }

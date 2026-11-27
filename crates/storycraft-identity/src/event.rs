@@ -32,7 +32,10 @@ pub enum Revival {
 pub enum Retirement {
     Deleted,
     /// Its text was absorbed by `into`, starting at byte `at_byte` of the survivor.
-    MergedInto { into: BlockId, at_byte: usize },
+    MergedInto {
+        into: BlockId,
+        at_byte: usize,
+    },
     /// Its copies could not be told apart: see the matching [`Ambiguity`].
     Ambiguous,
 }
@@ -52,39 +55,79 @@ pub enum ConflictKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum EventKind {
     /// A document was opened: `count` paragraphs got their first id.
-    Stamped { count: usize },
+    Stamped {
+        count: usize,
+    },
     /// A new block. Also what Enter at offset 0 logs when the block above is empty.
-    Created { id: BlockId },
+    Created {
+        id: BlockId,
+    },
     /// `from` was cut at `at_byte`: `head` holds the start of the text, `tail` the rest. One of
     /// the two is `from`. Cutting a block at its end and pressing Enter at the start of the next
     /// one give the same document: both are logged as a cut at the end, unless there is no block
     /// before the new one, which is then logged as a cut of the next block at offset 0.
-    Split { from: BlockId, head: BlockId, tail: BlockId, at_byte: usize },
+    Split {
+        from: BlockId,
+        head: BlockId,
+        tail: BlockId,
+        at_byte: usize,
+    },
     /// `absorbed` was joined into `into`, whose text now has the absorbed text at `at_byte`.
-    Merged { absorbed: BlockId, into: BlockId, at_byte: usize },
-    Deleted { id: BlockId },
-    Revived { id: BlockId, how: Revival },
+    Merged {
+        absorbed: BlockId,
+        into: BlockId,
+        at_byte: usize,
+    },
+    Deleted {
+        id: BlockId,
+    },
+    Revived {
+        id: BlockId,
+        how: Revival,
+    },
     /// A block that vanished with its content and came back unchanged, matched by content and
     /// position (a script replaced wholesale, `document.setFountain`).
-    Reconciled { id: BlockId },
+    Reconciled {
+        id: BlockId,
+    },
     /// Several candidates fit and none was picked: `candidates` are the live blocks that now
     /// stand for `old`, or the retired blocks a paragraph could have been. Needs attention.
-    Ambiguous { old: Option<BlockId>, candidates: Vec<BlockId> },
+    Ambiguous {
+        old: Option<BlockId>,
+        candidates: Vec<BlockId>,
+    },
     /// An id the document never had (another document's clipboard) was refused for `fresh`.
     /// Needs attention.
-    Foreign { refused: BlockId, fresh: BlockId },
+    Foreign {
+        refused: BlockId,
+        fresh: BlockId,
+    },
     /// An id of this document appeared twice; `id` stayed where it was, the copy got `fresh`.
-    Duplicate { id: BlockId, fresh: BlockId },
+    Duplicate {
+        id: BlockId,
+        fresh: BlockId,
+    },
     /// An id from a collaborator or from history that the registry did not know.
-    Adopted { id: BlockId },
+    Adopted {
+        id: BlockId,
+    },
     /// Something the identity rules should have prevented. Needs attention.
-    Conflict { id: BlockId, other: Option<BlockId>, kind: ConflictKind },
+    Conflict {
+        id: BlockId,
+        other: Option<BlockId>,
+        kind: ConflictKind,
+    },
     /// A paragraph arrived without an id in a document where others have one (a recovery file
     /// with a malformed id, a collaboration replay). It got `fresh`. Needs attention.
-    MissingIdOnLoad { para: usize, fresh: BlockId },
+    MissingIdOnLoad {
+        para: usize,
+        fresh: BlockId,
+    },
     /// Paragraphs were found without a usable id between two commands (the script was edited
     /// outside `Session::run`) and stamped late. Needs attention.
-    LateStamp { count: usize },
+    LateStamp {
+        count: usize,
+    },
 }
 
 impl EventKind {

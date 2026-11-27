@@ -166,11 +166,13 @@ mod tests_annot;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_collab;
 #[cfg(test)]
-mod tests_identity;
-#[cfg(test)]
 mod tests_fountain;
 #[cfg(test)]
 mod tests_graphemes;
+#[cfg(test)]
+mod tests_identity;
+#[cfg(test)]
+mod tests_identity_prop;
 #[cfg(test)]
 mod tests_import;
 #[cfg(test)]
