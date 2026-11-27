@@ -26,7 +26,7 @@
 //! same scene, and scene numbers print in both margins.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
-use scriptcraft_doc::{Element, Paper, Pos, Script, Span, character_name};
+use scriptcraft_doc::{Element, Paper, Pos, Script, Span, character_name, next_grapheme};
 use scriptcraft_geom::{BASELINE, CHAR_W, LINE_H, TOP, chars_between, inch};
 
 mod decorate;
@@ -300,10 +300,22 @@ fn col_of(l: &Line, off: usize) -> usize {
 
 fn pos_at_x(l: &Line, x: f32) -> Pos {
     let para = l.para.unwrap_or(0);
-    let col = ((x - l.x) / CHAR_W).round();
-    let col = if col.is_finite() && col > 0.0 { col as usize } else { 0 };
-    let off = l.text.char_indices().nth(col).map_or(l.text.len(), |(i, _)| i);
-    Pos::new(para, l.start + off)
+    let want = (x - l.x) / CHAR_W;
+    let want = if want.is_finite() && want > 0.0 { want } else { 0.0 };
+    // Nearest grapheme boundary by column distance, later one on a tie (matches the old rounding).
+    let (mut off, mut col, mut best) = (0, 0usize, f32::INFINITY);
+    let mut at = 0;
+    while (col as f32 - want).abs() <= best {
+        best = (col as f32 - want).abs();
+        at = off;
+        let next = next_grapheme(&l.text, off);
+        if next == off {
+            break;
+        }
+        col += l.text[off..next].chars().count();
+        off = next;
+    }
+    Pos::new(para, l.start + at)
 }
 
 /// Greedy word wrap at `width` characters: byte ranges of each line (spaces at the breaks belong
