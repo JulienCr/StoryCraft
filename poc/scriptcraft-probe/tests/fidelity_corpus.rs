@@ -137,8 +137,8 @@ macro_rules! fidelity_rows {
                 "INT. A\n\ncafe\u{301} caf\u{e9} \u{1F600}\n" => "INT. A\n\ncafe\u{301} caf\u{e9} \u{1F600}\n", ["cafe\u{301}"];
             dropped_private_use_and_control_characters: Dropped,
                 "INT. A\n\na\u{e000}b\u{b}c\u{7f}d\n" => "INT. A\n\nabcd\n", ["\u{e000}", "\u{b}", "\u{7f}"];
-            semantic_loss_leading_bom_turns_heading_into_forced_action: SemanticLoss,
-                "\u{feff}INT. A\n\nAction\n" => "!\u{feff}INT. A\n\nAction\n", ["INT. A"];
+            normalized_leading_bom_is_dropped_by_parse: Normalized,
+                "\u{feff}INT. A\n\nAction\n" => "INT. A\n\nAction\n", ["INT. A"];
 
             // Emphasis.
             lossless_balanced_emphasis_and_escapes: Lossless,
