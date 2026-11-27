@@ -91,13 +91,23 @@ pub enum PackError {
     TooLarge { bytes: usize, max: usize },
     #[error("too many spans: {count} (limit {max})")]
     TooManySpans { count: usize, max: usize },
-    #[error("block {0} contains hidden control characters (Unicode tags or bidi overrides)")]
+    #[error("block {0} contains hidden control characters (tags, zero-width or bidi controls)")]
     HiddenCharacters(String),
 }
 
-/// True for characters used to smuggle invisible instructions: Unicode tag block and bidi overrides/isolates.
+/// True for characters that hide or reorder text: Unicode tags, zero-width and invisible operators, bidi marks,
+/// overrides and isolates, BOM. Refused in both directions; a ZWJ emoji sequence in a block is refused too (ADR-005).
 pub fn has_hidden_controls(text: &str) -> bool {
-    text.chars().any(|c| matches!(c, '\u{E0000}'..='\u{E007F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'))
+    text.chars().any(|c| {
+        matches!(c,
+            '\u{E0000}'..='\u{E007F}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{061C}'
+            | '\u{FEFF}')
+    })
 }
 
 pub struct PackBuilder<'a> {

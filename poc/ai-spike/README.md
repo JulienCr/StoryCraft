@@ -19,5 +19,8 @@ cargo clippy --locked --manifest-path poc/ai-spike/Cargo.toml --all-targets -- -
 | `claude_cli` | Adaptateur `claude -p` : détection, arguments, environnement, processus borné |
 | `sim` | Fournisseur simulé |
 | `bin/fake_claude` | Faux CLI : `--version`, `--help`, scénarios (sortie enregistrée, sommeil, inondation, code de sortie) |
+| `bin/provider_probe` | Assistant de test : exécute le chemin du fournisseur dans un processus dont l'environnement réel contient des secrets |
+
+`mutation-check.py` rejoue des mutations d'une ligne et vérifie que chacune fait échouer un test (à la main, arbre propre, pas en CI).
 
 Les enveloppes de `tests/fixtures/` sont **synthétiques** : écrites d'après la forme documentée du JSON de `claude -p`, pas capturées lors d'un appel réel (voir ADR-005, risque R1).

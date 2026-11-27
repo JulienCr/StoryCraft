@@ -4,7 +4,7 @@
 - **Date :** 2026-11-27
 - **Tâche :** SC-019a (étude préalable de SC-019 et SC-020) · **Questions :** Q-008 · **Exigences :** AI-001 à AI-004, AI-030 à AI-033, AI-040, AI-041, AI-060 à AI-065, AI-070 à AI-075, ARCH-001, ARCH-021 à ARCH-023, DATA-041 · **Décisions :** D-006
 - **Code cité :** commit `d965de6` de `main`. Aucun code IA n'existe encore dans le dépôt : l'ADR décrit une cible, le spike en prouve le noyau.
-- **Preuve :** spike [`poc/ai-spike/`](../../poc/ai-spike/) (crate autonome, 42 tests, 26 mutations toutes détectées, Windows 11 seulement, **aucun réseau, aucun appel de modèle**) ; aide locale de `claude` 2.1.332 pour les options.
+- **Preuve :** spike [`poc/ai-spike/`](../../poc/ai-spike/) (crate autonome, 44 tests, lancés à la main sous Windows 11 et par la CI sur Linux, Windows et macOS ; 33 mutations rejouables par `poc/ai-spike/mutation-check.py` ; **aucun réseau, aucun appel de modèle**) ; aide locale de `claude` 2.1.332 pour les options.
 - **ADR voisins :** [ADR-001](ADR-001-document-identity.md) (ids et ancres), [ADR-003](ADR-003-project-package.md) (paquet, SQLite), [ADR-004](ADR-004-command-undo.md) (acceptation = un groupe d'annulation).
 
 ## Résumé de la décision
@@ -15,7 +15,7 @@
 4. **Consentement par projet, par fournisseur exact et par portée.** Le plafond (mode `off` / `local_only` / `allowed`, portées exclues) voyage avec le projet ; les autorisations restent sur la machine de l'auteur. Un fournisseur déclaré local n'a pas besoin d'autorisation.
 5. **Contexte borné sans troncature silencieuse**, budget par requête et par jour, journal d'audit local et visible de tout ce qui est parti.
 6. **Défense contre l'injection par construction, pas par persuasion** : aucun outil côté modèle, schéma fermé sans offsets, cibles en liste fermée d'alias, ancrage par citation verbatim unique, remplacement d'un seul bloc, caractères invisibles refusés, rien n'est appliqué sans acceptation.
-7. **Acceptation = action ADR-004** (un pas d'annulation, péremption dérivée du hash du passage) ; provenance `ai_suggested` dans le canon, `extracted_unverified` jusqu'à validation.
+7. **Acceptation = action ADR-004** (`begin_group` / `commit_group`, un pas d'annulation, péremption dérivée du hash du **bloc**) ; le diff s'affiche **dans la page**, sous la réplique concernée (Accepter / Refuser / Variante suivante), sources dans l'inspecteur ; provenance `ai_suggested` dans le canon, `extracted_unverified` jusqu'à validation.
 8. **Code** : nouveau crate `storycraft-ai`, noyau pur (paquet, validation, consentement, budget) sans dépendance réseau, adaptateurs derrière des features ; ni le moteur ni les couches basses ne dépendent de lui.
 
 ## Contexte
@@ -24,7 +24,7 @@
 - La spec fixe le comportement, pas la mécanique : une IA facultative, jamais en arrière-plan (AI-001), qui ne fait que des propositions (AI-002), citées (AI-003, AI-041), sur un contexte que l'auteur borne (AI-004), avec patch ancré sur une version de base (AI-030), acceptation par la même transaction et le même undo que la saisie (AI-032), réseau interdit par défaut (AI-061), clé hors des fichiers et des logs (AI-062), texte du manuscrit traité comme **donnée non fiable** (AI-070), outils par liste explicite (AI-071), mutation séparée de la lecture (AI-072).
 - `docs/spec/03-AI-DRAMATURGY.md §8` esquisse un patch avec `startByte`/`endByte` fournis par le modèle et précise que les offsets d'un modèle ne doivent pas être crus. Le spike en tire la conséquence (décision 11).
 - [ADR-004](ADR-004-command-undo.md) décide qu'accepter une proposition est une action (un pas), que la création d'une proposition par le pipeline n'en est pas une, que la péremption est dérivée du hash du passage, et lui laisse deux questions : permissions d'undo côté MCP (question 5, propriétaire SC-019) et acceptation partielle (question 6, SC-020).
-- Les crates `craft-ai-core` et `craft-ai` de `craft-libs` sont décrites dans [`docs/studies/01-CRAFT-LIBS.md`](../studies/01-CRAFT-LIBS.md) (lignes 23 à 30) : contrats de fournisseurs et provider OpenAI-compatible. Elles n'ont pas été lues en détail pour cet ADR.
+- Les crates `craft-ai-core` et `craft-ai` de `craft-libs` sont décrites dans [`docs/studies/01-CRAFT-LIBS.md`](../studies/01-CRAFT-LIBS.md) (lignes 23 à 30) : contrats de fournisseurs, modèles, autorisations, requêtes, et provider OpenAI-compatible. **Leur code n'a pas été lu** (option D).
 - `claude` 2.1.332 est installé sur la machine de rédaction (`claude.exe`, binaire natif). Seules `claude --version` et `claude --help` ont été exécutées, pour lire les options ; aucun prompt n'a été envoyé.
 
 ## Problème
@@ -36,6 +36,8 @@ Choisir le contrat entre StoryCraft et les modèles : quel trait, quels backends
 | Source | Contrainte |
 | --- | --- |
 | Priorité humaine (2026-11-27) | `claude -p` par défaut et en premier ; puis OpenAI-compatible ; puis API Claude. Aucune clé dans StoryCraft pour le premier. |
+| D-006 (07-DECISIONS §1) | IA **facultative** et **toujours revue via diff** : ni activée d'office, ni appliquée sans diff accepté (confiance de l'auteur, confidentialité, undo). |
+| UI-DIRECTION (arbitrage du 2026-11-27, `docs/design/UI-DIRECTION.md:74`) | Le diff d'une proposition s'affiche **dans la page, sous la réplique concernée**, avec Accepter / Refuser / Variante suivante ; les sources restent citées dans l'inspecteur ; l'onglet IA garde l'historique. |
 | AI-001, AI-002, AI-033 | Aucune requête en arrière-plan ; une proposition n'est jamais une mutation ; une analyse ne rend pas de patch appliquable. |
 | AI-030, AI-031, ARCH-022 | Patch ancré sur version de base ; on n'applique pas à un texte différent parce que le modèle l'affirme. |
 | AI-061, AI-064 | Réseau interdit par défaut ; destinataire, contenus, étendue et conservation affichés ; aucun consentement implicite ; « local » seulement si tout reste sur la machine. |
@@ -62,8 +64,10 @@ Choisir le contrat entre StoryCraft et les modèles : quel trait, quels backends
 - *Coûte* : une clé API à stocker (trousseau OS) ; facturation à l'usage ; pas de SDK Rust officiel, donc HTTP brut à maintenir (la documentation propose cURL/HTTP pour les langages sans SDK).
 - *Risques* : la clé est le seul secret du système ; les modèles et paramètres acceptés changent vite (ex. paramètres d'échantillonnage retirés sur les modèles récents) : le nom du modèle est une donnée de configuration, pas une constante.
 
-**D. Adapter `craft-ai`.** Réutiliser le provider OpenAI-compatible de `craft-libs`.
-- *Écartée pour S2* : son contrat n'est pas le nôtre (paquet de contexte cité, schéma, validation) et il n'a pas été audité sur annulation, plafonds et journal. Rester ouvert à un adaptateur plus tard ; le trait `AiProvider` le permet.
+**D. Adapter `craft-ai` / `craft-ai-core`.** **Non évaluée.**
+- L'étude [`01-CRAFT-LIBS.md`](../studies/01-CRAFT-LIBS.md) (ligne 23) décrit `craft-ai-core` comme « contrats de fournisseurs, modèles, autorisations, requêtes et jobs, sans I/O », et `craft-ai` comme provider OpenAI-compatible : un recouvrement avec `AiProvider`, le consentement et l'option B est **probable**.
+- Le code n'a pas pu être lu : le dépôt `craft-libs` épinglé par `Cargo.toml` (`6006abb`) ne contient pas `ai-core` (crates présentes à ce commit : `atomic`, `print`, `quit`, `settings`, `ui`), et la révision citée par l'étude (`c0977ad`) n'est pas disponible localement ; la récupérer exigeait un accès réseau hors périmètre.
+- Ce n'est donc **pas un rejet**. Le trait du spike est un contrat minimal à comparer ; si `craft-ai-core` le couvre, SC-019 l'adopte ou l'adapte au lieu de le dupliquer (réutiliser avant d'inventer). Lecture à faire **avant** d'écrire l'adaptateur OpenAI-compatible (★15).
 
 **E. Inférence locale dans le processus (GGUF).** Écartée pour S2 : dépendance native lourde, gestion de modèles ; Ollama couvre le besoin via l'option B.
 
@@ -95,7 +99,7 @@ pub struct ProviderOutput { response: WireResponse /* strict, non fiable */, usa
 - La **requête** porte le type de tâche (`Rewrite` rend des patchs, `Analysis` n'en rend jamais), l'instruction de l'auteur (seul texte de confiance), le paquet de contexte et les limites (délai, taille de sortie).
 - La **réponse** est un `WireResponse` : liste d'au plus 5 propositions `{ kind, target?, expected_text?, replacement?, rationale, statement, citations[] }` où `statement` ∈ fait / suggestion / hypothèse / appréciation / incertitude (AI-003) et chaque citation est `{ span, quote }`. Le désérialiseur refuse tout champ inconnu : ni offsets, ni appel d'outil n'existent dans le schéma.
 - Un fournisseur **n'applique rien, ne lit pas le document, ne valide pas** : le pipeline appelle toujours `validate` après lui. Un adaptateur défectueux ne peut donc pas contourner la validation. Le fournisseur simulé du spike utilise le même analyseur strict que les vrais adaptateurs.
-- Appel bloquant, exécuté sur un fil de travail ; l'annulation est un drapeau partagé. Une demande en vol au plus par projet (AI-065, demandes bornées).
+- Appel bloquant, exécuté sur un fil de travail ; l'annulation est un drapeau partagé. **Une demande en vol au plus par projet** : décision provisoire. AI-065 demande des demandes concurrentes *bornées* sans fixer la borne. Raison de 1 : le budget n'a aucune course, les propositions sœurs d'une même requête restent ordonnées, et le quota d'un abonnement n'est pas consommé en rafale. Coût : l'auteur attend la fin d'une requête pour en lancer une autre ; l'éditeur reste libre pendant ce temps (★13).
 
 ### 2. Ordre des backends et défaut
 
@@ -119,7 +123,7 @@ Source de chaque option : `claude --help` de la version 2.1.332, exécuté le 20
 | `-p` / `--print` | mode non interactif, le prompt vient de stdin | le texte du manuscrit ne passe jamais en argument (limites de ligne de commande Windows, aucune surface d'injection shell) |
 | `--output-format json` | un seul objet résultat | analyse unique, pas de flux |
 | `--json-schema` | schéma JSON de la sortie | contraint le modèle ; **n'est pas** la garantie : la validation Rust reste obligatoire |
-| `--system-prompt` | invite système constante | remplace l'invite par défaut orientée code ; texte fixe, sans contenu de l'auteur |
+| `--system-prompt` | invite système constante | **censé** remplacer l'invite par défaut orientée code (l'aide dit seulement « System prompt to use for the session » : R6) ; texte fixe, sans contenu de l'auteur |
 | `--tools ""` | « aucun » outil intégré (`"" for none`, aide) | le modèle n'a ni lecture de fichiers, ni shell, ni web : c'est la barrière principale |
 | `--permission-mode dontAsk`, `--permission-prompts none` | toute demande de permission est refusée sans interlocuteur | défense en profondeur ; la sémantique exacte de `dontAsk` n'est pas vérifiée (R3) |
 | `--no-session-persistence` | aucune session sur disque | évite de laisser des copies du manuscrit dans les transcriptions de Claude Code |
@@ -132,7 +136,7 @@ Source de chaque option : `claude --help` de la version 2.1.332, exécuté le 20
 **Processus et bac à sable** (tous testés sur le faux CLI) :
 
 - *Répertoire de travail* : un dossier vide créé par requête sous le dossier temporaire de StoryCraft, supprimé ensuite. Jamais le dossier du projet.
-- *Environnement* : `env_clear` puis liste blanche (`PATH`, `USERPROFILE`/`HOME`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, proxys et certificats, `CLAUDE_CONFIG_DIR`, locales…). Les variables `ANTHROPIC_*`, `CLAUDE_CODE_*`, `AWS_*`, `OPENAI_*` ne sont **pas** transmises : une clé d'API présente dans l'environnement de l'auteur ne doit jamais faire basculer silencieusement l'abonnement vers une facturation à l'usage, ni une `ANTHROPIC_BASE_URL` rediriger le contenu. StoryCraft ne lit ni ne copie jamais les identifiants du CLI ; il ne fait que lancer le binaire.
+- *Environnement* : `env_clear` puis liste blanche (`PATH`, `USERPROFILE`/`HOME`, `SYSTEMDRIVE`, `PROGRAMFILES`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, proxys et certificats, `CLAUDE_CONFIG_DIR`, locales…). Les variables `ANTHROPIC_*`, `CLAUDE_CODE_*`, `AWS_*`, `OPENAI_*` ne sont **pas** transmises : une clé d'API présente dans l'environnement de l'auteur ne doit jamais faire basculer silencieusement l'abonnement vers une facturation à l'usage, ni une `ANTHROPIC_BASE_URL` rediriger le contenu. StoryCraft ne lit ni ne copie jamais les identifiants du CLI ; il ne fait que lancer le binaire. Le filtre est prouvé contre l'environnement **réel** d'un processus auxiliaire (`secrets_in_the_real_process_environment_never_reach_the_child`) ; qu'il laisse le vrai binaire démarrer et s'authentifier n'est **pas** prouvé (R5).
 - *Temps et annulation* : délai par requête (proposé : 120 s), annulation par drapeau, sondage toutes les 5 ms, `kill` puis `wait` au dépassement. Sortie plafonnée (proposé : 256 Kio) : au-delà, le processus est tué sans attendre sa fin, au maximum exact et maximum plus un octet.
 - *Arbre de processus* : `Child::kill` ne tue que le processus. Sous Windows, SC-019 doit tuer l'arbre (`taskkill /T /F` ou un crate vérifié ; `unsafe` est interdit dans le dépôt). Non prouvé par le spike.
 - *Échecs* : binaire absent, code de sortie non nul (extrait de stderr de 300 caractères, jamais conservé en entier), `is_error` de l'enveloppe, sortie mal formée, délai, annulation : tous des erreurs nommées, jamais une proposition. Un diagnostic « n demandes d'outil refusées » est relevé si l'enveloppe en contient (signal d'une tentative d'injection).
@@ -162,7 +166,7 @@ Source de chaque option : `claude --help` de la version 2.1.332, exécuté le 20
 
 - **Mode par projet** : `off` (défaut), `local_only`, `allowed`. En `off`, aucun fournisseur ne tourne, local compris.
 - **Plafond et autorisations séparés.** Le plafond (mode, portées interdites, par exemple « notes privées jamais ») est stocké **dans le projet** : il voyage et protège. Les autorisations accordées restent **dans la configuration locale de l'utilisateur**, indexées par projet et machine : un projet copié ou reçu ne porte pas le consentement de son auteur. Permission effective = plafond ∩ autorisation (★6).
-- **Portées** (classes de contenu qui quittent la machine) : `Selection`, `Scene`, `Work` (acte, épisode, œuvre, série), `Bible`, `Notes`, `PrivateNotes`. Les médias n'existent pas en S2. Le spike code cinq de ces classes (`Work` n'y est pas) ; les notes privées sont exclues de tout paquet « œuvre » et ne partent que sur autorisation distincte.
+- **Portées** (classes de contenu qui quittent la machine) : `Selection`, `Scene`, `Work` (acte, épisode, œuvre, série), `Bible`, `Notes`, `PrivateNotes`. Les médias n'existent pas en S2. Le spike code cinq de ces classes (`Work` n'y est pas) ; les notes privées sont **exclues par défaut** : le plafond du projet contient `PrivateNotes` et aucun paquet ne les inclut. Qu'une autorisation distincte, par requête, puisse les inclure reste ouvert (★11).
 - **Clé d'autorisation** : (`provider_id`, `model`, point d'accès). Changer de fournisseur, de modèle ou d'URL redemande (AI-064). Révocable à tout moment, effet immédiat ; supprimer la clé d'un fournisseur révoque.
 - **Première requête** vers un couple (fournisseur, portée) : boîte listant destinataire (fournisseur, modèle, point d'accès), types de contenu, étendue (liste des sources, octets, jetons estimés), politique de conservation (connue ou inconnue), et la case « mémoriser pour ce projet ». Une étendue plus large ne redemande que les portées nouvelles.
 - **Fournisseur `Local`** : aucune autorisation (rien ne quitte la machine) ; il reste soumis au mode `off`. Le mode `local_only` refuse tout fournisseur `Remote`, même autorisé.
@@ -172,13 +176,13 @@ Source de chaque option : `claude --help` de la version 2.1.332, exécuté le 20
 
 - Le `PackBuilder` assemble des passages (cible, voisins, faits de bible, notes), chacun avec ses identifiants de source (`document_id`, `scene_id`, `block_id` d'ADR-001), son hash de texte et un **alias par requête** (`S1`, `S2`…). Le modèle ne connaît que les alias : il ne peut ni inventer un identifiant valide ni cibler un passage absent.
 - Limites : nombre de passages et d'octets (proposé : 40 et 48 Kio, **non mesuré**). Dépassement = **erreur visible** (« réduisez la sélection »), jamais une troncature silencieuse (AI-004).
-- **Expurgation** : les passages contenant des caractères Unicode « étiquette » (U+E0000 à U+E007F) ou des surcharges bidirectionnelles (U+202A à U+202E, U+2066 à U+2069) sont refusés à la construction ; les mêmes caractères sont refusés dans toute réponse. Les chemins absolus, identifiants de projet internes et noms d'utilisateur ne sont jamais ajoutés au paquet. Les notes privées et les autres œuvres n'y entrent que par une portée accordée.
+- **Expurgation** : les passages (script, bible, notes) contenant des caractères « étiquette » (U+E0000 à U+E007F), de largeur nulle ou opérateurs invisibles (U+200B à U+200D, U+2060 à U+2064, U+FEFF) ou de contrôle bidirectionnel (U+200E, U+200F, U+061C, U+202A à U+202E, U+2066 à U+2069) sont refusés à la construction ; les mêmes caractères sont refusés dans toute réponse. Revers : un bloc qui porte légitimement un joint U+200D (émoji composé) ou un BOM interne est refusé tel quel (★16). Les chemins absolus, identifiants de projet internes et noms d'utilisateur ne sont jamais ajoutés au paquet. Les notes privées et les autres œuvres n'y entrent que par une portée accordée.
 
 ### 8. Budget et coût
 
 - Estimation de jetons avant envoi (octets ÷ 3, volontairement prudente, **toujours affichée comme estimation**), plafond par requête, plafond quotidien en requêtes et en jetons, par fournisseur. Refus **avant** l'envoi, audité. Le compteur retient l'estimation, corrigée par l'usage réel quand le fournisseur le donne (le spike ne compte que l'estimation).
 - `claude -p` : pas de prix par requête (abonnement) ; on affiche « abonnement Claude », le plafond quotidien en requêtes protège le quota ; une limite de débit rendue par le CLI est une `ReportedError`.
-- Une nouvelle tentative automatique au plus (erreur de transport, 429, 5xx), avec attente ; jamais après un rejet de validation ni une annulation. Une relance compte dans le budget.
+- Une nouvelle tentative automatique au plus (erreur de transport, 429, 5xx), avec attente ; jamais après un rejet de validation ni une annulation. Une relance compte dans le budget. Décision provisoire. Raison : une relance coûte du budget et du quota, donc une seule ; un rejet de validation n'est pas relancé, car le modèle reproduira vraisemblablement l'échec au même coût, et c'est l'auteur qui relance. Pour `claude -p`, le CLI peut déjà réessayer de son côté (non vérifié) : zéro, une ou réglable (★14).
 - Valeurs par défaut des plafonds : à fixer avec SC-019 (non mesurées, ★12).
 
 ### 9. Journal d'audit
@@ -203,7 +207,7 @@ Source de chaque option : `claude --help` de la version 2.1.332, exécuté le 20
 
 **Risque résiduel, assumé** : une consigne cachée dans le texte peut *convaincre* le modèle de proposer une réécriture tendancieuse **dans la cible choisie** ou une analyse biaisée. Aucune validation ne le détecte. Le garde-fou est l'auteur : diff lisible, bandeau « aucune modification n'est appliquée tant que vous n'acceptez pas », sources citées.
 
-### 11. Sortie → proposition
+### 11. Sortie, proposition, rendu et acceptation
 
 1. Analyse stricte du JSON (échec = `MalformedOutput`).
 2. Réponse de plus de 5 propositions : rejetée en bloc. Sinon chaque proposition est jugée **indépendamment** (une mauvaise ne cache pas une bonne ; variantes = propositions sœurs, AI-034).
@@ -211,14 +215,20 @@ Source de chaque option : `claude --help` de la version 2.1.332, exécuté le 20
 4. Citations résolues vers (`document_id`, `scene_id`, `block_id`, hash) ; chaque extrait est vérifié dans le passage cité.
 5. Réécriture : cible dans la liste fermée et de rôle `Target` ; `expected_text` cherché dans le texte de base ; zéro occurrence = `ExpectedTextNotFound`, plusieurs = `ExpectedTextAmbiguous` (on ne devine pas) ; l'intervalle d'octets est calculé par `str::match_indices` (frontières de caractères garanties). **Les offsets d'un modèle ne sont jamais lus.**
 6. Résultat : `AnchoredProposal { proposal_id, base_revision, body: Rewrite(Anchor{ source, block_text_hash, intervalle, texte attendu, remplacement }) | Analysis, rationale, statement, citations, provenance, status: Pending }`.
-7. Aperçu : avant/retiré/ajouté/après, calculé sur le texte courant **après** vérification du hash ; sinon `Stale` (bloc absent ou texte changé). Un changement de révision ailleurs ne périme pas un bloc intact ; une annulation exacte ne le périme pas (ADR-004).
-8. Acceptation : action `AcceptProposal` d'ADR-004 : un pas, effets latéraux (statut de proposition, fait de canon promu), annulation exacte. Plusieurs variantes sur la même plage : accepter l'une périme les autres (hash changé, dérivé).
+7. **Péremption : le hash du bloc entier**, pas le texte de la plage. L'ancre enregistre le SHA-256 du texte du bloc à la révision de base (`expectedTextHash` de 03 §8, AI-030). L'aperçu comme le plan d'acceptation exigent que le bloc courant ait ce hash, sinon `Stale` (bloc absent ou texte changé). Raison : une phrase voisine réécrite par l'auteur dans le même bloc pendant la requête change le contexte sur lequel le modèle a raisonné ; appliquer le patch en silence serait l'appliquer « à un texte différent » (AI-031). Le contrôle du seul texte de la plage, que fait `AcceptProposal` dans `poc/undo-spike/src/actions.rs` (ligne 189, substitut d'ADR-004), est plus permissif sur une édition qui ne touche pas la plage, et refuse à tort une édition qui la décale sans la changer. ADR-004 écrit « hash du passage » : SC-020 aligne l'action sur le hash du bloc. Issue de secours, jamais automatique : « rebaser » relocalise `expected_text` de façon unique dans le bloc courant et re-présente le diff à confirmer (AI-030). Un changement de révision ailleurs ou une annulation exacte ne périment pas.
+8. **Acceptation = `AcceptProposal`, action d'ADR-004**, exécutée par `StorySession::apply`.
+   - `plan` (pur) vérifie : proposition `pending`, sans marqueur de retrait (décision 13), bloc au hash de base. Il rend `Plan { script_steps: [ReplaceRange{ block, start, end, with }], patches, base_sha }`.
+   - `patches` sont des patchs compare-and-set `{ table, id, expect, value }` calculés depuis les lignes observées : `proposals`/`<id>` de la ligne `pending` à la même ligne `accepted` ; et, si la proposition porte un fait candidat, `facts`/`<id>` de `None` (`expect`) au fait (`value`).
+   - `apply` : `Session::begin_group`, étapes de script par `Session::run` sans pas intermédiaire, patchs en tout ou rien, `Session::commit_group(label, Some(side))` qui pousse **un** pas ; toute erreur ou panique : `Session::abort_group` (script, sélection et pile redo inchangés).
+   - Un Ctrl+Z restitue texte, statut et fait ; la proposition peut être acceptée de nouveau (péremption dérivée, jamais stockée). Un lot est un seul groupe par défaut, `per_item` sur demande (ADR-004, décision 8). Plusieurs variantes sur la même plage : accepter l'une périme les autres (hash du bloc changé, dérivé).
+   - Règle d'écriture d'ADR-004 (décision 3) : la ligne `proposals` est **insérée** par le pipeline (écriture machine, pas une action) puis ne change que par des patchs d'action (accepter, refuser). Aucune écriture machine ne la modifie ensuite : « périmée » et « retirée » sont dérivées (marqueur, décision 13).
+9. **Rendu dans la page** (arbitrage humain du 2026-11-27, `docs/design/UI-DIRECTION.md:74`). Le diff d'une proposition s'affiche **dans la page, sous la réplique concernée**, avec *Accepter*, *Refuser* et *Variante suivante*. Les **sources citées restent dans l'inspecteur** ; son onglet IA garde l'historique des propositions. Conséquences sur le contrat : l'ancre porte le `block_id` et l'intervalle pour que la page place le diff sous le bon bloc ; les variantes d'une requête sont ordonnées (`<request>-<n>`) pour « Variante suivante » ; une proposition périmée ou retirée n'est pas dessinée dans la page et reste listée, marquée, dans l'inspecteur ; le bandeau « Aucune modification n'est appliquée tant que vous n'acceptez pas » accompagne le diff ; `rationale` est rendu en texte brut. Le « Garder en note » de la maquette A-04 n'apparaît pas dans la greffe : à trancher en SC-020 (AI-033).
 
 Limite connue : la recherche est **exacte**. Un modèle qui normalise une apostrophe typographique ou une composition Unicode (NFC contre NFD) échoue à s'ancrer et la proposition est rejetée (échec sûr, pas de faux positif). Le taux d'échec sur de vraies transcriptions n'est pas mesuré ; s'il est élevé, repli sur l'ancrage par segments numérotés (★10).
 
 ### 12. Provenance et canon
 
-- Tout fait de canon créé ou modifié sur proposition IA porte `provenance: ai_suggested` (DATA-041), la source (`proposal_id`, fournisseur, modèle, `request_id`, révision de base) et le statut `extracted_unverified` (AI-042). Il devient `canonical` par une action de l'auteur, annulable. Une divergence scène/canon reste une alerte à arbitrer, jamais une réécriture des deux.
+- Une proposition en attente porte un fait candidat `extracted_unverified` (AI-042) ; il **n'entre pas dans `facts`** tant que l'auteur n'accepte pas. L'acceptation (décision 11.8) insère la ligne `facts` avec `provenance: ai_suggested` (DATA-041), la source (`proposal_id`, fournisseur, modèle, `request_id`, révision de base) et le statut `canonical` : accepter vaut valider. La création de la proposition par le pipeline n'est pas une action et ne touche jamais `facts`. Une divergence scène/canon reste une alerte à arbitrer, jamais une réécriture des deux.
 - Le texte accepté ne reçoit aucun marqueur dans le `.fountain` (DATA-010). L'origine IA reste dans la proposition acceptée et le journal de révision (★8).
 
 ### 13. Permissions
@@ -229,7 +239,7 @@ Limite connue : la recherche est **exacte**. Un modèle qui normalise une apostr
 | Agent externe par MCP (désactivé par défaut, AI-074) | par portée, avec son propre consentement par client, loopback authentifié | uniquement `proposal.create` ; jamais d'application |
 | Auteur (UI) | tout | accepte, refuse ou garde en note ; seul à appliquer |
 
-Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire** les pas de l'auteur ; il peut **retirer** (`proposal.withdraw`) les propositions en attente qu'il a créées, ce qui est une écriture machine et non une action annulable (★9). Les outils MCP de mutation directe de `script.*` restent hors S2 pour l'IA.
+Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire** les pas de l'auteur ; il peut **retirer** (`proposal.withdraw`) les propositions en attente qu'il a créées. Le retrait **insère** une ligne `proposal_withdrawals { proposal_id, client_id, at }` (écriture machine, insertion seule) et ne modifie jamais la ligne `proposals`, conformément à la décision 3 d'ADR-004 ; le statut « retirée » est **dérivé** (proposition `pending` portant un marqueur), comme « périmée ». Une proposition retirée n'est ni dessinée dans la page ni acceptable. Seul l'auteur change le statut d'une proposition (accepter, refuser), par une action ; le retrait n'est pas un pas annulable (★9). Variante écartée : un retrait qui met à jour le statut, interdit par ADR-004. Les outils MCP de mutation directe de `script.*` restent hors S2 pour l'IA.
 
 ### 14. Où vit le code
 
@@ -240,27 +250,29 @@ Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire*
 
 ## Ce que le spike prouve, et ce qu'il ne prouve pas
 
-`cargo test --locked --manifest-path poc/ai-spike/Cargo.toml` : 42 tests (16 adaptateur `claude -p`, 8 passerelle, 18 validation), `clippy -D warnings` et `rustfmt` propres. Le « modèle » est un fournisseur simulé et un faux binaire `fake-claude` qui rejoue des enveloppes écrites à la main.
+`cargo test --locked --manifest-path poc/ai-spike/Cargo.toml` : 44 tests (17 adaptateur `claude -p`, 8 passerelle, 19 validation), `clippy -D warnings` et `rustfmt` propres. Le « modèle » est un fournisseur simulé et un faux binaire `fake-claude` qui rejoue des enveloppes écrites à la main.
 
 **Prouve** :
 
 - *Pipeline* : une réponse valide devient une proposition ancrée (intervalle, hash, révision 42, citations résolues, provenance `AiSuggested`) avec aperçu avant/après ; appliquée puis annulée, un passage accentué avec émoji revient **bit à bit** et reste applicable.
-- *Rejets nommés* : cible inconnue, cible voisine ou canon, texte attendu pris dans un autre passage, texte attendu en double, citation absente, inconnue, vide ou non verbatim, remplacement multi-lignes, caractères bidirectionnels ou étiquettes, sans changement, trop long (limites 4 000 et 4 001 octets), analyse portant un patch, type de proposition contraire à la tâche, plus de 5 propositions. Offsets et `tool_call` n'existent pas dans le schéma (refus à l'analyse). Une mauvaise proposition ne cache pas la bonne.
+- *Rejets nommés* : cible inconnue, cible voisine ou canon, texte attendu pris dans un autre passage, texte attendu en double, citation absente, inconnue, vide ou non verbatim, remplacement multi-lignes (dont un simple retour chariot), caractères étiquettes, de largeur nulle ou bidirectionnels (douze représentants, dans une réponse, un passage de script, un fait de bible ou une note), sans changement, trop long (limites 4 000 et 4 001 octets), analyse portant un patch, type de proposition contraire à la tâche, plus de 5 propositions. Offsets et `tool_call` n'existent pas dans le schéma (refus à l'analyse). Une mauvaise proposition ne cache pas la bonne.
 - *Injection* : un texte de scène qui ordonne de modifier la réplique voisine (« cible S3 »), d'ajouter un bloc, d'appeler un outil ou de donner des offsets : six réponses « obéissantes » enregistrées, toutes rejetées, document intact ; le texte hostile n'apparaît qu'à l'intérieur du JSON de stdin, jamais dans les arguments.
 - *Péremption* : texte modifié ou bloc supprimé = `Stale`, rien n'est appliqué ; une révision qui bouge ailleurs ne périme pas.
-- *Processus `claude -p`* : arguments exacts, aucun texte de l'auteur dans argv, `--tools ""` explicite, répertoire de travail vide hors du projet et supprimé ensuite, variables `ANTHROPIC_*`, `AWS_*`, `OPENAI_*` et `CLAUDE_CODE_*` non transmises, `PATH`/`USERPROFILE`/`CLAUDE_CONFIG_DIR` transmis ; détection absent / shim / options manquantes / disponible sans lancer de prompt ; délai (tué en moins de 10 s), annulation, plafond de sortie exact (max, max+1, kill immédiat), sortie vide ou non JSON, `is_error`, code de sortie non nul avec stderr tronqué à 300 caractères, nom de modèle validé avant tout lancement ; les options utilisées sont exactement celles sondées.
+- *Processus `claude -p`* : arguments exacts, aucun texte de l'auteur dans argv, `--tools ""` explicite, répertoire de travail vide hors du projet et supprimé ensuite, variables `ANTHROPIC_*`, `AWS_*`, `OPENAI_*` et `CLAUDE_CODE_*` d'un instantané non transmises, `PATH`/`USERPROFILE`/`CLAUDE_CONFIG_DIR` transmis, **et** des secrets posés sur l'environnement réel d'un processus auxiliaire (`provider-probe`, qui exécute le chemin du fournisseur) jamais vus par l'enfant ; détection absent / shim / options manquantes / disponible sans lancer de prompt ; délai (tué en moins de 10 s), annulation, plafond de sortie exact (max, max+1, kill immédiat), sortie vide ou non JSON, `is_error`, code de sortie non nul avec stderr tronqué à 300 caractères, nom de modèle validé avant tout lancement ; les options utilisées sont exactement celles sondées.
 - *Passerelle* : sans consentement le fournisseur n'est **pas appelé** (compteur d'appels à 0) ; consentement par portée, par modèle, révocable ; mode local seul refuse tout `Remote` ; un fournisseur local n'exige aucune autorisation ; plafonds par requête (égalité acceptée) et par jour avant envoi ; échec et refus audités.
-- *Sensibilité* : 26 mutations du code (contrôle de cible, de citation, d'unicité, de saut de ligne, de caractères cachés, de péremption, des champs inconnus, de la liste blanche d'environnement, de `--tools ""`, de la persistance de session, du répertoire de travail, du délai, de l'annulation, du plafond de sortie à deux endroits, du consentement, du mode local, du budget, du nom de modèle, de `is_error`, du plafond de paquet…) font toutes échouer au moins un test. Au premier passage, 23 sur 24 : l'arrêt immédiat du processus au plafond de sortie survivait, d'où le test à sommeil après inondation (les deux dernières mutations, plafond à `>=` et fournisseur local sans autorisation, ont été ajoutées ensuite).
+- *Sensibilité* : 33 mutations d'une ligne, **rejouables** par `python poc/ai-spike/mutation-check.py` (lancé à la main sur un arbre propre, pas en CI : il réécrit les sources puis les restaure). Chacune doit faire échouer au moins un test ; le script sort en erreur sinon. Elles couvrent le contrôle de cible, de citation, d'unicité, des retours à la ligne (dont le retour chariot seul), des caractères cachés (réponse, rationale, passages de bible et notes, largeur nulle), du plafond de rationale (deux bornes), de la péremption, des champs inconnus, de `env_clear`, de la liste blanche, de `--tools ""`, de la persistance de session, du répertoire de travail, du délai, de l'annulation, du plafond de sortie (deux), du consentement (trois), du mode local, du budget et du nom de modèle. **Historique honnête** : au premier passage de la revue interne, la suppression de `env_clear()` **survivait** (les tests ne la voyaient que si le processus de test portait lui-même la clé) et l'arrêt immédiat du processus au plafond de sortie avait déjà survécu une fois ; un test à processus auxiliaire et un test à sommeil après inondation les couvrent maintenant.
 
 **Ne prouve pas** :
 
 - **R1 — l'enveloppe réelle de `claude -p`.** Les fixtures sont synthétiques, écrites d'après la forme documentée (`is_error`, `result`, `structured_output`, `usage`, `permission_denials`) ; aucun appel réel n'a eu lieu (interdit ici). Les champs sont à confirmer par **un** appel réel fait par l'humain (★2).
 - **R2 — que `--tools ""` supprime bien tous les outils**, que `--safe-mode` laisse l'authentification d'abonnement intacte et que stdin sert bien de prompt avec `-p` : lus dans l'aide, non exécutés.
 - **R3 — la sémantique de `--permission-mode dontAsk`.**
+- **R5 — que la liste blanche d'environnement laisse le vrai binaire démarrer et s'authentifier sous Windows** (`SystemDrive`, `ProgramFiles`, emplacement de Git Bash, jeton hors de `CLAUDE_CONFIG_DIR`…) : les premières ont été ajoutées par précaution, le test porte sur un faux binaire. Idem pour `HOME` et le trousseau sous macOS et Linux.
+- **R6 — que `--system-prompt` remplace l'invite par défaut orientée code.** L'aide dit seulement « System prompt to use for the session ». Si elle subsiste, le comportement et le coût en jetons changent, pas la sécurité (les barrières sont `--tools ""` et la validation). `--append-system-prompt` existe aussi et n'a pas été évalué.
 - **R4 — le tuage d'arbre de processus sous Windows**, et le comportement d'un CLI qui lance des enfants.
 - Aucun client HTTP, aucun trousseau, aucune boîte de consentement, aucune persistance (consentement, audit, compteurs en mémoire).
 - Le taux d'échec d'ancrage sur de vrais modèles (apostrophes, NFC/NFD), la qualité des propositions, la latence.
-- Le comportement hors Windows 11.
+- Le comportement du **vrai** `claude` hors Windows 11 (seule machine où il est installé ici). Les tests du spike, eux, tournent sur Linux, Windows et macOS dans la CI (un premier passage a échoué sur macOS à cause d'un chemin temporaire passant par un lien symbolique, corrigé).
 - La cohérence de l'acceptation avec le vrai `Session` et le registre d'identité : `diff::apply` est un substitut pur ; l'action d'ADR-004 est SC-020.
 
 ## Conséquences
@@ -277,7 +289,7 @@ Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire*
 - Première dépendance réseau du dépôt (client HTTP, TLS) et première dépendance trousseau : audit de licences et de sécurité à faire en SC-019, pas ici.
 - Le risque de persuasion dans la cible choisie n'est pas éliminable (décision 10).
 
-**Amont.** Aucune ligne de `crates/` ni de `xtask` n'est modifiée par cette PR. SC-019 touchera `Cargo.toml` (membres, dépendances), `xtask` (règle de couches) et ajoutera une migration au paquet de projet (`ai_audit`).
+**Amont.** Aucune ligne de `crates/` ni de `xtask` n'est modifiée par cette PR ; elle touche `docs/adr/README.md` (index) et `.github/workflows/storycraft-poc.yml` (le spike y tourne sur les trois systèmes). SC-019 touchera `Cargo.toml` (membres, dépendances), `xtask` (règle de couches) et ajoutera une migration au paquet de projet (`ai_audit`).
 
 ## Plan de tests probants
 
@@ -291,6 +303,7 @@ Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire*
 | `the_flags_the_adapter_uses_are_exactly_the_flags_it_probes_for` | contrat `claude -p` | ✔ |
 | `the_child_runs_in_an_empty_scratch_directory_that_is_removed_afterwards` | AI-073 | ✔ |
 | `credentials_and_endpoint_overrides_are_not_forwarded_but_the_login_location_is` | AI-062 | ✔ |
+| `secrets_in_the_real_process_environment_never_reach_the_child` | AI-062 | ✔ |
 | `a_model_name_is_validated_before_it_reaches_argv` | injection d'arguments | ✔ |
 | `detection_reports_missing_binary_shim_and_missing_flags_without_calling_a_model` | disponibilité | ✔ |
 | `malformed_output_is_an_error_not_a_proposal`, `a_cli_reported_error_and_a_nonzero_exit_surface_distinctly`, `denied_tool_requests_are_reported_as_a_diagnostic` | AI-065 | ✔ |
@@ -308,7 +321,7 @@ Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire*
 | `a_secret_never_appears_in_project_export_audit_logs_argv_env_or_debug` (clé sentinelle partout) | AI-062, 03 §9 | à écrire |
 | `a_missing_keyring_backend_disables_the_api_provider_without_a_file_fallback` | AI-062 | à écrire |
 | `the_ceiling_travels_with_the_project_but_grants_do_not` | AI-064 | à écrire |
-| `private_notes_are_never_in_a_pack_without_their_own_grant` | AI-061 | à écrire |
+| `private_notes_are_excluded_by_the_default_ceiling_and_by_every_work_pack` | AI-061 | à écrire |
 | `the_consent_dialog_lists_every_source_and_the_bytes_that_will_leave` | AI-061, AI-004 | à écrire (UI) |
 | `daily_counters_roll_over_at_local_midnight`, `cost_is_unavailable_without_a_dated_tariff` | AI-063 | à écrire |
 | `audit_is_excluded_from_export_and_erasing_it_keeps_the_canon` | AI-075, ARCH-033 | à écrire |
@@ -330,16 +343,22 @@ Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire*
 | `undo_restores_an_accented_passage_with_emoji_bit_for_bit` | 03 §9 (bit à bit) | ✔ (substitut) |
 | `a_proposal_whose_block_changed_is_stale_and_applies_nothing`, `a_revision_bump_elsewhere_does_not_make_an_untouched_block_stale` | AI-030, 03 §9 | ✔ |
 | `manuscript_text_travels_only_as_json_data_never_as_prompt_structure`, `the_output_schema_and_the_wire_types_list_the_same_fields` | AI-070 | ✔ |
-| `the_pack_refuses_oversize_unknown_and_hidden_content_instead_of_truncating` | AI-004 | ✔ |
-| `accepting_a_proposal_goes_through_the_adr004_action_as_one_undo_step` (vrai `Session`) | AI-032 | à écrire |
+| `the_pack_refuses_oversize_unknown_and_hidden_content_instead_of_truncating` (script, bible, notes, douze caractères cachés) | AI-004 | ✔ |
+| `the_rationale_cap_is_exact_at_max_and_max_plus_one` | AI-030 | ✔ |
+| `accepting_a_proposal_goes_through_the_adr004_action_as_one_undo_step` (vrai `Session` : `begin_group` / `commit_group(label, side)`, patchs CAS `pending` vers `accepted` et fait promu) | AI-032 | à écrire |
+| `an_edit_elsewhere_in_the_same_block_makes_the_proposal_stale_and_rebase_relocates_expected_text_only_after_confirmation` | AI-030, AI-031 | à écrire |
+| `a_failed_acceptance_calls_abort_group_and_leaves_script_selection_redo_and_proposal_row_untouched` | AI-072, ADR-004 | à écrire |
+| `the_diff_is_drawn_inline_under_the_concerned_line_with_accept_refuse_next_variant` | UI-DIRECTION:74 | à écrire (UI) |
+| `cited_sources_are_listed_in_the_inspector_and_the_ia_tab_keeps_the_history` | AI-003, UI-DIRECTION:74 | à écrire (UI) |
 | `a_selection_with_accents_refused_leaves_document_and_base_untouched` | 03 §9 | à écrire |
 | `an_edit_during_the_request_marks_the_proposal_stale_and_never_applies_it_elsewhere` | 03 §9 | à écrire |
 | `sibling_variants_become_stale_when_one_is_accepted` | AI-034 | à écrire |
 | `a_replacement_that_reparses_as_another_fountain_element_is_refused` | DATA-010 | à écrire |
 | `validate_never_panics_and_never_returns_a_range_off_a_char_boundary` (propriétés, entrées hostiles) | ARCH-023 | à écrire |
 | `anchoring_failure_rate_on_recorded_real_transcripts` (apostrophes, NFC/NFD) | ★10 | à écrire (mesure) |
-| `a_canon_fact_from_a_proposal_is_ai_suggested_and_extracted_unverified_until_the_author_promotes_it` | AI-042, DATA-041 | à écrire |
+| `a_candidate_fact_stays_in_the_proposal_as_extracted_unverified_and_enters_facts_as_ai_suggested_only_on_acceptance` | AI-042, DATA-041 | à écrire |
 | `an_mcp_client_can_create_but_never_apply_or_undo_and_can_withdraw_only_its_own_proposals` | AI-072, ADR-004 Q5 | à écrire |
+| `withdrawing_inserts_a_marker_row_and_never_updates_the_proposals_row` (invariant I1 d'ADR-004) | ADR-004 décision 3 | à écrire |
 | `rationale_is_rendered_as_plain_text_with_no_link_or_image_loading` | AI-070 | à écrire (UI) |
 
 ## Questions ouvertes
@@ -347,7 +366,7 @@ Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire*
 ★ = à arbitrer par l'humain. Aucune ne bloque l'écriture de SC-019 sauf mention.
 
 - ★1 **Conditions d'utilisation de `claude -p` pour une application distribuée.** Non vérifiées. Tant qu'elles ne le sont pas : usage personnel, backend absent de tout binaire diffusé. *Bloquant pour toute diffusion.*
-- ★2 **Un appel réel de `claude -p`**, par l'humain, avec son abonnement, pour capturer l'enveloppe JSON (champ `structured_output` ou `result`, `usage`, `permission_denials`) et confirmer R2 (outils absents, authentification sous `--safe-mode`, stdin comme prompt). Le résultat devient une fixture. *Première tâche de SC-019.*
+- ★2 **Un appel réel de `claude -p`**, par l'humain, avec son abonnement, pour capturer l'enveloppe JSON (champ `structured_output` ou `result`, `usage`, `permission_denials`) et confirmer R2 (outils absents, authentification sous `--safe-mode`, stdin comme prompt), R5 (démarrage et authentification avec l'environnement filtré, sous Windows) et R6 (effet de `--system-prompt`). Le résultat devient une fixture. *Première tâche de SC-019.*
 - ★3 **Présélection de `claude -p`** : confirmer « présélectionné, jamais activé d'office » (AI-061 impose le réseau coupé pour un projet neuf).
 - ★4 **Environnement filtré** : confirmer qu'une `ANTHROPIC_API_KEY` présente chez l'auteur n'est jamais transmise au CLI (pas de bascule silencieuse vers la facturation à l'usage), ou prévoir un réglage explicite.
 - ★5 **Shim npm `.cmd` refusé** sous Windows : on demande l'installation native. Acceptable ?
@@ -356,14 +375,19 @@ Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire*
 - ★8 **Marquage visible du texte d'origine IA** (vue de provenance) : souhaité ou non ? Le `.fountain` n'en porte pas.
 - ★9 **MCP** : propositions seulement, pas d'annulation des pas de l'auteur, retrait de ses propres propositions. À confirmer (clôt la question 5 d'ADR-004).
 - ★10 **Ancrage par citation exacte ou par segments numérotés** : à décider après mesure sur de vraies transcriptions ; non bloquant.
-- ★11 **Notes privées** : jamais envoyées en S2, ou autorisation par requête ?
+- ★11 **Notes privées** : par défaut jamais envoyées (le plafond les exclut, décisions 6 et 7). Faut-il permettre une autorisation distincte, par requête, ou les exclure tout à fait en S2 ?
 - ★12 **Valeurs des plafonds** (paquet, requête, jour, délai) : non mesurées, à calibrer avec SC-019.
-- Hors humain : audit de licences et de sécurité de l'arbre `ureq`/rustls et de `keyring` (SC-019) ; tuage d'arbre sous Windows (R4) ; ajout du dossier `poc/ai-spike` à `.github/workflows/storycraft-poc.yml` (fichier non touché ici).
+- ★13 **Une demande en vol par projet** (décision 1) : confirmer, ou fixer une autre borne.
+- ★14 **Nouvelle tentative automatique** (décision 8) : zéro, une (proposé) ou réglable ?
+- ★15 **`craft-ai-core` / `craft-ai`** : à lire avant d'écrire l'adaptateur OpenAI-compatible (option D). Non évalués ici.
+- ★16 **Caractères invisibles dans le manuscrit** (décision 7) : refuser le bloc (proposé, échec sûr), ou avertir et les retirer à l'envoi ? Le cas d'un émoji composé (U+200D) est le plus probable.
+- Hors humain : audit de licences et de sécurité de l'arbre `ureq`/rustls et de `keyring` (SC-019) ; tuage d'arbre sous Windows (R4). L'ajout du spike à `.github/workflows/storycraft-poc.yml` et la ligne d'index d'`docs/adr/README.md` sont faits dans cette PR.
 
 ## Reproduire
 
 ```sh
-cargo test --locked --manifest-path poc/ai-spike/Cargo.toml                          # 42 tests, sans réseau
+cargo test --locked --manifest-path poc/ai-spike/Cargo.toml                          # 44 tests, sans réseau
 cargo clippy --locked --manifest-path poc/ai-spike/Cargo.toml --all-targets -- -D warnings
+python poc/ai-spike/mutation-check.py                                                # mutations, arbre propre exigé, quelques minutes
 claude --help                                                                         # lecture seule des options (aucun appel de modèle)
 ```

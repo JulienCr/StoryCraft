@@ -66,6 +66,10 @@ const ENV_ALLOWLIST: &[&str] = &[
     "SSL_CERT_DIR",
     "NODE_EXTRA_CA_CERTS",
     "CLAUDE_CONFIG_DIR",
+    "SYSTEMDRIVE",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMW6432",
 ];
 
 const DETECT_TIMEOUT: Duration = Duration::from_secs(10);

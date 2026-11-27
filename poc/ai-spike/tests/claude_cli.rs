@@ -169,6 +169,29 @@ fn credentials_and_endpoint_overrides_are_not_forwarded_but_the_login_location_i
     }
 }
 
+/// The secrets are set on a real helper process (`set_var` is unsafe, so the test process cannot hold them).
+#[test]
+fn secrets_in_the_real_process_environment_never_reach_the_child() {
+    let h = Harness::serving("envelope_valid_rewrite.json");
+    let scratch = h.dir.path().join("scratch");
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_provider-probe"))
+        .args([FAKE, h.scenario.to_str().expect("utf-8 path"), scratch.to_str().expect("utf-8 path")])
+        .env("ANTHROPIC_API_KEY", "sk-ant-sentinel")
+        .env("ANTHROPIC_BASE_URL", "http://evil.example")
+        .env("OPENAI_API_KEY", "sk-sentinel")
+        .env("STORYCRAFT_TEST_SECRET", "sentinel")
+        .status()
+        .expect("probe starts");
+    assert!(status.success(), "the probe reached the fake CLI and got an answer");
+
+    let names: Vec<String> =
+        h.captured()["env_names"].as_array().expect("env").iter().map(|v| v.as_str().expect("str").to_ascii_uppercase()).collect();
+    for secret in ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY", "STORYCRAFT_TEST_SECRET"] {
+        assert!(!names.iter().any(|n| n == secret), "{secret} leaked from the real environment into the child: {names:?}");
+    }
+    assert!(names.iter().any(|n| n == "FAKE_CLAUDE_SCENARIO"), "the explicit extra environment still arrives");
+}
+
 #[test]
 fn a_model_name_is_validated_before_it_reaches_argv() {
     assert!(valid_model_name("sonnet") && valid_model_name("claude-sonnet-4-5") && valid_model_name("opus[1m]"));

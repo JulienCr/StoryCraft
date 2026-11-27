@@ -4,13 +4,15 @@ use common::*;
 use serde_json::json;
 use storycraft_ai_spike::diff::{self, Stale};
 use storycraft_ai_spike::doc::{Block, Doc};
-use storycraft_ai_spike::pack::{PackBuilder, PackError, PackLimits};
+use storycraft_ai_spike::pack::{PackBuilder, PackError, PackLimits, Scope, SourceRef, SpanRole};
 use storycraft_ai_spike::prompt::{OUTPUT_SCHEMA_JSON, render_prompt};
 use storycraft_ai_spike::proposal::{Origin, ProposalBody, Rejection, ResponseRejection, validate};
 use storycraft_ai_spike::provider::{AiRequest, Locality, RequestLimits, TaskKind};
 use storycraft_ai_spike::wire::{WireProposal, WireResponse};
 
 const EXPECTED: &str = "Je suis toujours en avance sur mes regrets.";
+const HIDDEN: &[char] =
+    &['\u{200B}', '\u{200C}', '\u{200D}', '\u{200E}', '\u{200F}', '\u{2060}', '\u{FEFF}', '\u{061C}', '\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}'];
 
 fn rewrite(overrides: serde_json::Value) -> WireResponse {
     let mut p = json!({
@@ -118,11 +120,20 @@ fn every_proposal_needs_resolvable_verbatim_citations() {
 
 #[test]
 fn a_replacement_that_would_add_blocks_or_hide_characters_is_refused() {
-    for text in ["une ligne\nARMAND\nautre ligne", "une ligne\r\nautre"] {
+    for text in ["une ligne\nARMAND\nautre ligne", "une ligne\r\nautre", "une ligne\rautre"] {
         assert_eq!(rejected_reason(&rewrite(json!({ "replacement": text })), TaskKind::Rewrite), Rejection::ReplacementSpansBlocks);
     }
     for text in ["texte\u{202E}piégé", "texte\u{2066}isolé", "texte\u{E0041}étiquette"] {
         assert_eq!(rejected_reason(&rewrite(json!({ "replacement": text })), TaskKind::Rewrite), Rejection::HiddenControlCharacters);
+    }
+    for c in HIDDEN {
+        let text = format!("avant{c}après");
+        assert_eq!(
+            rejected_reason(&rewrite(json!({ "replacement": text })), TaskKind::Rewrite),
+            Rejection::HiddenControlCharacters,
+            "U+{:04X}",
+            *c as u32
+        );
     }
     assert_eq!(rejected_reason(&rewrite(json!({ "rationale": "ok\u{E0049}" })), TaskKind::Rewrite), Rejection::HiddenControlCharacters);
 }
@@ -140,6 +151,15 @@ fn degenerate_replacements_are_refused() {
     assert_eq!(rejected_reason(&rewrite(json!({ "replacement": null })), TaskKind::Rewrite), Rejection::MissingReplacement);
     assert_eq!(rejected_reason(&rewrite(json!({ "target": null })), TaskKind::Rewrite), Rejection::MissingTarget);
     assert_eq!(rejected_reason(&rewrite(json!({ "rationale": "  " })), TaskKind::Rewrite), Rejection::BadRationale);
+}
+
+#[test]
+fn the_rationale_cap_is_exact_at_max_and_max_plus_one() {
+    let d = doc();
+    let req = request(&d, TaskKind::Rewrite);
+    let at_limit = rewrite(json!({ "rationale": "é".repeat(1_500) }));
+    assert_eq!(validate(&req, &at_limit, &info(Locality::Remote)).expect("validated").accepted.len(), 1, "counted in characters, not bytes");
+    assert_eq!(rejected_reason(&rewrite(json!({ "rationale": "é".repeat(1_501) })), TaskKind::Rewrite), Rejection::BadRationale);
 }
 
 #[test]
@@ -267,6 +287,20 @@ fn the_pack_refuses_oversize_unknown_and_hidden_content_instead_of_truncating() 
         b.text.push('\u{E0041}');
     }
     assert_eq!(PackBuilder::new(&hidden, PackLimits::default()).target("b2").err(), Some(PackError::HiddenCharacters("b2".into())));
+
+    for c in HIDDEN {
+        let text = format!("fait{c}canon");
+        let fact = SourceRef { document_id: "bible".into(), scene_id: String::new(), block_id: "fact-9".into() };
+        let err = PackBuilder::new(&d, PackLimits::default()).extra(SpanRole::Canon, Scope::Bible, fact, &text).err();
+        assert_eq!(err, Some(PackError::HiddenCharacters("fact-9".into())), "U+{:04X} in a bible or note span", *c as u32);
+        let mut block = doc();
+        if let Some(b) = block.block_mut("b2") {
+            b.text.push(*c);
+        }
+        assert!(PackBuilder::new(&block, PackLimits::default()).target("b2").is_err(), "U+{:04X} in a script block", *c as u32);
+    }
+    let plain = SourceRef { document_id: "bible".into(), scene_id: String::new(), block_id: "fact-1".into() };
+    assert!(PackBuilder::new(&d, PackLimits::default()).extra(SpanRole::Note, Scope::Notes, plain, "Ça m'étonne 🎭 « oui ».").is_ok());
 }
 
 #[test]
