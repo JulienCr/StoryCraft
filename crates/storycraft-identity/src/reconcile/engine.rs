@@ -375,7 +375,10 @@ impl Engine<'_> {
     fn scored(&mut self) {
         let free_o: Vec<usize> = (0..self.n()).filter(|&i| self.free_o(i)).collect();
         let matched_keys: HashSet<Key> = (0..self.m()).filter(|&j| !self.free_n(j)).map(|j| self.nkey(j)).collect();
-        let free_n: Vec<usize> = (0..self.m()).filter(|&j| self.free_n(j) && !matched_keys.contains(&self.nkey(j))).collect();
+        let free_keys: HashSet<Key> = free_o.iter().map(|&i| self.okey(i)).collect();
+        // A paragraph that repeats a matched one, with no saved twin left, is a copy: new.
+        let is_copy = |j: usize| matched_keys.contains(&self.nkey(j)) && !free_keys.contains(&self.nkey(j));
+        let free_n: Vec<usize> = (0..self.m()).filter(|&j| self.free_n(j) && !is_copy(j)).collect();
         if free_o.is_empty() || free_n.is_empty() {
             return;
         }

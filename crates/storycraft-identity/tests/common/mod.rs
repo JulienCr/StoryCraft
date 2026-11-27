@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod edits;
+
 use scriptcraft_doc::{BlockId, Script};
 use storycraft_fountain_src::SourceDoc;
 use storycraft_identity::{Reconciliation, Resolution, SavedMapping};

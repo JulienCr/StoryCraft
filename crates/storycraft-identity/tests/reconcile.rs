@@ -235,3 +235,14 @@ fn stamping_reports_each_ambiguity_with_the_ids_the_candidates_now_have() {
     let saved_ids: Vec<BlockId> = saved.blocks.iter().map(|b| b.id).collect();
     assert!(new.paras.iter().all(|p| p.id.is_some_and(|i| !saved_ids.contains(&i))), "fresh ids must avoid the saved ones");
 }
+
+#[test]
+fn a_stored_fingerprint_and_signature_come_back_as_they_were_saved() {
+    let (script, saved) = saved(&two_scenes());
+    for (b, p) in saved.blocks.iter().zip(&script.paras) {
+        assert_eq!(Fingerprint::parse(b.fingerprint.as_str()).as_ref(), Some(&b.fingerprint));
+        assert_eq!(storycraft_identity::Signature::decode(&b.signature.encode()), Some(storycraft_identity::Signature::of(&p.text)));
+    }
+    assert_eq!(Fingerprint::parse("v1:xyz"), None);
+    assert_eq!(Fingerprint::parse(&format!("v2:{}", "0".repeat(64))), None);
+}
