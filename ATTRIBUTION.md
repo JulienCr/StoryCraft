@@ -73,5 +73,3 @@ the window icon in `apps/scriptcraft/src/main.rs`).
 | `docs/references/screenshots/scriptcraft-cards.png` | The ScriptCraft contributors | Copy of https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/cards.png | MIT OR Apache-2.0 |
 | `docs/references/screenshots/scriptcraft-editor.png` | The ScriptCraft contributors | Copy of https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/hero.png | MIT OR Apache-2.0 |
 | `docs/references/screenshots/scriptcraft-reports.png` | The ScriptCraft contributors | Copy of https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/reports.png | MIT OR Apache-2.0 |
-| `docs/references/screenshots/wordcraft-editor.png` | The WordCraft contributors (storytold) | Copy of https://github.com/storytold/wordcraft/blob/main/docs/images/hero.png | Licence à vérifier (capture tierce, usage documentaire) |
-| `docs/references/screenshots/wordcraft-review.png` | The WordCraft contributors (storytold) | Copy of https://github.com/storytold/wordcraft/blob/main/docs/images/review.png | Licence à vérifier (capture tierce, usage documentaire) |
