@@ -167,6 +167,8 @@ mod tests_collab;
 #[cfg(test)]
 mod tests_import;
 #[cfg(test)]
+mod tests_identity;
+#[cfg(test)]
 mod tests_structure;
 #[cfg(test)]
 mod tests_typing;
