@@ -1,0 +1,344 @@
+--- a/crates/engine/src/session.rs
++++ b/crates/engine/src/session.rs
+@@ -34,11 +34,29 @@
+     }
+ }
+ 
++/// What an undo step also changed outside the script (StoryCraft stores). The engine only carries it.
++pub type SideEffect = Arc<dyn std::any::Any + Send + Sync>;
++
++/// Applies the side effect of an undo step when history moves. A refusal leaves the history and
++/// the script where they were.
++pub trait SideEffects: Send {
++    fn revert(&mut self, effect: &SideEffect) -> Result<(), String>;
++    fn reapply(&mut self, effect: &SideEffect) -> Result<(), String>;
++}
++
+ #[derive(Clone)]
+ struct Snapshot {
+     script: Script,
+     sel: Selection,
+     label: &'static str,
++    side: Option<SideEffect>,
++}
++
++/// The state a group started from.
++struct Group {
++    script: Script,
++    sel: Selection,
++    dirty: bool,
+ }
+ 
+ /// One open script and everything needed to edit it.
+@@ -65,8 +83,11 @@
+     /// The last multi-paragraph copy: the text put on the clipboard and the paragraphs, so
+     /// pasting it back keeps every element, style and flag.
+     pub clip: Option<(String, Vec<scriptcraft_doc::Para>)>,
++    /// Applies the side effect of an undo step; set while a StoryCraft project is open.
++    pub side_effects: Option<Box<dyn SideEffects>>,
+     history: Vec<Snapshot>,
+     redo: Vec<Snapshot>,
++    group: Option<Group>,
+     typing_open: bool,
+     layout: Option<Arc<Layout>>,
+     /// Speed view: the page view shows one continuous page (reports still use real pages).
+@@ -102,8 +123,10 @@
+             ignored_words: Default::default(),
+             user_words: Default::default(),
+             clip: None,
++            side_effects: None,
+             history: Vec::new(),
+             redo: Vec::new(),
++            group: None,
+             typing_open: false,
+             layout: None,
+             speed: false,
+@@ -131,6 +154,7 @@
+         self.sel = Selection::default();
+         self.history.clear();
+         self.redo.clear();
++        self.group = None;
+         self.typing_open = false;
+         self.invalidate();
+         self.dirty = false;
+@@ -202,6 +226,10 @@
+     /// keep at most `cap` undo steps.
+     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+     pub(crate) fn rebase_history(&mut self, cap: usize, f: &mut dyn FnMut(&Script) -> Script) {
++        debug_assert!(
++            self.history.iter().chain(&self.redo).all(|s| s.side.is_none()),
++            "collaboration is refused on projects whose history carries side effects"
++        );
+         if self.history.len() > cap {
+             let drop = self.history.len() - cap;
+             self.history.drain(..drop);
+@@ -241,7 +269,11 @@
+ 
+     pub fn undo(&mut self) -> bool {
+         let Some(snap) = self.history.pop() else { return false };
+-        let cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label };
++        if !self.move_side(&snap.side, false) {
++            self.history.push(snap);
++            return false;
++        }
++        let cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label, side: snap.side };
+         self.redo.push(cur);
+         self.sel = snap.sel;
+         self.after_change();
+@@ -250,13 +282,60 @@
+ 
+     pub fn redo(&mut self) -> bool {
+         let Some(snap) = self.redo.pop() else { return false };
+-        let cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label };
++        if !self.move_side(&snap.side, true) {
++            self.redo.push(snap);
++            return false;
++        }
++        let cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label, side: snap.side };
+         self.history.push(cur);
+         self.sel = snap.sel;
+         self.after_change();
+         true
+     }
+ 
++    /// Run the side effect of a step before the script moves, the only part that can refuse.
++    fn move_side(&mut self, side: &Option<SideEffect>, forward: bool) -> bool {
++        let (Some(effect), Some(hook)) = (side, self.side_effects.as_mut()) else { return true };
++        match if forward { hook.reapply(effect) } else { hook.revert(effect) } {
++            Ok(()) => true,
++            Err(why) => {
++                self.status = why;
++                false
++            }
++        }
++    }
++
++    /// Record the commands run from here to `commit_group` as one undo step. They leave no step of
++    /// their own, and the typing run in progress ends.
++    pub fn begin_group(&mut self) {
++        self.typing_open = false;
++        self.group = Some(Group { script: self.script.clone(), sel: self.sel, dirty: self.dirty });
++    }
++
++    /// Close the group as one step carrying `side`, even when the script did not change.
++    pub fn commit_group(&mut self, label: &'static str, side: Option<SideEffect>) {
++        let Some(g) = self.group.take() else { return };
++        self.history.push(Snapshot { script: g.script, sel: g.sel, label, side });
++        if self.history.len() > UNDO_LIMIT {
++            self.history.remove(0);
++        }
++        self.redo.clear();
++        self.typing_open = false;
++        self.invalidate();
++        self.dirty = true;
++    }
++
++    /// Drop the group and put the script, selection and dirty flag back as `begin_group` found them.
++    pub fn abort_group(&mut self) {
++        let Some(g) = self.group.take() else { return };
++        self.script = g.script;
++        self.sel = g.sel;
++        self.dirty = g.dirty;
++        self.typing_open = false;
++        self.invalidate();
++        self.clamp_selection();
++    }
++
+     fn after_change(&mut self) {
+         self.typing_open = false;
+         self.invalidate();
+@@ -315,14 +394,16 @@
+                 }
+                 let _ = self.script.normalize();
+                 self.clamp_selection();
+-                if !coalesce {
+-                    self.history.push(Snapshot { script: old, sel: old_sel, label: spec.label });
++                if !coalesce && self.group.is_none() {
++                    self.history.push(Snapshot { script: old, sel: old_sel, label: spec.label, side: None });
+                     if self.history.len() > UNDO_LIMIT {
+                         self.history.remove(0);
+                     }
+                 }
+                 self.typing_open = typing;
+-                self.redo.clear();
++                if self.group.is_none() {
++                    self.redo.clear();
++                }
+                 self.invalidate();
+                 self.dirty = true;
+             }
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -29,7 +29,7 @@
+ 
+ pub use scriptcraft_doc as doc;
+ pub use scriptcraft_layout as layout;
+-pub use session::{Selection, Session};
++pub use session::{Selection, Session, SideEffect, SideEffects};
+ 
+ #[derive(Debug, thiserror::Error, Clone, PartialEq)]
+ pub enum CmdError {
+@@ -170,6 +170,8 @@
+ #[cfg(test)]
+ mod tests_graphemes;
+ #[cfg(test)]
++mod tests_group;
++#[cfg(test)]
+ mod tests_import;
+ #[cfg(test)]
+ mod tests_structure;
+--- /dev/null
++++ b/crates/engine/src/tests_group.rs
+@@ -0,0 +1,152 @@
++//! Undo groups and side effects carried by undo steps.
++
++use std::sync::{Arc, Mutex};
++
++use scriptcraft_doc::Script;
++use serde_json::json;
++
++use crate::{Session, SideEffect, SideEffects};
++
++type Log = Arc<Mutex<Vec<String>>>;
++
++struct Recorder {
++    log: Log,
++    refuse: Arc<Mutex<bool>>,
++}
++
++impl Recorder {
++    fn step(&self, what: &str, e: &SideEffect) -> Result<(), String> {
++        if *self.refuse.lock().unwrap() {
++            return Err("refused".into());
++        }
++        self.log.lock().unwrap().push(format!("{what} {}", e.downcast_ref::<u32>().unwrap()));
++        Ok(())
++    }
++}
++
++impl SideEffects for Recorder {
++    fn revert(&mut self, e: &SideEffect) -> Result<(), String> {
++        self.step("revert", e)
++    }
++    fn reapply(&mut self, e: &SideEffect) -> Result<(), String> {
++        self.step("reapply", e)
++    }
++}
++
++fn session() -> (Session, Log, Arc<Mutex<bool>>) {
++    let mut s = Session::new(Script::new());
++    let log = Log::default();
++    let refuse = Arc::new(Mutex::new(false));
++    s.side_effects = Some(Box::new(Recorder { log: log.clone(), refuse: refuse.clone() }));
++    (s, log, refuse)
++}
++
++fn type_text(s: &mut Session, t: &str) {
++    s.run("text.insert", &json!({"text": t})).unwrap();
++}
++
++fn text(s: &Session) -> String {
++    s.script.paras.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join("|")
++}
++
++fn effect(n: u32) -> Option<SideEffect> {
++    Some(Arc::new(n))
++}
++
++#[test]
++fn a_group_is_one_undo_step_that_carries_its_side_effect() {
++    let (mut s, log, _) = session();
++    let start = text(&s);
++    s.begin_group();
++    type_text(&mut s, "a");
++    s.run("text.enter", &json!({})).unwrap();
++    type_text(&mut s, "b");
++    s.commit_group("Compose", effect(7));
++    assert_eq!(s.history_len(), 1);
++    let done = text(&s);
++    assert!(s.undo());
++    assert_eq!(text(&s), start);
++    assert!(s.redo());
++    assert_eq!(text(&s), done);
++    assert_eq!(*log.lock().unwrap(), ["revert 7", "reapply 7"]);
++}
++
++#[test]
++fn a_group_that_leaves_the_script_alone_is_still_an_undo_step() {
++    let (mut s, log, _) = session();
++    s.begin_group();
++    s.commit_group("Side only", effect(1));
++    assert_eq!(s.history_len(), 1);
++    assert!(s.dirty);
++    assert!(s.undo());
++    assert_eq!(*log.lock().unwrap(), ["revert 1"]);
++}
++
++#[test]
++fn an_aborted_group_leaves_script_selection_dirty_flag_and_redo_as_they_were() {
++    let (mut s, _, _) = session();
++    type_text(&mut s, "a");
++    s.run("caret.docEnd", &json!({})).unwrap();
++    type_text(&mut s, "b");
++    assert!(s.undo());
++    s.dirty = false;
++    let (start, sel) = (text(&s), s.sel);
++    s.begin_group();
++    type_text(&mut s, "zzz");
++    s.run("text.enter", &json!({})).unwrap();
++    s.abort_group();
++    assert_eq!((text(&s), s.sel, s.dirty), (start, sel, false));
++    assert!(s.can_redo(), "a failed group keeps the redo steps");
++    assert_eq!(s.history_len(), 1);
++}
++
++#[test]
++fn a_refused_undo_or_redo_moves_nothing() {
++    let (mut s, log, refuse) = session();
++    s.begin_group();
++    type_text(&mut s, "a");
++    s.commit_group("Compose", effect(3));
++    let done = text(&s);
++    *refuse.lock().unwrap() = true;
++    assert!(!s.undo());
++    assert_eq!((text(&s), s.history_len(), s.status.as_str()), (done.clone(), 1, "refused"));
++    *refuse.lock().unwrap() = false;
++    assert!(s.undo());
++    *refuse.lock().unwrap() = true;
++    assert!(!s.redo());
++    assert!(s.can_redo() && text(&s) != done);
++    assert_eq!(*log.lock().unwrap(), ["revert 3"]);
++}
++
++#[test]
++fn typing_never_merges_across_a_group_boundary() {
++    let (mut s, _, _) = session();
++    type_text(&mut s, "x");
++    s.begin_group();
++    type_text(&mut s, "y");
++    s.commit_group("Compose", effect(1));
++    type_text(&mut s, "z");
++    assert_eq!(s.history_len(), 3);
++    assert!(s.undo());
++    assert!(s.undo());
++    assert_eq!(text(&s), "X", "the first paragraph is a scene heading, uppercased");
++}
++
++#[test]
++fn a_group_at_the_cap_keeps_every_older_step_but_the_oldest() {
++    let (mut s, _, _) = session();
++    for _ in 0..500 {
++        type_text(&mut s, "a");
++        s.run("caret.docEnd", &json!({})).unwrap();
++    }
++    assert_eq!(s.history_len(), 500);
++    s.begin_group();
++    type_text(&mut s, "b");
++    s.run("text.enter", &json!({})).unwrap();
++    s.run("caret.docEnd", &json!({})).unwrap();
++    type_text(&mut s, "c");
++    s.commit_group("Compose", effect(1));
++    assert_eq!(s.history_len(), 500, "one new step, the oldest dropped, none lost inside the group");
++    assert!(s.undo());
++    assert_eq!(s.script.paras.iter().map(|p| p.text.len()).sum::<usize>(), 500);
++}
