@@ -2,10 +2,12 @@
 //! randomized differential test of the content matcher against the carrier, over real upstream
 //! primitives. See `identity_spike.rs` for the per-command scenarios.
 
-#[path = "identity_proto.rs"]
-mod proto;
+#[path = "identity_generator.rs"]
+mod generator;
 
-use proto::*;
+use generator::proto::*;
+use generator::*;
+
 use scriptcraft_doc::{Element, Para, Pos, Script};
 use scriptcraft_fountain::{parse, write};
 
@@ -63,6 +65,25 @@ fn deleting_one_of_two_identical_scenes_externally_is_refused_not_guessed() {
         let Slot::Ambiguous { candidates } = slot else { panic!("expected a flagged ambiguity, got {slot:?}") };
         assert_eq!(candidates, &vec![k, k + 4], "the same block of either scene is a candidate");
     }
+}
+
+#[test]
+fn an_explicit_correspondence_resolves_the_deletion_of_a_twin_scene() {
+    // DATA-022 (a): the author confirms which scene survived; the matcher then binds the rest
+    // around that pair instead of refusing the whole scene.
+    let items: Vec<(Element, &str)> = SCENE.iter().chain(SCENE.iter()).copied().collect();
+    let mut old = paras(&items);
+    stamped(&mut old);
+    let entries = sidecar(&old);
+    let new = paras(&SCENE);
+    let olds: Vec<Fp> = entries.iter().map(|(_, f)| f.clone()).collect();
+    let explicit: Vec<(usize, usize)> = (0..4).map(|k| (k + 4, k)).collect();
+    let m = match_blocks(&olds, &fingerprints(&new), &explicit);
+    for (k, slot) in m.new.iter().enumerate() {
+        assert_eq!(*slot, Slot::Matched { old: k + 4, stage: Stage::Explicit });
+    }
+    assert!(m.ambiguous_old.is_empty(), "{:?}", m.ambiguous_old);
+    assert_eq!(m.gone, vec![0, 1, 2, 3]);
 }
 
 #[test]
@@ -199,134 +220,6 @@ fn accents_and_emoji_are_matched_by_characters_not_bytes() {
 // Randomized differential test: real primitives, the carrier as the oracle.
 // ---------------------------------------------------------------------------------------------
 
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        self.0 >> 33
-    }
-    fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
-    }
-}
-
-const HEADINGS: [&str; 3] = ["INT. CUISINE - JOUR", "INT. SALON - NUIT", "EXT. JARDIN - JOUR"];
-const BLOCKS: [(Element, &str); 7] = [
-    (Element::Action, "Clara entre."),
-    (Element::Action, "Il pleut."),
-    (Element::Character, "Clara"),
-    (Element::Dialogue, "Oui."),
-    (Element::Character, "Marc"),
-    (Element::Dialogue, "Non."),
-    (Element::Action, "Silence."),
-];
-
-/// A script whose scenes repeat headings and blocks on purpose.
-fn random_script(rng: &mut Rng) -> Script {
-    let mut v = Vec::new();
-    for _ in 0..3 + rng.below(3) {
-        v.push(Para::new(Element::SceneHeading, HEADINGS[rng.below(HEADINGS.len())]));
-        for _ in 0..2 + rng.below(4) {
-            let (e, t) = BLOCKS[rng.below(BLOCKS.len())];
-            v.push(Para::new(e, t));
-        }
-    }
-    Script::from_paras(v).expect("script")
-}
-
-fn boundary(s: &str, off: usize) -> usize {
-    let mut o = off.min(s.len());
-    while !s.is_char_boundary(o) {
-        o -= 1;
-    }
-    o
-}
-
-/// Apply one random command with the id semantics ADR-001 specifies; `None` = not applicable.
-fn random_op(s: &mut Script, rng: &mut Rng, undo: &mut Vec<Script>) -> Option<&'static str> {
-    let n = s.paras.len();
-    let i = rng.below(n);
-    let len = s.paras[i].text.len();
-    let snapshot = s.clone();
-    let name = match rng.below(11) {
-        0 => {
-            let at = boundary(&s.paras[i].text, rng.below(len + 1));
-            let text = ["x", "é", "🎭", " oui"][rng.below(4)];
-            s.insert_text(Pos::new(i, at), text).ok()?;
-            "type"
-        }
-        1 if len > 0 => {
-            let a = boundary(&s.paras[i].text, rng.below(len));
-            let b = boundary(&s.paras[i].text, a + 1 + rng.below(3));
-            delete_range_instrumented(s, Pos::new(i, a), Pos::new(i, b));
-            "delete-in-paragraph"
-        }
-        2 => {
-            let at = boundary(&s.paras[i].text, rng.below(len + 1));
-            let el = s.paras[i].element;
-            s.split(Pos::new(i, at), el).ok()?;
-            "split"
-        }
-        3 if i + 1 < n => {
-            delete_range_instrumented(s, Pos::new(i, len), Pos::new(i + 1, 0));
-            "join"
-        }
-        4 => {
-            let sc = s.scenes();
-            let k = sc.get(rng.below(sc.len()))?;
-            let (a, b) = (Pos::new(k.para, 0), if k.end < n { Pos::new(k.end, 0) } else { s.end() });
-            delete_range_instrumented(s, a, b);
-            "delete-scene"
-        }
-        5 => {
-            let sc = s.scenes();
-            if sc.len() < 2 {
-                return None;
-            }
-            s.move_scene(rng.below(sc.len()), rng.below(sc.len())).ok()?;
-            "move-scene"
-        }
-        6 => {
-            let sc = s.scenes();
-            let k = sc.get(rng.below(sc.len()))?;
-            let clip: Vec<Para> = s.paras[k.para..k.end].to_vec();
-            let at = if rng.below(2) == 0 { 0 } else { n };
-            paste_paras_hooked(s, at, &clip);
-            "paste-scene"
-        }
-        7 => {
-            let e = Element::ALL[rng.below(Element::ALL.len())];
-            s.set_element(i, e).ok()?;
-            "set-element"
-        }
-        8 => {
-            let el = s.paras[i].element;
-            s.paras.insert(i, Para::new(el, ""));
-            "enter-at-start"
-        }
-        9 => {
-            let blank = s.paras.iter().position(|p| p.text.is_empty())?;
-            if n < 2 {
-                return None;
-            }
-            s.paras.remove(blank);
-            "remove-blank"
-        }
-        10 => {
-            let prev = undo.pop()?;
-            *s = prev;
-            return Some("undo");
-        }
-        _ => return None,
-    };
-    if *s == snapshot {
-        return None;
-    }
-    undo.push(snapshot);
-    Some(name)
-}
-
 #[derive(Default, Debug)]
 struct Tally {
     paragraphs: usize,
@@ -354,7 +247,7 @@ fn content_matcher_never_silently_swaps_over_random_command_sequences() {
         let mut undo: Vec<Script> = Vec::new();
         for _ in 0..40 {
             let old = s.clone();
-            let Some(name) = random_op(&mut s, &mut rng, &mut undo) else { continue };
+            let Some((name, _)) = random_op(&mut s, &mut rng, &mut undo, false) else { continue };
             let new_ids = carried_ids(&s);
             let old_ids = carried_ids(&old);
             let old_pos: std::collections::HashMap<BlockId, usize> = old_ids.iter().enumerate().filter_map(|(i, id)| id.map(|id| (id, i))).collect();

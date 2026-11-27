@@ -355,3 +355,63 @@ fn merging_a_heading_into_the_previous_block_dissolves_its_scene() {
     let scenes: Vec<BlockId> = scene_ids(&d.s).into_iter().map(|(_, id)| id).collect();
     assert_eq!(scenes, vec![before[0], before[8]]);
 }
+
+#[test]
+fn a_clipboard_from_another_document_never_brings_its_ids() {
+    // DATA-025. `Session::clip` survives `replace_script`: paragraphs copied in document 1 and
+    // pasted in document 2 still carry document 1's ids, which document 2 does not hold, so the
+    // "clear ids the script already has" rule alone would let them in.
+    let d1 = Doc::new(base());
+    let clip: Vec<Para> = d1.s.paras[4..8].to_vec();
+    let clip_ids: Vec<BlockId> = clip.iter().filter_map(carried).collect();
+    assert_eq!(clip_ids.len(), 4);
+
+    // Document 2 is another script of the same project: its own registry, ids from one minter.
+    let other = Script::from_paras(vec![Para::new(Element::SceneHeading, "INT. CAVE - NUIT"), Para::new(Element::Action, "Noir.")]).expect("script");
+    let mut d2 = Doc { s: other, reg: Registry::default(), m: d1.m };
+    stamp_initial(&mut d2.reg, &mut d2.s, &mut d2.m);
+    let rep = d2.run(|s| paste_paras_hooked(s, 2, &clip));
+    assert_eq!(rep.foreign.len(), 4, "{rep:?}");
+    assert_eq!(rep.minted.len(), 4);
+    assert!(d2.ids()[2..].iter().all(|id| !clip_ids.contains(id)), "a foreign id entered document 2");
+    assert!(rep.conflicts.is_empty());
+}
+
+#[test]
+fn replacing_the_whole_script_inside_a_command_falls_back_to_the_content_matcher() {
+    // `report.setFountain` / `report.setFdx` assign `s.script = parse(text)` inside a mutating
+    // command (cmd/report.rs:121-130): no carrier survives and no hint can describe it. Both
+    // option A and option C are left with content alone.
+    let mut d = Doc::new(base());
+    let before = d.ids();
+    let rep = d.run(|s| {
+        let mut fresh = s.clone();
+        fresh.paras.iter_mut().for_each(|p| set_carried(p, None));
+        fresh.insert_text(Pos::new(3, 4), "xx").expect("edit");
+        *s = fresh;
+    });
+    let after = d.ids();
+    assert_eq!(rep.repaired.len(), 9, "unchanged, unique blocks get their ids back: {rep:?}");
+    for k in (0..10).filter(|k| *k != 3) {
+        assert_eq!(after[k], before[k]);
+    }
+    assert_ne!(after[3], before[3], "the edited block is orphaned, not guessed");
+    assert!(d.reg.tombstones.contains_key(&before[3]));
+    assert!(rep.conflicts.is_empty());
+}
+
+#[test]
+fn renumbering_scenes_never_changes_scene_ids() {
+    // DATA-020: a printed scene number is a locator, not an identity. Ids are stamped once on
+    // open, then only by commands.
+    let mut d = Doc::new(base());
+    let before = d.ids();
+    let scenes_before = scene_ids(&d.s);
+    let rep = d.run(|s| s.number_scenes());
+    assert!(d.s.paras.iter().any(|p| p.scene_number.is_some()));
+    assert_eq!(d.ids(), before);
+    assert_eq!(scene_ids(&d.s), scenes_before);
+    assert!(rep.minted.is_empty() && rep.tombstoned.is_empty() && rep.conflicts.is_empty(), "{rep:?}");
+    let unique: std::collections::HashSet<_> = before.iter().collect();
+    assert_eq!(unique.len(), before.len(), "stamping gives every block its own id");
+}

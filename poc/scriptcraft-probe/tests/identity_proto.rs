@@ -169,14 +169,17 @@ struct State {
     /// Positions whose identity content cannot decide (slidable hunks, tied runs).
     contested_old: Vec<bool>,
     contested_new: Vec<bool>,
+    /// Declared by a hint as deleted (old) or freshly created (new): not left to the matcher.
+    retired_old: Vec<bool>,
+    retired_new: Vec<bool>,
 }
 
 impl State {
     fn free_old(&self, o: usize) -> bool {
-        self.o2n.get(o).is_some_and(Option::is_none) && !self.contested_old[o]
+        self.o2n.get(o).is_some_and(Option::is_none) && !self.contested_old[o] && !self.retired_old[o]
     }
     fn free_new(&self, n: usize) -> bool {
-        self.n2o.get(n).is_some_and(Option::is_none) && !self.contested_new[n]
+        self.n2o.get(n).is_some_and(Option::is_none) && !self.contested_new[n] && !self.retired_new[n]
     }
     fn bind(&mut self, o: usize, n: usize, st: Stage) {
         if self.free_old(o) && self.free_new(n) {
@@ -275,8 +278,76 @@ fn bind_runs(st: &mut State, old: &[Fp], new: &[Fp]) {
 }
 
 pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matching {
+    match_core(old, new, explicit, &[], &[])
+}
+
+/// How much to trust a hinted pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PairKind {
+    /// The paragraph did not change: accepted only if the content is equal.
+    Same,
+    /// Edited in place, known from the command's parameters: accepted as is.
+    InPlace,
+    /// Survivor of a merge: accepted only if the content is related to the old block.
+    Joined,
+}
+
+/// Minimum similarity for a `Joined` pair.
+pub const HINT_FLOOR: f64 = 0.30;
+
+/// A command's own account of what it did, derived from its id and parameters (never from ids).
+#[derive(Clone, Debug, Default)]
+pub struct Hint {
+    pub pairs: Vec<(usize, usize, PairKind)>,
+    pub fresh_new: Vec<usize>,
+    pub gone_old: Vec<usize>,
+}
+
+/// Match with a hint. A pair is kept only if the content agrees with it; the others are dropped
+/// and counted, and the matcher decides alone.
+pub fn match_hinted(old: &[Fp], new: &[Fp], hint: &Hint) -> (Matching, usize) {
+    let mut rejected = 0;
+    let mut explicit = Vec::new();
+    for &(o, n, kind) in &hint.pairs {
+        let ok = o < old.len()
+            && n < new.len()
+            && match kind {
+                PairKind::Same => old[o] == new[n],
+                PairKind::InPlace => true,
+                PairKind::Joined => {
+                    let (a, b) = (old[o].text.to_lowercase(), new[n].text.to_lowercase());
+                    old[o] == new[n] || (!a.is_empty() && (b.starts_with(&a) || b.ends_with(&a))) || similarity(&old[o], &new[n]) >= HINT_FLOOR
+                }
+            };
+        if ok {
+            explicit.push((o, n));
+        } else {
+            rejected += 1;
+        }
+    }
+    (match_core(old, new, &explicit, &hint.fresh_new, &hint.gone_old), rejected)
+}
+
+fn match_core(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)], fresh_new: &[usize], gone_old: &[usize]) -> Matching {
     let (no, nn) = (old.len(), new.len());
-    let mut st = State { o2n: vec![None; no], n2o: vec![None; nn], contested_old: vec![false; no], contested_new: vec![false; nn] };
+    let mut st = State {
+        o2n: vec![None; no],
+        n2o: vec![None; nn],
+        contested_old: vec![false; no],
+        contested_new: vec![false; nn],
+        retired_old: vec![false; no],
+        retired_new: vec![false; nn],
+    };
+    for &n in fresh_new {
+        if n < nn {
+            st.retired_new[n] = true;
+        }
+    }
+    for &o in gone_old {
+        if o < no {
+            st.retired_old[o] = true;
+        }
+    }
     let mut merged = Vec::new();
     let mut split_off = Vec::new();
 
@@ -348,14 +419,17 @@ pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matc
         }
     }
     // Contested paragraphs lose their (arbitrary) alignment.
+    // An explicit pair is never undone: it is a decision, not an alignment.
+    let pinned = |st: &State, o: usize| matches!(st.o2n[o], Some((_, Stage::Explicit)));
     for o in 0..no {
-        if st.contested_old[o] {
+        if st.contested_old[o] && !pinned(&st, o) {
             st.unbind_old(o);
         }
     }
     for n in 0..nn {
         if st.contested_new[n]
             && let Some((o, _)) = st.n2o[n]
+            && !pinned(&st, o)
         {
             st.unbind_old(o);
         }
@@ -449,10 +523,11 @@ pub fn match_blocks(old: &[Fp], new: &[Fp], explicit: &[(usize, usize)]) -> Matc
     let mut ambiguous_old: Vec<(usize, Vec<usize>)> = Vec::new();
     let mut amb_new: HashMap<usize, Vec<usize>> = HashMap::new();
     for o in 0..no {
-        if st.o2n[o].is_some() {
+        if st.o2n[o].is_some() || st.retired_old[o] {
             continue;
         }
-        let c: Vec<usize> = (0..nn).filter(|n| st.n2o[*n].is_none() && (old[o] == new[*n] || similarity(&old[o], &new[*n]) >= WEAK)).collect();
+        let c: Vec<usize> =
+            (0..nn).filter(|n| st.n2o[*n].is_none() && !st.retired_new[*n] && (old[o] == new[*n] || similarity(&old[o], &new[*n]) >= WEAK)).collect();
         if !c.is_empty() {
             for n in &c {
                 amb_new.entry(*n).or_default().push(o);
@@ -504,6 +579,8 @@ pub struct Report {
     /// Carrier and content disagree: nothing was rewritten, a human must look.
     pub conflicts: Vec<String>,
     pub ambiguous: Vec<(BlockId, Vec<BlockId>)>,
+    /// Ids this document never held (a clipboard from another document): replaced by new ones.
+    pub foreign: Vec<BlockId>,
 }
 
 fn holders(ids: &[Option<BlockId>]) -> HashMap<BlockId, Vec<usize>> {
@@ -633,7 +710,7 @@ fn complete_with(reg: &mut Registry, old: &Script, new: &mut Script, minter: &mu
         } else if !old_pos.contains_key(&id) && !reg.live.contains_key(&id) {
             set_carried(&mut new.paras[i], None);
             fresh_for.push(i);
-            rep.conflicts.push(format!("unknown block id {} refused", id.0));
+            rep.foreign.push(id);
         }
     }
 
