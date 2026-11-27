@@ -197,7 +197,8 @@ impl Gateway {
         if self.consent.local_only && locality != Locality::Local {
             return Err(GatewayError::LocalOnly(key.provider_id.clone()));
         }
-        let missing = self.consent.missing(key, scopes);
+        // Nothing leaves the machine with a declared-local provider, so there is nothing to consent to.
+        let missing = if locality == Locality::Local { Vec::new() } else { self.consent.missing(key, scopes) };
         if !missing.is_empty() {
             return Err(GatewayError::ConsentRequired(missing));
         }

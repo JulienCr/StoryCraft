@@ -92,6 +92,14 @@ fn local_only_mode_refuses_every_remote_provider_even_with_consent() {
 }
 
 #[test]
+fn a_local_provider_needs_no_grant_because_nothing_leaves_the_machine() {
+    let mut g = Gateway::default();
+    let local = provider(Locality::Local, GOOD);
+    assert!(g.run(&local, &request(&doc(), TaskKind::Rewrite), &CancelToken::default()).is_ok());
+    assert_eq!(g.audit[0].locality, Locality::Local);
+}
+
+#[test]
 fn budget_caps_refuse_before_sending_and_count_what_was_sent() {
     let req = request(&doc(), TaskKind::Rewrite);
     let estimate = req.pack.estimated_tokens();

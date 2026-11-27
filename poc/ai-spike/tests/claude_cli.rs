@@ -292,12 +292,31 @@ fn cancellation_stops_a_running_cli() {
 }
 
 #[test]
-fn runaway_output_is_cut_at_the_cap() {
-    let h = Harness::new(json!({ "flood_bytes": 5_000_000 }));
+fn runaway_output_is_cut_at_the_cap_and_the_child_killed_without_waiting_for_its_exit() {
+    let h = Harness::new(json!({ "flood_bytes": 5_000_000, "sleep_after_ms": 30_000 }));
     let mut req = request(&doc(), TaskKind::Rewrite);
     req.limits.max_output_bytes = 64 * 1024;
+    req.limits.timeout = Duration::from_secs(5);
+    let started = Instant::now();
     let out = h.cli().complete(&req, &CancelToken::default());
     assert_eq!(out.err(), Some(ProviderError::OutputTooLarge { limit: 64 * 1024 }));
+    assert!(started.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
+fn the_output_cap_is_exact_at_max_and_max_plus_one() {
+    let cap = 64 * 1024;
+    for (bytes, too_large) in [(cap - 1, false), (cap, false), (cap + 1, true), (200_000, true)] {
+        let h = Harness::new(json!({ "flood_bytes": bytes }));
+        let mut req = request(&doc(), TaskKind::Rewrite);
+        req.limits.max_output_bytes = cap;
+        let out = h.cli().complete(&req, &CancelToken::default());
+        match out.err() {
+            Some(ProviderError::OutputTooLarge { .. }) => assert!(too_large, "{bytes} bytes should fit"),
+            Some(ProviderError::MalformedOutput(_)) => assert!(!too_large, "{bytes} bytes should be refused"),
+            other => panic!("{bytes}: unexpected {other:?}"),
+        }
+    }
 }
 
 #[test]
