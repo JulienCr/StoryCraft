@@ -45,11 +45,40 @@ impl Selection {
     }
 }
 
+/// What an undo step also changed outside the script (StoryCraft stores). The engine only carries it.
+pub type SideEffect = Arc<dyn std::any::Any + Send + Sync>;
+
+/// Applies the side effect of an undo step when history moves. A refusal leaves the history and
+/// the script where they were.
+pub trait SideEffects: Send {
+    fn revert(&mut self, effect: &SideEffect) -> Result<(), String>;
+    fn reapply(&mut self, effect: &SideEffect) -> Result<(), String>;
+}
+
+/// Why [`Session::group`] did not commit.
+#[derive(Debug, PartialEq, Eq)]
+pub enum GroupError<E> {
+    /// Another group is open: groups do not nest.
+    Open,
+    /// The closure failed; the script is as it was.
+    Failed(E),
+    /// The closure panicked; the script is as it was.
+    Panicked,
+}
+
 #[derive(Clone)]
 struct Snapshot {
     script: Script,
     sel: Selection,
     label: &'static str,
+    side: Option<SideEffect>,
+}
+
+/// The state a group started from.
+struct Group {
+    script: Script,
+    sel: Selection,
+    dirty: bool,
 }
 
 /// One open script and everything needed to edit it.
@@ -76,8 +105,13 @@ pub struct Session {
     /// The last multi-paragraph copy: the text put on the clipboard and the paragraphs, so
     /// pasting it back keeps every element, style and flag.
     pub clip: Option<(String, Vec<scriptcraft_doc::Para>)>,
+    /// Applies the side effect of an undo step; set while a StoryCraft project is open.
+    pub side_effects: Option<Box<dyn SideEffects>>,
     history: Vec<Snapshot>,
     redo: Vec<Snapshot>,
+    /// Steps dropped from the oldest end, so a position taken earlier can still be found.
+    pruned: usize,
+    group: Option<Group>,
     typing_open: bool,
     layout: Option<Arc<Layout>>,
     /// Speed view: the page view shows one continuous page (reports still use real pages).
@@ -115,8 +149,11 @@ impl Session {
             ignored_words: Default::default(),
             user_words: Default::default(),
             clip: None,
+            side_effects: None,
             history: Vec::new(),
             redo: Vec::new(),
+            pruned: 0,
+            group: None,
             typing_open: false,
             layout: None,
             speed: false,
@@ -147,6 +184,7 @@ impl Session {
         self.sel = Selection::default();
         self.history.clear();
         self.redo.clear();
+        self.group = None;
         self.typing_open = false;
         self.invalidate();
         self.dirty = false;
@@ -218,9 +256,14 @@ impl Session {
     /// keep at most `cap` undo steps.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn rebase_history(&mut self, cap: usize, f: &mut dyn FnMut(&Script) -> Script) {
+        debug_assert!(
+            self.history.iter().chain(&self.redo).all(|s| s.side.is_none()),
+            "collaboration is refused on projects whose history carries side effects"
+        );
         if self.history.len() > cap {
             let drop = self.history.len() - cap;
             self.history.drain(..drop);
+            self.pruned += drop;
         }
         for snap in self.history.iter_mut().chain(self.redo.iter_mut()) {
             snap.script = f(&snap.script);
@@ -230,13 +273,30 @@ impl Session {
         self.typing_open = false;
     }
 
-    /// Undo steps recorded so far.
+    /// Undo steps kept right now.
+    #[cfg(test)]
     pub(crate) fn history_len(&self) -> usize {
         self.history.len()
     }
 
-    /// Merge the undo steps recorded since `from` into one (the oldest), named `label`.
+    /// A position in the history that survives the oldest steps being dropped at the cap: pass
+    /// it back as `from` to `squash_history` and `rollback_history`.
+    pub(crate) fn history_mark(&self) -> usize {
+        self.pruned + self.history.len()
+    }
+
+    /// Push an undo step, dropping the oldest past the cap.
+    fn push_step(&mut self, snap: Snapshot) {
+        self.history.push(snap);
+        if self.history.len() > UNDO_LIMIT {
+            self.history.remove(0);
+            self.pruned += 1;
+        }
+    }
+
+    /// Merge the undo steps recorded since `from` (a `history_mark`) into one (the oldest), named `label`.
     pub(crate) fn squash_history(&mut self, from: usize, label: &'static str) {
+        let from = from.saturating_sub(self.pruned);
         if self.history.len() > from {
             self.history.truncate(from + 1);
             if let Some(s) = self.history.last_mut() {
@@ -247,6 +307,7 @@ impl Session {
 
     /// Go back to the state before the steps recorded since `from`, dropping them (no redo).
     pub(crate) fn rollback_history(&mut self, from: usize) {
+        let from = from.saturating_sub(self.pruned);
         if let Some(snap) = self.history.get(from).cloned() {
             self.history.truncate(from);
             let mut cur = std::mem::replace(&mut self.script, snap.script);
@@ -257,8 +318,15 @@ impl Session {
     }
 
     pub fn undo(&mut self) -> bool {
+        if self.refuse_in_group() {
+            return false;
+        }
         let Some(snap) = self.history.pop() else { return false };
-        let mut cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label };
+        if !self.move_side(&snap.side, false) {
+            self.history.push(snap);
+            return false;
+        }
+        let mut cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label, side: snap.side };
         self.identity.complete(&mut cur.script, &mut self.script, Cause::History);
         self.redo.push(cur);
         self.sel = snap.sel;
@@ -267,13 +335,109 @@ impl Session {
     }
 
     pub fn redo(&mut self) -> bool {
+        if self.refuse_in_group() {
+            return false;
+        }
         let Some(snap) = self.redo.pop() else { return false };
-        let mut cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label };
+        if !self.move_side(&snap.side, true) {
+            self.redo.push(snap);
+            return false;
+        }
+        let mut cur = Snapshot { script: std::mem::replace(&mut self.script, snap.script), sel: self.sel, label: snap.label, side: snap.side };
         self.identity.complete(&mut cur.script, &mut self.script, Cause::History);
         self.history.push(cur);
         self.sel = snap.sel;
         self.after_change();
         true
+    }
+
+    /// History cannot move while a group is open: its steps are not on the stack yet.
+    fn refuse_in_group(&mut self) -> bool {
+        let open = self.group.is_some();
+        if open {
+            self.status = "an action is in progress".into();
+        }
+        open
+    }
+
+    /// Run the side effect of a step before the script moves, the only part that can refuse.
+    /// A step that carries an effect with no hook to run it is refused: moving the script alone
+    /// would leave the stores behind.
+    fn move_side(&mut self, side: &Option<SideEffect>, forward: bool) -> bool {
+        let Some(effect) = side else { return true };
+        let Some(hook) = self.side_effects.as_mut() else {
+            self.status = "this step changed project data that is not open".into();
+            return false;
+        };
+        match if forward { hook.reapply(effect) } else { hook.revert(effect) } {
+            Ok(()) => true,
+            Err(why) => {
+                self.status = why;
+                false
+            }
+        }
+    }
+
+    /// Record the commands run from here to `commit_group` as one undo step. They leave no step of
+    /// their own, the identity registry is not told until the commit, and the typing run in
+    /// progress ends. Returns `false`, changing nothing, when a group is already open.
+    pub fn begin_group(&mut self) -> bool {
+        if self.group.is_some() {
+            return false;
+        }
+        self.typing_open = false;
+        self.group = Some(Group { script: self.script.clone(), sel: self.sel, dirty: self.dirty });
+        true
+    }
+
+    /// Close the group as one step carrying `side`, even when the script did not change.
+    pub fn commit_group(&mut self, label: &'static str, side: Option<SideEffect>) {
+        let Some(mut g) = self.group.take() else { return };
+        self.identity.complete(&mut g.script, &mut self.script, Cause::Command);
+        self.clamp_selection();
+        self.push_step(Snapshot { script: g.script, sel: g.sel, label, side });
+        self.redo.clear();
+        self.typing_open = false;
+        self.invalidate();
+        self.dirty = true;
+    }
+
+    /// Drop the group and put the script, selection and dirty flag back as `begin_group` found
+    /// them. The registry never saw the group, so it records nothing.
+    pub fn abort_group(&mut self) {
+        let Some(g) = self.group.take() else { return };
+        self.script = g.script;
+        self.sel = g.sel;
+        self.dirty = g.dirty;
+        self.typing_open = false;
+        self.invalidate();
+        self.clamp_selection();
+    }
+
+    /// Run `f` as one undo step carrying the side effect it returns. An error or a panic aborts
+    /// the group. Side effects `f` applied outside the engine are for the caller to undo.
+    pub fn group<T, E>(
+        &mut self,
+        label: &'static str,
+        f: impl FnOnce(&mut Session) -> Result<(T, Option<SideEffect>), E>,
+    ) -> Result<T, GroupError<E>> {
+        if !self.begin_group() {
+            return Err(GroupError::Open);
+        }
+        match catch_unwind(AssertUnwindSafe(|| f(self))) {
+            Ok(Ok((out, side))) => {
+                self.commit_group(label, side);
+                Ok(out)
+            }
+            Ok(Err(e)) => {
+                self.abort_group();
+                Err(GroupError::Failed(e))
+            }
+            Err(_) => {
+                self.abort_group();
+                Err(GroupError::Panicked)
+            }
+        }
     }
 
     fn after_change(&mut self) {
@@ -359,16 +523,18 @@ impl Session {
                     scriptcraft_doc::track::follow(&old, &mut self.script, author.as_deref());
                 }
                 let _ = self.script.normalize();
-                self.identity.complete(&mut old, &mut self.script, Cause::Command);
+                let grouped = self.group.is_some();
+                if !grouped {
+                    self.identity.complete(&mut old, &mut self.script, Cause::Command);
+                }
                 self.clamp_selection();
-                if !coalesce {
-                    self.history.push(Snapshot { script: old, sel: old_sel, label: spec.label });
-                    if self.history.len() > UNDO_LIMIT {
-                        self.history.remove(0);
-                    }
+                if !coalesce && !grouped {
+                    self.push_step(Snapshot { script: old, sel: old_sel, label: spec.label, side: None });
                 }
                 self.typing_open = typing;
-                self.redo.clear();
+                if !grouped {
+                    self.redo.clear();
+                }
                 self.invalidate();
                 self.dirty = true;
             }

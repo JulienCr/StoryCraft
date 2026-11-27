@@ -101,6 +101,30 @@ const STRUCTURAL: [&str; 21] = [
     "track.acceptAll",
 ];
 
+/// What a group may run: the catalogue without the test-only clone, whose tie is checked on its own.
+const GROUPED: [&str; 20] = [
+    "text.insert",
+    "text.enter",
+    "text.backspace",
+    "text.delete",
+    "text.tab",
+    "edit.cut",
+    "edit.paste",
+    "edit.copy",
+    "scene.move",
+    "outline.move",
+    "element.set",
+    "element.action",
+    "element.sceneHeading",
+    "element.dialogue",
+    "edit.replace",
+    "edit.replaceAll",
+    "scene.setNumber",
+    "track.toggle",
+    "track.rejectAll",
+    "track.acceptAll",
+];
+
 fn random_params(r: &mut Rng, s: &Session, clip: &Option<String>) -> Value {
     let texts = ["x", "\n", "ab\ncd", "INT. NEW - DAY\n\nHello there.", "Mara pours the coffee.", "", "\n\n"];
     let n = s.script.paras.len();
@@ -126,6 +150,8 @@ struct Totals {
     redos: usize,
     undo_redo_checks: usize,
     ties: usize,
+    committed_groups: usize,
+    aborted_groups: usize,
     by_kind: HashMap<&'static str, usize>,
 }
 
@@ -221,6 +247,40 @@ fn random_commands_with_undo_and_redo_never_break_identity() {
                 s.run("edit.redo", &json!({})).unwrap();
                 assert_eq!(ids(&s.script), want, "seed {seed} step {step}: redo restores the exact ids");
                 hist.push(before.clone());
+            } else if what < 32 {
+                // A composite action: two or three commands as one step, sometimes thrown away.
+                let abort = r.chance(30);
+                label = format!("group (abort {abort})");
+                let (n_events, can_redo, hlen) = (s.identity_events().len(), s.can_redo(), s.history_len());
+                assert!(s.begin_group());
+                for _ in 0..2 + r.below(2) {
+                    s.sel = random_selection(&mut r, &s);
+                    let id = *r.pick(&GROUPED);
+                    let params = random_params(&mut r, &s, &clip);
+                    if matches!(id, "text.insert" | "edit.paste" | "edit.replace" | "edit.replaceAll") {
+                        typed.extend(params["text"].as_str().unwrap_or("").split('\n').map(str::to_string));
+                        typed.push(params["replace"].as_str().unwrap_or("").to_string());
+                    }
+                    if let Ok(v) = s.run(id, &params)
+                        && matches!(id, "edit.copy" | "edit.cut")
+                    {
+                        clip = v["text"].as_str().map(str::to_string).or(clip);
+                    }
+                }
+                if abort {
+                    t.aborted_groups += 1;
+                    s.abort_group();
+                    assert_eq!(ids(&s.script), before, "seed {seed} step {step}: an aborted group changes no id");
+                    assert!(s.script.same_content(&before_script));
+                    assert_eq!(s.identity_events().len(), n_events, "seed {seed} step {step}: an aborted group logs nothing");
+                    assert_eq!((s.can_redo(), s.history_len()), (can_redo, hlen), "seed {seed} step {step}: an aborted group moves no history");
+                } else {
+                    t.committed_groups += 1;
+                    s.commit_group("Group", None);
+                    assert_eq!(s.history_len(), hlen + 1, "seed {seed} step {step}: a group is exactly one step");
+                    assert!(!s.can_redo());
+                    hist.push(before.clone());
+                }
             } else {
                 t.commands += 1;
                 s.sel = random_selection(&mut r, &s);
@@ -292,7 +352,17 @@ fn random_commands_with_undo_and_redo_never_break_identity() {
             let text_now = |id: &BlockId| s.script.paras.iter().find(|p| p.id == Some(*id)).map(|p| p.text.clone()).unwrap_or_default();
             // Typing or pasting a line equal to a block that just went away is not an exchange.
             let norm = |t: &str| t.trim_start_matches(['.', '!', '@', '>', '~', '#', '=']).to_lowercase();
-            let explained = |id: &BlockId| typed.iter().any(|l| norm(l) == norm(&text_now(id)));
+            // A group is seen as one change: an exchange it flags is reported, not silent, and
+            // that is all the registry promises when the intermediate states are gone.
+            let grouped = label.starts_with("group");
+            let flagged: HashSet<BlockId> = new_events
+                .iter()
+                .filter_map(|e| match e {
+                    EventKind::Conflict { kind: ConflictKind::Exchange, id, .. } if grouped => Some(*id),
+                    _ => None,
+                })
+                .collect();
+            let explained = |id: &BlockId| flagged.contains(id) || typed.iter().any(|l| norm(l) == norm(&text_now(id)));
             for e in &new_events {
                 let bad = match e {
                     EventKind::Conflict { kind: ConflictKind::Exchange, id, .. } => !explained(id),
@@ -332,9 +402,10 @@ after {:?}",
     let mut kinds: Vec<_> = t.by_kind.iter().collect();
     kinds.sort();
     eprintln!(
-        "identity property test: {SEEDS} seeds x {STEPS} steps = {} steps ({} commands, {} that edited, {} failed, {} undos, {} redos, {} undo/redo round trips, {} flagged ties); events {kinds:?}",
-        t.steps, t.commands, t.edits, t.failed, t.undos, t.redos, t.undo_redo_checks, t.ties
+        "identity property test: {SEEDS} seeds x {STEPS} steps = {} steps ({} commands, {} that edited, {} failed, {} undos, {} redos, {} undo/redo round trips, {} flagged ties, {} groups committed, {} aborted); events {kinds:?}",
+        t.steps, t.commands, t.edits, t.failed, t.undos, t.redos, t.undo_redo_checks, t.ties, t.committed_groups, t.aborted_groups
     );
     assert!(t.edits > SEEDS as usize * 8, "the generator must really edit: {}", t.edits);
     assert!(t.undos > 500 && t.redos > 100 && t.ties > 50, "{} ties", t.ties);
+    assert!(t.committed_groups > 500 && t.aborted_groups > 200, "{} committed, {} aborted", t.committed_groups, t.aborted_groups);
 }

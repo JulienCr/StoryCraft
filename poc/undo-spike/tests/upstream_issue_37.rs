@@ -1,5 +1,5 @@
-//! Evidence for issue #37: the real engine, not the port. When upstream fixes it, this test fails
-//! on purpose: delete it and the reference in ADR-004.
+//! Regression test for issue #37, against the real engine, not the port. SC-009a fixed it:
+//! `squash_history` and `rollback_history` now take a `history_mark` that survives the cap.
 
 use scriptcraft_doc::Script;
 use scriptcraft_engine::Session;
@@ -22,7 +22,7 @@ fn undo_steps_for_dictation(prefill: usize) -> usize {
 }
 
 #[test]
-fn upstream_issue_37_dictation_takes_several_undo_steps_when_the_history_is_full() {
+fn upstream_issue_37_dictation_is_one_undo_step_even_when_the_history_is_full() {
     assert_eq!(undo_steps_for_dictation(10), 1, "below the cap a dictation is one step");
-    assert_eq!(undo_steps_for_dictation(500), 4, "at the cap squash_history sees no new step and merges nothing");
+    assert_eq!(undo_steps_for_dictation(500), 1, "at the cap too: the squash reads a mark the cap does not shift");
 }

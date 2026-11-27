@@ -29,7 +29,7 @@ use serde_json::Value;
 
 pub use scriptcraft_doc as doc;
 pub use scriptcraft_layout as layout;
-pub use session::{Selection, Session};
+pub use session::{GroupError, Selection, Session, SideEffect, SideEffects};
 
 #[derive(Debug, thiserror::Error, Clone, PartialEq)]
 pub enum CmdError {
@@ -169,6 +169,8 @@ mod tests_collab;
 mod tests_fountain;
 #[cfg(test)]
 mod tests_graphemes;
+#[cfg(test)]
+mod tests_group;
 #[cfg(test)]
 mod tests_identity;
 #[cfg(test)]
