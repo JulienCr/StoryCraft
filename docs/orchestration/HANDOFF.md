@@ -26,20 +26,19 @@
 
 Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abord ; sauts de ligne durs → SC-012 ; `/*`/`[[` non fermé : avertir + préserver ; captures WordCraft retirées ; correcteur FR avec SC-011. Décisions orchestrateur : repli lossy = avertir et confirmer ; écriture atomique `std::fs::rename` sans `unsafe` ; bible durable au checkpoint ; patch des groupes d'undo = 1re PR de SC-009.
 
-## 4. En vol au moment de la passation
+## 4. En vol au moment de la passation (mise à jour)
 
 | Travail | Branche / PR | Prochaine étape |
 | --- | --- | --- |
-| SC-009a groupes d'undo (moteur) | PR #44, revue interne PASS @7d700b1 | intégrateur en cours ; à la fusion, `Closes #37` |
-| SC-005a moteur de réconciliation (DATA-022) | `sc-005/reconcile` (crate `storycraft-identity`) | attendre le rapport, puis revue interne (vérifier : 0 réattribution silencieuse sur le test aléatoire, seuils conservateurs nommés, décision de normalisation) |
-| SC-033 base de connaissance personnelle | `sc-033/craft-kb` (session `storycraft-98`) | PR ouverte par cette session après notation de l'auteur ; ne mettre à jour que sa ligne |
+| #53 + #52 récupération projet | `fix/project-recovery-53-52` | revue, intégration |
+| SC-033 base de connaissance personnelle | `sc-033/craft-kb` (session `storycraft-98`) | PR ouverte par cette session |
 
-## 5. Prochaines tâches (contrats à écrire)
+## 5. Prochaines tâches
 
-1. **SC-009c — projet `.storycraft` dans l'application** (après fusion de #44, propriétaire de `session.rs`). Adapter `storycraft_identity::Mapping` → `storycraft_project::IdentityRows` (fingerprints `v1:…`, ne passer que les tombstones déjà présents dans `block_map`, `Revived` seulement si le tombstone existe en base) ; `recover()` avant toute création de `Session` et signalement de `Diverged` / changement externe / `TargetBusy` ; autosave (`set_autosave_dir`, `write_autosave`, `read_autosave` avec drapeau `stale`) ; `keep_pristine` forcé sur un repli lossy, `discard_pristine` après confirmation, `close(&BackupPolicy, now)` à la fermeture propre ; commande « Créer un projet enrichi » qui **copie** le `.fountain` (DATA-010) ; ouverture/sauvegarde d'un dossier `.storycraft` dans l'UI, CLI et MCP ; side effects ADR-004 branchés sur `Session.side_effects`. Liste complète dans le rapport de la PR #39 et ADR-003 §16 / ADR-004 « exigences SC-009 ».
-2. **SC-005b — panneau « Liens à vérifier »** (après SC-005a et SC-009c) : réconciliation à la réouverture après édition externe, ids orphelins/ambigus visibles et réparables (DATA-024), jamais réattribués automatiquement.
-3. **SC-010 — gate S0** : revue des critères de `docs/spec/06-DELIVERY-QUALITY.md` S0, preuves CI, tests de panne, formats ; la gate exige la validation manuelle Windows (checklist `docs/qualification/manual-checklist.md` W1–W24 + dialogues de la PR #24) ; macOS reporté par décision humaine.
-4. Issues ouvertes utiles : #15 (emoji `?` — police de repli), #16 (correcteur FR, avec SC-011), #38 (écriture directe de `Session::script` hors commande), #41 (normalisation NFC/NFD des chemins).
+1. **SC-005b — panneau « Liens à vérifier »** : à l'ouverture d'un projet dont `scripts/*.fountain` a changé hors StoryCraft, construire `SavedMapping` depuis `block_map` (persister la `Signature` de chaque bloc : `block_map` v2, migration `storycraft-project`), appeler `storycraft_identity::reconcile` + `stamp`, tombstoner `orphaned` (`Deleted`) et `merges[].absorbed` (`MergedInto`), stocker `review`/ambiguïtés, afficher le panneau (direction UI A : onglet de l'inspecteur, maquette `docs/design/direction-a/A-05-liens-a-verifier.jpg`), confirmation humaine → nouvelle `Correspondence` persistée. Ne montrer que les ambiguïtés qui portent des liens (notes/ancres) si le volume est élevé (fausse ambiguïté mesurée 6–13 %). Remplacer l'appariement préfixe/suffixe de `project_file.rs` par `reconcile`.
+2. **SC-010 — gate S0** : revue des critères `docs/spec/06-DELIVERY-QUALITY.md` S0 ; preuves CI ; la gate exige la validation manuelle Windows (checklist W1–W24, dialogues PR #24, 7 points PR #48) ; macOS reporté.
+3. Puis S1 : SC-011 (UI FR + marque, direction A, #15 police d'icônes/emoji, #16, #51), SC-012 (théâtre, sauts de ligne durs), SC-013 (bible : tables annexes ADR-004, stockage durable des données natives).
+4. Issues ouvertes : #15, #16, #38, #41, #49, #51, #52/#53 (en cours).
 
 ## 6. Comment reprendre
 
