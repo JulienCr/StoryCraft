@@ -133,7 +133,7 @@ fn set_voice(s: &mut Session, v: &Value) -> CmdResult {
 fn dictate(s: &mut Session, v: &Value) -> CmdResult {
     let text = p::req_str(v, "text")?;
     let steps = interpret(text);
-    let mut start = s.history_len();
+    let mut start = s.history_mark();
     let r = apply(s, &steps, &mut start);
     match r {
         Ok(()) => {
@@ -176,7 +176,7 @@ fn apply(s: &mut Session, steps: &[Step], start: &mut usize) -> Result<(), CmdEr
                 pending = None;
                 if s.can_undo() {
                     s.run("edit.undo", &json!({}))?;
-                    *start = (*start).min(s.history_len());
+                    *start = (*start).min(s.history_mark());
                 }
             }
             Step::Text(t) => {
