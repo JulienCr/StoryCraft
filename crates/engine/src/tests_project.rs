@@ -557,12 +557,29 @@ fn ids_follow_the_blocks_a_reader_gets_even_when_the_counts_differ() {
     // "two" and "three" were joined into one block, "four" lost a trailing space.
     let read = read_of(&[("a", "one"), ("x", "two three"), ("d", "four"), ("e", "five")]);
     assert_eq!(ids_for(&session, &read), vec![Some(want[0]), None, Some(want[3]), Some(want[4])]);
-    // The same count lines up one to one, whatever the text became.
-    let trimmed = read_of(&[("a", "one"), ("b", "two"), ("c", "three"), ("d", "four"), ("e", "five!")]);
-    assert_eq!(ids_for(&session, &trimmed), want.iter().copied().map(Some).collect::<Vec<_>>());
+    // The same count with one block whose text became something else: that block loses its id, the rest keep theirs.
+    let changed = read_of(&[("a", "one"), ("b", "two"), ("c", "three"), ("d", "four"), ("e", "five!")]);
+    assert_eq!(ids_for(&session, &changed), vec![Some(want[0]), Some(want[1]), Some(want[2]), Some(want[3]), None]);
     // A block that moved inside the middle still matches by content (longest common run).
     let moved = read_of(&[("a", "one"), ("c", "three"), ("b", "two"), ("d", "four"), ("z", "six"), ("e", "five")]);
     let got = ids_for(&session, &moved);
     assert_eq!((got[0], got[3], got[5]), (Some(want[0]), Some(want[3]), Some(want[4])));
     assert!(got[4].is_none());
+}
+
+#[test]
+fn ids_are_never_mapped_by_position_when_the_content_differs() {
+    use crate::project_file::ids_for_read as ids_for;
+    // A join and a split cancel out in the count and must not shift any id.
+    let mut session = read_of(&[("a", "one"), ("b", "two"), ("c", ""), ("d", "three four")]);
+    for (p, n) in session.paras.iter_mut().zip(1..) {
+        p.id = Some(BlockId(n));
+    }
+    let read = read_of(&[("x", "one two"), ("y", "three"), ("z", "four")]);
+    for (j, id) in ids_for(&session, &read).into_iter().enumerate() {
+        if let Some(id) = id {
+            let owner = session.paras.iter().find(|p| p.id == Some(id)).unwrap();
+            assert_eq!(owner.text.trim(), read.paras[j].text.trim(), "id {id:?} landed on a block with other content");
+        }
+    }
 }

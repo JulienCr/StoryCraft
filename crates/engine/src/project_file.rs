@@ -293,11 +293,11 @@ fn same_block(a: &Para, b: &Para) -> bool {
 }
 
 /// The session id each paragraph of `read` stands for. Paragraphs the file cannot hold (blank ones)
-/// are skipped; when the rest line up one to one that is the whole answer, otherwise the blocks
-/// that read the same keep their ids and the others get `None`.
+/// are skipped; blocks that read the same keep their ids and the others get `None`, so an id is
+/// lost rather than moved onto a block with other content, whatever the counts are.
 pub(crate) fn ids_for_read(session: &Script, read: &Script) -> Vec<Option<BlockId>> {
     let kept: Vec<&Para> = session.paras.iter().filter(|p| !droppable(p)).collect();
-    if kept.len() == read.paras.len() {
+    if kept.len() == read.paras.len() && kept.iter().zip(&read.paras).all(|(a, b)| same_block(a, b)) {
         return kept.iter().map(|p| p.id).collect();
     }
     let (n, m) = (kept.len(), read.paras.len());
