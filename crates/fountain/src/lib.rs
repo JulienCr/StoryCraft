@@ -58,6 +58,7 @@ pub const MAX_INPUT: usize = 64 << 20;
 
 /// Parse Fountain text. Never fails: anything unrecognised is Action.
 pub fn parse(src: &str) -> Script {
+    let src = src.strip_prefix('\u{FEFF}').unwrap_or(src);
     let mut cut = src.len().min(MAX_INPUT);
     while cut > 0 && !src.is_char_boundary(cut) {
         cut -= 1;

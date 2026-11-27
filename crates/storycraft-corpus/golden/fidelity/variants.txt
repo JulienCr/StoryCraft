@@ -1,220 +1,48 @@
 == film-en crlf: semantic_same=true written_same=true
-== film-en bom: semantic_same=false written_same=false
-   semantic diff lines: 46
-   semantic -1 title: "_THE LAST LIGHTHOUSE_" | credit: "Written by" | author: "A. Writer" | draftDate: "2026-11-27" | contact: ""
-   semantic -2 paras: 20 | scenes: 3
-   semantic -3 000 s0 SceneHeading INT. LIGHTHOUSE - NIGHT
-   semantic -4 001 s0 Action The lamp sweeps the room. MARA (40s, weathered) winds a brass crank.
-   written diff lines: 5
-   written -1 Title: _THE LAST LIGHTHOUSE_
-   written -2 Credit: Written by
-   written -3 Author: A. Writer
-   written -4 Draft date: 2026-11-27
-== film-en crlf+bom: semantic_same=false written_same=false
-   semantic diff lines: 46
-   semantic -1 title: "_THE LAST LIGHTHOUSE_" | credit: "Written by" | author: "A. Writer" | draftDate: "2026-11-27" | contact: ""
-   semantic -2 paras: 20 | scenes: 3
-   semantic -3 000 s0 SceneHeading INT. LIGHTHOUSE - NIGHT
-   semantic -4 001 s0 Action The lamp sweeps the room. MARA (40s, weathered) winds a brass crank.
-   written diff lines: 5
-   written -1 Title: _THE LAST LIGHTHOUSE_
-   written -2 Credit: Written by
-   written -3 Author: A. Writer
-   written -4 Draft date: 2026-11-27
+== film-en bom: semantic_same=true written_same=true
+== film-en crlf+bom: semantic_same=true written_same=true
 == film-en no-final-newline: semantic_same=true written_same=true
 == film-fr crlf: semantic_same=true written_same=true
-== film-fr bom: semantic_same=false written_same=false
-   semantic diff lines: 44
-   semantic -1 title: "_Le dernier phare_" | credit: "Écrit par" | author: "Camille Écrivain" | draftDate: "27/11/2026" | contact: ""
-   semantic -2 paras: 19 | scenes: 3
-   semantic -3 000 s0 SceneHeading INT. PHARE - NUIT
-   semantic -4 001 s0 Action La lampe balaie la pièce. MARA (la quarantaine, burinée) remonte une manivelle en laiton.
-   written diff lines: 5
-   written -1 Title: _Le dernier phare_
-   written -2 Credit: Écrit par
-   written -3 Author: Camille Écrivain
-   written -4 Draft date: 27/11/2026
-== film-fr crlf+bom: semantic_same=false written_same=false
-   semantic diff lines: 44
-   semantic -1 title: "_Le dernier phare_" | credit: "Écrit par" | author: "Camille Écrivain" | draftDate: "27/11/2026" | contact: ""
-   semantic -2 paras: 19 | scenes: 3
-   semantic -3 000 s0 SceneHeading INT. PHARE - NUIT
-   semantic -4 001 s0 Action La lampe balaie la pièce. MARA (la quarantaine, burinée) remonte une manivelle en laiton.
-   written diff lines: 5
-   written -1 Title: _Le dernier phare_
-   written -2 Credit: Écrit par
-   written -3 Author: Camille Écrivain
-   written -4 Draft date: 27/11/2026
+== film-fr bom: semantic_same=true written_same=true
+== film-fr crlf+bom: semantic_same=true written_same=true
 == film-fr no-final-newline: semantic_same=true written_same=true
 == theatre-fr crlf: semantic_same=true written_same=true
-== theatre-fr bom: semantic_same=false written_same=false
-   semantic diff lines: 61
-   semantic -1 title: "Le Jardin des Lilas" | credit: "Pièce en deux actes" | author: "Anne Dramaturge" | draftDate: "" | contact: "anne@example.invalid"
-   semantic -2 paras: 28 | scenes: 4
-   semantic -3 000 s0 SceneHeading SCÈNE 1 - LE JARDIN
-   semantic +1 title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
-   written diff lines: 5
-   written -1 Title: Le Jardin des Lilas
-   written -2 Credit: Pièce en deux actes
-   written -3 Author: Anne Dramaturge
-   written -4 Contact: anne@example.invalid
-== theatre-fr crlf+bom: semantic_same=false written_same=false
-   semantic diff lines: 61
-   semantic -1 title: "Le Jardin des Lilas" | credit: "Pièce en deux actes" | author: "Anne Dramaturge" | draftDate: "" | contact: "anne@example.invalid"
-   semantic -2 paras: 28 | scenes: 4
-   semantic -3 000 s0 SceneHeading SCÈNE 1 - LE JARDIN
-   semantic +1 title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
-   written diff lines: 5
-   written -1 Title: Le Jardin des Lilas
-   written -2 Credit: Pièce en deux actes
-   written -3 Author: Anne Dramaturge
-   written -4 Contact: anne@example.invalid
+== theatre-fr bom: semantic_same=true written_same=true
+== theatre-fr crlf+bom: semantic_same=true written_same=true
 == theatre-fr no-final-newline: semantic_same=true written_same=true
 == duplicates crlf: semantic_same=true written_same=true
-== duplicates bom: semantic_same=false written_same=false
-   semantic diff lines: 39
-   semantic -1 title: "Doublons" | credit: "" | author: "" | draftDate: "" | contact: ""
-   semantic -2 paras: 17 | scenes: 4
-   semantic -3 000 s0 SceneHeading INT. CUISINE - JOUR
-   semantic -4 001 s0 Character CLARA
-   written diff lines: 2
-   written -1 Title: Doublons
-   written +1 \u{FEFF}Title: Doublons
-== duplicates crlf+bom: semantic_same=false written_same=false
-   semantic diff lines: 39
-   semantic -1 title: "Doublons" | credit: "" | author: "" | draftDate: "" | contact: ""
-   semantic -2 paras: 17 | scenes: 4
-   semantic -3 000 s0 SceneHeading INT. CUISINE - JOUR
-   semantic -4 001 s0 Character CLARA
-   written diff lines: 2
-   written -1 Title: Doublons
-   written +1 \u{FEFF}Title: Doublons
+== duplicates bom: semantic_same=true written_same=true
+== duplicates crlf+bom: semantic_same=true written_same=true
 == duplicates no-final-newline: semantic_same=true written_same=true
 == unicode crlf: semantic_same=true written_same=true
-== unicode bom: semantic_same=false written_same=false
-   semantic diff lines: 33
-   semantic -1 title: "Unicode œuvre" | credit: "" | author: "" | draftDate: "" | contact: ""
-   semantic -2 paras: 14 | scenes: 2
-   semantic -3 000 s0 SceneHeading INT. CAFÉ DES ÆTHERS - JOUR
-   semantic -4 001 s0 Action Cœur, œuvre, Æsop, ﬁn, ﬂeur : ligatures et accents (à é è ê ë î ï ô ù û ç).
-   written diff lines: 2
-   written -1 Title: Unicode œuvre
-   written +1 \u{FEFF}Title: Unicode œuvre
-== unicode crlf+bom: semantic_same=false written_same=false
-   semantic diff lines: 33
-   semantic -1 title: "Unicode œuvre" | credit: "" | author: "" | draftDate: "" | contact: ""
-   semantic -2 paras: 14 | scenes: 2
-   semantic -3 000 s0 SceneHeading INT. CAFÉ DES ÆTHERS - JOUR
-   semantic -4 001 s0 Action Cœur, œuvre, Æsop, ﬁn, ﬂeur : ligatures et accents (à é è ê ë î ï ô ù û ç).
-   written diff lines: 2
-   written -1 Title: Unicode œuvre
-   written +1 \u{FEFF}Title: Unicode œuvre
+== unicode bom: semantic_same=true written_same=true
+== unicode crlf+bom: semantic_same=true written_same=true
 == unicode no-final-newline: semantic_same=true written_same=true
 == boneyard-notes crlf: semantic_same=true written_same=true
-== boneyard-notes bom: semantic_same=false written_same=false
-   semantic diff lines: 21
-   semantic -1 title: "Annotations" | credit: "" | author: "" | draftDate: "" | contact: ""
-   semantic -2 paras: 8 | scenes: 3
-   semantic -3 000 s0 SceneHeading INT. BUREAU - JOUR
-   semantic +1 title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
-   written diff lines: 2
-   written -1 Title: Annotations
-   written +1 \u{FEFF}Title: Annotations
-== boneyard-notes crlf+bom: semantic_same=false written_same=false
-   semantic diff lines: 21
-   semantic -1 title: "Annotations" | credit: "" | author: "" | draftDate: "" | contact: ""
-   semantic -2 paras: 8 | scenes: 3
-   semantic -3 000 s0 SceneHeading INT. BUREAU - JOUR
-   semantic +1 title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
-   written diff lines: 2
-   written -1 Title: Annotations
-   written +1 \u{FEFF}Title: Annotations
+== boneyard-notes bom: semantic_same=true written_same=true
+== boneyard-notes crlf+bom: semantic_same=true written_same=true
 == boneyard-notes no-final-newline: semantic_same=true written_same=true
 == forced-elements crlf: semantic_same=true written_same=true
-== forced-elements bom: semantic_same=false written_same=false
-   semantic diff lines: 43
-   semantic -1 title: "Éléments forcés" | credit: "Écrit par" | author: "Test" | draftDate: "" | contact: ""
-   semantic -2 paras: 19 | scenes: 3
-   semantic -3 000 s0 SceneHeading INT. SALLE - JOUR
-   semantic -4 001 s0 Action INT. CECI EST DE L'ACTION, PAS UN TITRE.
-   written diff lines: 4
-   written -1 Title: Éléments forcés
-   written -2 Credit: Écrit par
-   written -3 Author: Test
-   written +1 \u{FEFF}Title: Éléments forcés Author: Test Credit: Écrit par
-== forced-elements crlf+bom: semantic_same=false written_same=false
-   semantic diff lines: 43
-   semantic -1 title: "Éléments forcés" | credit: "Écrit par" | author: "Test" | draftDate: "" | contact: ""
-   semantic -2 paras: 19 | scenes: 3
-   semantic -3 000 s0 SceneHeading INT. SALLE - JOUR
-   semantic -4 001 s0 Action INT. CECI EST DE L'ACTION, PAS UN TITRE.
-   written diff lines: 4
-   written -1 Title: Éléments forcés
-   written -2 Credit: Écrit par
-   written -3 Author: Test
-   written +1 \u{FEFF}Title: Éléments forcés Author: Test Credit: Écrit par
+== forced-elements bom: semantic_same=true written_same=true
+== forced-elements crlf+bom: semantic_same=true written_same=true
 == forced-elements no-final-newline: semantic_same=true written_same=true
 == whitespace crlf: semantic_same=true written_same=true
-== whitespace bom: semantic_same=false written_same=false
-   semantic diff lines: 21
-   semantic -1 title: "Espaces" | credit: "" | author: "" | draftDate: "" | contact: ""
-   semantic -2 paras: 8 | scenes: 2
-   semantic -3 000 s0 SceneHeading INT. COULOIR - JOUR
-   semantic -4 001 s0 Action Texte avec espaces en fin de ligne.
-   written diff lines: 2
-   written -1 Title: Espaces
-   written +1 \u{FEFF}Title: Espaces
-== whitespace crlf+bom: semantic_same=false written_same=false
-   semantic diff lines: 21
-   semantic -1 title: "Espaces" | credit: "" | author: "" | draftDate: "" | contact: ""
-   semantic -2 paras: 8 | scenes: 2
-   semantic -3 000 s0 SceneHeading INT. COULOIR - JOUR
-   semantic -4 001 s0 Action Texte avec espaces en fin de ligne.
-   written diff lines: 2
-   written -1 Title: Espaces
-   written +1 \u{FEFF}Title: Espaces
+== whitespace bom: semantic_same=true written_same=true
+== whitespace crlf+bom: semantic_same=true written_same=true
 == whitespace no-final-newline: semantic_same=true written_same=true
 == poc-theatre-fr crlf: semantic_same=true written_same=true
-== poc-theatre-fr bom: semantic_same=false written_same=false
-   semantic diff lines: 25
-   semantic -1 title: "Les silences du plateau" | credit: "" | author: "StoryCraft POC" | draftDate: "" | contact: ""
-   semantic -2 paras: 10 | scenes: 2
-   semantic -3 000 s0 SceneHeading INT. CUISINE - JOUR
-   semantic +1 title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
-   written diff lines: 3
-   written -1 Title: Les silences du plateau
-   written -2 Author: StoryCraft POC
-   written +1 \u{FEFF}Title: Les silences du plateau Author: StoryCraft POC
-== poc-theatre-fr crlf+bom: semantic_same=false written_same=false
-   semantic diff lines: 25
-   semantic -1 title: "Les silences du plateau" | credit: "" | author: "StoryCraft POC" | draftDate: "" | contact: ""
-   semantic -2 paras: 10 | scenes: 2
-   semantic -3 000 s0 SceneHeading INT. CUISINE - JOUR
-   semantic +1 title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
-   written diff lines: 3
-   written -1 Title: Les silences du plateau
-   written -2 Author: StoryCraft POC
-   written +1 \u{FEFF}Title: Les silences du plateau Author: StoryCraft POC
+== poc-theatre-fr bom: semantic_same=true written_same=true
+== poc-theatre-fr crlf+bom: semantic_same=true written_same=true
 == poc-theatre-fr no-final-newline: semantic_same=true written_same=true
 == poc-reordered-fr crlf: semantic_same=true written_same=true
-== poc-reordered-fr bom: semantic_same=false written_same=false
-   semantic diff lines: 25
-   semantic -1 title: "Les silences du plateau" | credit: "" | author: "StoryCraft POC" | draftDate: "" | contact: ""
-   semantic -2 paras: 10 | scenes: 2
-   semantic -3 000 s0 SceneHeading INT. SALON - NUIT
-   semantic +1 title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
-   written diff lines: 3
-   written -1 Title: Les silences du plateau
-   written -2 Author: StoryCraft POC
-   written +1 \u{FEFF}Title: Les silences du plateau Author: StoryCraft POC
-== poc-reordered-fr crlf+bom: semantic_same=false written_same=false
-   semantic diff lines: 25
-   semantic -1 title: "Les silences du plateau" | credit: "" | author: "StoryCraft POC" | draftDate: "" | contact: ""
-   semantic -2 paras: 10 | scenes: 2
-   semantic -3 000 s0 SceneHeading INT. SALON - NUIT
-   semantic +1 title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
-   written diff lines: 3
-   written -1 Title: Les silences du plateau
-   written -2 Author: StoryCraft POC
-   written +1 \u{FEFF}Title: Les silences du plateau Author: StoryCraft POC
+== poc-reordered-fr bom: semantic_same=true written_same=true
+== poc-reordered-fr crlf+bom: semantic_same=true written_same=true
 == poc-reordered-fr no-final-newline: semantic_same=true written_same=true
+== unclosed-region crlf: semantic_same=true written_same=true
+== unclosed-region bom: semantic_same=true written_same=true
+== unclosed-region crlf+bom: semantic_same=true written_same=true
+== unclosed-region no-final-newline: semantic_same=true written_same=true
+== title-only crlf: semantic_same=true written_same=true
+== title-only bom: semantic_same=true written_same=true
+== title-only crlf+bom: semantic_same=true written_same=true
+== title-only no-final-newline: semantic_same=true written_same=true

@@ -22,13 +22,20 @@ const USAGE: &str = "ScriptCraft command line
 USAGE:
   scriptcraft-cli convert <in.fountain|in.fdx|in.docx|in.celtx|in.pdf> <out.pdf|out.fdx|out.fountain>
   scriptcraft-cli commands [--json]
-  scriptcraft-cli run [--open <file> | --sample] [--cmd 'id' | --cmd 'id={json}']... [--save <file>]
+  scriptcraft-cli run [--open <file> | --sample] [--cmd 'id' | --cmd 'id={json}']... [--save <file>] [FOUNTAIN FLAGS]
   scriptcraft-cli new <feature|tv-single-camera|tv-multi-camera|stage-play> <out.fdx|out.fountain|out.pdf>
   scriptcraft-cli compare <older> <newer> [--json]
   scriptcraft-cli report <file>
   scriptcraft-cli parity
   scriptcraft-cli mcp [--connect 127.0.0.1:<port>]
-  scriptcraft-cli version";
+  scriptcraft-cli version
+
+FOUNTAIN FLAGS (a .fountain is never saved with loss unless you say so):
+  --encoding <latin1|windows-1252>  open a .fountain that is not UTF-8
+  --allow-lossy                     write a full rewrite when no verified patch exists (the original is kept first)
+  --allow-native                    save a .fountain even though it cannot hold the script's tags, revisions or tracked changes
+  --convert-utf8                    convert a Latin-1 file to UTF-8 when a character needs it
+  --overwrite-external              overwrite a file that changed on disk since it was opened (the other version is kept)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -60,6 +67,36 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The Fountain flags among `a` as command parameters.
+fn fountain_flags(a: &[String]) -> Value {
+    let mut v = json!({});
+    for (i, arg) in a.iter().enumerate() {
+        let key = match arg.as_str() {
+            "--encoding" => {
+                if let Some(e) = a.get(i + 1) {
+                    v["encoding"] = json!(e);
+                }
+                continue;
+            }
+            "--allow-lossy" => ("allowLossy", json!(true)),
+            "--allow-native" => ("allowNative", json!(true)),
+            "--convert-utf8" => ("convertTo", json!("utf-8")),
+            "--overwrite-external" => ("overwriteExternal", json!(true)),
+            _ => continue,
+        };
+        v[key.0] = key.1;
+    }
+    v
+}
+
+/// `params` with the flags added.
+fn with_flags(mut params: Value, flags: &Value) -> Value {
+    if let (Some(p), Some(f)) = (params.as_object_mut(), flags.as_object()) {
+        p.extend(f.clone());
+    }
+    params
 }
 
 fn exec(s: &mut Session, id: &str, params: Value) -> Result<Value, String> {
@@ -94,7 +131,8 @@ fn compare(a: &[String]) -> Result<(), String> {
 fn convert(a: &[String]) -> Result<(), String> {
     let (Some(input), Some(output)) = (a.first(), a.get(1)) else { return Err(format!("convert needs <in> <out>\n\n{USAGE}")) };
     let mut s = Session::new(scriptcraft_doc::Script::new());
-    exec(&mut s, "file.open", json!({"path": input}))?;
+    let flags = fountain_flags(a);
+    exec(&mut s, "file.open", with_flags(json!({"path": input}), &flags))?;
     let ext = std::path::Path::new(output).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let id = match ext.as_str() {
         "pdf" => "file.exportPdf",
@@ -103,7 +141,7 @@ fn convert(a: &[String]) -> Result<(), String> {
         _ => return Err(format!("unknown output type `.{ext}` (use .pdf, .fdx or .fountain)")),
     };
     let r = if ext == "txt" || ext == "spmd" {
-        exec(&mut s, "file.saveAs", json!({"path": output}))?
+        exec(&mut s, "file.saveAs", with_flags(json!({"path": output}), &flags))?
     } else {
         exec(&mut s, id, json!({"path": output}))?
     };
@@ -134,12 +172,17 @@ fn parse_cmd(spec: &str) -> Result<(String, Value), String> {
 
 fn run(a: &[String]) -> Result<(), String> {
     let mut s = Session::new(scriptcraft_doc::Script::new());
+    let flags = fountain_flags(a);
     let mut it = a.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
+            "--encoding" => {
+                it.next().ok_or("--encoding needs a name")?;
+            }
+            "--allow-lossy" | "--allow-native" | "--convert-utf8" | "--overwrite-external" => {}
             "--open" => {
                 let f = it.next().ok_or("--open needs a file")?;
-                exec(&mut s, "file.open", json!({"path": f}))?;
+                exec(&mut s, "file.open", with_flags(json!({"path": f}), &flags))?;
             }
             "--sample" => {
                 exec(&mut s, "file.sample", json!({}))?;
@@ -153,7 +196,7 @@ fn run(a: &[String]) -> Result<(), String> {
                 let f = it.next().ok_or("--save needs a file")?;
                 let ext = std::path::Path::new(f).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
                 let id = if ext == "pdf" { "file.exportPdf" } else { "file.saveAs" };
-                let r = exec(&mut s, id, json!({"path": f}))?;
+                let r = exec(&mut s, id, with_flags(json!({"path": f}), &flags))?;
                 println!("{}", json!({"saved": r}));
             }
             other => return Err(format!("unknown argument `{other}`\n\n{USAGE}")),

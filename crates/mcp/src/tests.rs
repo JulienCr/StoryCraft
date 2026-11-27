@@ -54,3 +54,54 @@ fn bad_messages() {
         assert!(r.contains("error") || r.contains("isError"), "{bad}: {r}");
     }
 }
+
+fn execute(s: &mut Server, id: u64, command: &str, params: Value) -> Value {
+    call(
+        s,
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "execute", "arguments": {"command": command, "params": params}}}),
+    )
+}
+
+#[test]
+fn cli_and_mcp_saves_are_never_lossy_by_default() {
+    let dir = std::env::temp_dir().join(format!("storycraft-mcp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("night.fountain");
+    let original = "Title: Night\n\nINT. A - DAY\n\nOne. /* keep me */\n";
+    std::fs::write(&file, original).unwrap();
+    let path = file.display().to_string();
+
+    let mut s = Server::new(Box::new(Headless::default()));
+    assert_eq!(execute(&mut s, 1, "file.open", json!({"path": path}))["result"]["isError"], false);
+    assert_eq!(execute(&mut s, 2, "title.set", json!({"field": "author", "value": "Someone"}))["result"]["isError"], false);
+
+    let r = execute(&mut s, 3, "file.save", json!({}));
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    let text = r["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("allowLossy") && text.contains("title page"), "the error must say what lifts it and why: {text}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original, "a refused save must not write");
+
+    let r = execute(&mut s, 4, "file.save", json!({"allowLossy": true}));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("keep me"));
+    assert!(dir.join(".storycraft-pristine").is_dir(), "the original goes next to the file when there is no data folder");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_latin1_file_needs_an_explicit_encoding_over_mcp() {
+    let dir = std::env::temp_dir().join(format!("storycraft-mcp-enc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("cafe.fountain");
+    std::fs::write(&file, b"INT. CAFE - DAY\n\nLe caf\xE9.\n").unwrap();
+    let path = file.display().to_string();
+    let mut s = Server::new(Box::new(Headless::default()));
+    let r = execute(&mut s, 1, "file.open", json!({"path": path}));
+    assert_eq!(r["result"]["isError"], true);
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("encoding"));
+    let r = execute(&mut s, 2, "file.open", json!({"path": path, "encoding": "latin1"}));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

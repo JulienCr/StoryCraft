@@ -78,9 +78,9 @@ Références : `crates/fountain/src/lib.rs` (`parse` l. 60, `write` l. 499). Le 
    texte (`BONEYARD_SENTINEL`). Contraire à DATA-034. Une scène entière commentée disparaît.
 2. **Un `/*` non fermé supprime tout le reste du document** (de même pour un `[[` non fermé, qui coupe la ligne et
    la suite) : voir `golden/fidelity/unterminated.txt`, parse l. 282.
-3. **Un BOM UTF-8 casse le parsing** : le `U+FEFF` reste collé à la première ligne, la page de titre devient un
-   paragraphe d'action `\u{FEFF}Title: X Author: Y` (toutes les fixtures en variante `bom` et `crlf+bom`). Le BOM
-   n'est pas retiré à l'entrée (parse l. 60).
+3. **Un BOM UTF-8 cassait le parsing (corrigé, #10)** : `parse` retire désormais un `U+FEFF` initial ; les variantes `bom`
+   et `crlf+bom` sont sémantiquement identiques à la source dans `variants.txt`. Le BOM reste conservé à l'écriture par
+   `storycraft-fountain-src`.
 4. **Texte non préservé octet pour octet** : parse puis write n'est identique à la source que pour `duplicates`,
    `unicode` et `poc-reordered-fr`. Pas de patch minimal (cf. §5 « Exigence de fidélité »).
 5. **Éléments reformatés** : `> TEXTE <` (centré) devient `!TEXTE` (centrage perdu, parse l. 193) ; `FADE OUT.`
@@ -91,9 +91,9 @@ Références : `crates/fountain/src/lib.rs` (`parse` l. 60, `write` l. 499). Le 
 7. **Espaces** : espaces et tabulations de fin de ligne supprimés, indentation d'une action supprimée, lignes vides
    multiples réduites à une, lignes vides finales supprimées.
 8. **Page de titre réordonnée** : `Credit` est écrit avant `Author`.
-9. **Suppression arrière par point de code, pas par graphème** : après une séquence ZWJ (famille) elle retire
-   seulement le dernier emoji et laisse un ZWJ orphelin ; elle sépare un drapeau en un indicateur régional isolé ;
-   elle retire seulement la teinte de peau (`golden/unicode/backspace-granularity.txt`).
+9. **Suppression arrière par graphème** (corrigé par l'issue #14, ex-anomalie A1 : la suppression opérait par
+   point de code et laissait un ZWJ orphelin, un indicateur régional isolé ou retirait seulement la teinte de
+   peau). Le golden `golden/unicode/backspace-granularity.txt` épingle désormais le comportement par graphème.
 10. **Décalage au milieu d'un caractère** : les positions invalides sont ramenées silencieusement à la frontière
     précédente (`Script::clamp`, `crates/doc/src/lib.rs` l. 575) ; aucune erreur n'est remontée. Un identifiant ou
     une ancre calculés en octets doivent donc être validés avant usage.

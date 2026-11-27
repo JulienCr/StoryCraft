@@ -17,6 +17,8 @@ pub const FOUNTAIN_FIXTURES: &[(&str, &str)] = &[
     ("whitespace", include_str!("../fixtures/whitespace.fountain")),
     ("poc-theatre-fr", include_str!("../fixtures/poc-theatre-fr.fountain")),
     ("poc-reordered-fr", include_str!("../fixtures/poc-reordered-fr.fountain")),
+    ("unclosed-region", include_str!("../fixtures/unclosed-region.fountain")),
+    ("title-only", include_str!("../fixtures/title-only.fountain")),
 ];
 
 /// FDX fixtures: name and content.

@@ -1,6 +1,6 @@
 //! Caret movement and selection (none of these change the script).
 
-use scriptcraft_doc::{Pos, next_boundary, prev_boundary, word_left, word_right};
+use scriptcraft_doc::{Pos, next_grapheme, prev_grapheme, word_left, word_right};
 use scriptcraft_layout::LineKind;
 use serde_json::Value;
 
@@ -50,14 +50,14 @@ fn step(s: &Session, at: Pos, back: bool) -> Pos {
     let text = s.script.para(at.para).map_or("", |p| p.text.as_str());
     if back {
         if at.off > 0 {
-            Pos::new(at.para, prev_boundary(text, at.off))
+            Pos::new(at.para, prev_grapheme(text, at.off))
         } else if at.para > 0 {
             Pos::new(at.para - 1, s.script.para(at.para - 1).map_or(0, |p| p.len()))
         } else {
             at
         }
     } else if at.off < text.len() {
-        Pos::new(at.para, next_boundary(text, at.off))
+        Pos::new(at.para, next_grapheme(text, at.off))
     } else if at.para + 1 < s.script.paras.len() {
         Pos::new(at.para + 1, 0)
     } else {

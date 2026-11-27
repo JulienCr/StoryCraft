@@ -349,3 +349,11 @@ fn sample_shot_comes_from_its_fountain_note() {
     let shots: Vec<&str> = s.paras.iter().filter(|p| p.element == scriptcraft_doc::Element::Shot).map(|p| p.text.as_str()).collect();
     assert_eq!(shots, vec!["CLOSE ON THE BAROMETER"]);
 }
+
+#[test]
+fn paste_ignores_a_leading_bom() {
+    let mut s = Session::new(scriptcraft_doc::Script::new());
+    run(&mut s, "edit.paste", json!({"text": "\u{FEFF}INT. A - DAY\n\nShe runs.\n"}));
+    assert_eq!(s.script.paras[0].element, scriptcraft_doc::Element::SceneHeading);
+    assert!(s.script.paras.iter().all(|p| !p.text.contains('\u{FEFF}')));
+}

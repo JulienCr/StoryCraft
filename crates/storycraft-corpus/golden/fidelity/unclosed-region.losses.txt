@@ -1,0 +1,17 @@
+byte_identical: false
+source_lines: 25
+written_lines: 16
+--- diff (-source +written)
+-3 Revision: 2
++3 Notes: 2
+-16 Elle hésite /* à couper cette scène, puis oublie de fermer le commentaire.
+-17 
+-18 INT. CAVE - NUIT
+-19 
+-20 Personne ne descend jamais ici.
+-21 
+-22 MARTHE
+-23 Cette réplique est dans la queue du fichier, après le commentaire jamais fermé.
+-24 
+-25 FIN
++16 Elle hésite

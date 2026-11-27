@@ -70,7 +70,8 @@ pub const OPEN_EXTENSIONS: [&str; 7] = ["fountain", "fdx", "spmd", "txt", "docx"
 /// Extensions that are imported.
 pub const IMPORT_EXTENSIONS: [&str; 3] = scriptcraft_import::Kind::EXTENSIONS;
 
-/// Decode text: UTF-8 (BOM dropped), else Latin-1.
+/// Decode text: UTF-8 (BOM dropped), else Latin-1. Fountain does not use it: a Fountain file that
+/// is not UTF-8 is refused until an encoding is chosen (ADR-002 section 7.5).
 pub fn decode(bytes: &[u8]) -> String {
     let b = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(bytes);
     match std::str::from_utf8(b) {
@@ -87,7 +88,7 @@ pub fn parse(bytes: &[u8], format: Format) -> Result<Script, String> {
 /// Parse file contents, with notes on how an imported file was read.
 pub fn parse_noted(bytes: &[u8], format: Format) -> Result<(Script, Vec<String>), String> {
     match format {
-        Format::Fountain => Ok((scriptcraft_fountain::parse(&decode(bytes)), Vec::new())),
+        Format::Fountain => storycraft_fountain_src::SourceDoc::open(bytes).map(|d| (d.script().clone(), Vec::new())).map_err(|e| e.to_string()),
         Format::Fdx => scriptcraft_fdx::parse(&decode(bytes)).map(|s| (s, Vec::new())).map_err(|e| e.to_string()),
         Format::Pdf | Format::Docx | Format::Celtx => {
             let kind = format.import_kind().ok_or("not an imported format")?;
@@ -114,13 +115,18 @@ pub fn read(path: &Path) -> Result<Script, String> {
 /// Open a script file: the script, its format and notes on how an imported file was read.
 pub fn read_noted(path: &Path) -> Result<(Script, Format, Vec<String>), String> {
     let format = Format::of(path).ok_or_else(|| format!("unknown file type: {}", path.display()))?;
+    let bytes = read_bytes(path)?;
+    let (script, notes) = parse_noted(&bytes, format)?;
+    Ok((script, format, notes))
+}
+
+/// The bytes of a file we are willing to open.
+pub fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
     let meta = std::fs::metadata(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
     if meta.len() > MAX_FILE {
         return Err(format!("{} is too large to open", path.display()));
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let (script, notes) = parse_noted(&bytes, format)?;
-    Ok((script, format, notes))
+    std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
 }
 
 /// Write a script file (format by extension), through a temporary file so a failed write never
