@@ -3052,6 +3052,8 @@ dependencies = [
  "storycraft-fountain-src",
  "storycraft-fs",
  "storycraft-identity",
+ "storycraft-project",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

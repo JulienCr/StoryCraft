@@ -64,6 +64,8 @@ pub enum GroupError<E> {
     Failed(E),
     /// The closure panicked; the script is as it was.
     Panicked,
+    /// A step with side effects cannot be recorded while collaboration is on (ADR-004, #47).
+    Collaboration,
 }
 
 #[derive(Clone)]
@@ -132,6 +134,11 @@ pub struct Session {
     pub pristine_dir: Option<PathBuf>,
     /// Block and scene identity of the open script (ADR-001); see `storycraft-identity`.
     pub(crate) identity: Identity,
+    /// The `.storycraft` project this script is saved into, if any.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub project: Option<crate::project_file::ProjectLink>,
+    /// The app's data folder: where a project's autosave goes (never inside the project).
+    pub autosave_dir: Option<PathBuf>,
 }
 
 impl Session {
@@ -165,6 +172,9 @@ impl Session {
             pending: None,
             pristine_dir: None,
             identity: Identity::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            project: None,
+            autosave_dir: None,
         };
         let _ = s.script.normalize();
         s.identity.open(&mut s.script);
@@ -176,8 +186,20 @@ impl Session {
         Session::new(crate::sample::script())
     }
 
-    /// Replace the whole script (open, new): history is cleared.
+    /// Replace the whole script (open, new): history is cleared, and a project that was open is
+    /// closed cleanly first.
     pub fn replace_script(&mut self, script: Script) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.project.is_some()
+            && let Err(why) = self.close_project(false)
+        {
+            self.status = why;
+        }
+        self.reset_script(script);
+    }
+
+    /// [`Session::replace_script`] for the same project: the document is reloaded, the project stays.
+    pub(crate) fn reset_script(&mut self, script: Script) {
         self.script = script;
         let _ = self.script.normalize();
         self.identity.open(&mut self.script);
@@ -390,8 +412,14 @@ impl Session {
         true
     }
 
-    /// Close the group as one step carrying `side`, even when the script did not change.
+    /// Close the group as one step carrying `side`, even when the script did not change. A step
+    /// with a side effect is refused, and the group aborted, while collaboration is on (#47).
     pub fn commit_group(&mut self, label: &'static str, side: Option<SideEffect>) {
+        if side.is_some() && self.collab.active() {
+            self.abort_group();
+            self.status = "project data cannot change while collaboration is on".into();
+            return;
+        }
         let Some(mut g) = self.group.take() else { return };
         self.identity.complete(&mut g.script, &mut self.script, Cause::Command);
         self.clamp_selection();
@@ -426,6 +454,11 @@ impl Session {
         }
         match catch_unwind(AssertUnwindSafe(|| f(self))) {
             Ok(Ok((out, side))) => {
+                if side.is_some() && self.collab.active() {
+                    self.abort_group();
+                    self.status = "project data cannot change while collaboration is on".into();
+                    return Err(GroupError::Collaboration);
+                }
                 self.commit_group(label, side);
                 Ok(out)
             }
@@ -466,6 +499,36 @@ impl Session {
     /// needs attention.
     pub fn identity_events(&self) -> &[Event] {
         self.identity.events()
+    }
+
+    /// Give the live blocks `ids` new ids and retire the old ones (a restored block whose text
+    /// changed cannot take back an id the project store retired). Returns (old, new) pairs.
+    pub(crate) fn renew_block_ids(&mut self, ids: &[BlockId]) -> Vec<(BlockId, BlockId)> {
+        let mut renewed = Vec::new();
+        for &old_id in ids {
+            let Some(k) = self.script.paras.iter().position(|p| p.id == Some(old_id)) else { continue };
+            // The registry would hand the retired id straight back to a paragraph with the same
+            // text: the old copy gets a character no paragraph has.
+            let mut old = self.script.clone();
+            old.paras[k].text.push('\u{0}');
+            let mut new = self.script.clone();
+            new.paras[k].id = None;
+            self.identity.complete(&mut old, &mut new, Cause::Command);
+            if let Some(fresh) = new.paras[k].id {
+                self.script.paras[k].id = Some(fresh);
+                renewed.push((old_id, fresh));
+            }
+        }
+        self.invalidate();
+        renewed
+    }
+
+    /// A `.storycraft` project is open (always false in the browser build).
+    pub fn has_project(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.project.is_some();
+        #[cfg(target_arch = "wasm32")]
+        false
     }
 
     /// The ordered block list, tombstones and ambiguities a project store saves with the text.

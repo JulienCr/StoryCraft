@@ -21,6 +21,9 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 fn off(s: &Session) -> Option<&'static str> {
+    if s.has_project() || s.side_effects.is_some() {
+        return Some("collaboration is not available while a project is open (its data cannot be shared yet)");
+    }
     if s.collab.active() { Some("already in a collaboration session (leave it first)") } else { None }
 }
 

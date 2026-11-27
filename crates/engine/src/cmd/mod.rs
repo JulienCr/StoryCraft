@@ -13,6 +13,7 @@ pub mod notes;
 pub mod page;
 pub mod print;
 pub mod production;
+pub mod project;
 pub mod report;
 pub mod revision;
 pub mod scene;
@@ -46,6 +47,7 @@ pub fn registry() -> Registry {
     v.extend(title::specs());
     v.extend(report::specs());
     v.extend(file::specs());
+    v.extend(project::specs());
     v.extend(notes::specs());
     v.extend(alternates::specs());
     v.extend(tags::specs());
