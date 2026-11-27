@@ -12,7 +12,7 @@ use storycraft_fountain_src::{
     Encoding, ExportOptions, ExportReport, FallbackReason, LossReport, NativeFields, NormalizationKind, OpenError, OpenWarning, RegionKind,
     SaveOutcome, SourceDoc, TruncationCause, export_fountain_with, native_fields,
 };
-use storycraft_fs::{PristineStore, atomic_write};
+use storycraft_fs::{PristineStore, WriteError, atomic_write_with};
 
 use crate::io;
 use crate::{CmdError, CmdResult, Session, p};
@@ -302,17 +302,53 @@ fn pristine_store(s: &Session, target: &Path) -> PristineStore {
 
 /// The guard of every write over the file the session has open (DATA-032): when the disk no longer
 /// holds the bytes we read, stop, or return them to be kept before they are overwritten.
-fn external_guard(s: &mut Session, target: &Path, overwrite: bool) -> Result<Option<Vec<u8>>, CmdError> {
-    let Some(src) = &s.source else { return Ok(None) };
+/// Returns the bytes to keep (if any) and what the target held (`None` = absent), which the
+/// final write re-checks right before the rename.
+type Guarded = (Option<Vec<u8>>, Option<Vec<u8>>);
+
+fn external_guard(s: &mut Session, target: &Path, overwrite: bool) -> Result<Guarded, CmdError> {
+    let Some(src) = &s.source else { return Ok((None, None)) };
     match std::fs::read(target) {
         Ok(on_disk) if on_disk != src.doc.original_bytes() => {
             if overwrite {
-                Ok(Some(on_disk))
+                Ok((Some(on_disk.clone()), Some(on_disk)))
             } else {
                 Err(pend(s, Pending::ExternalChange { path: target.to_path_buf() }))
             }
         }
-        _ => Ok(None),
+        Ok(on_disk) => Ok((None, Some(on_disk))),
+        Err(_) => Ok((None, None)),
+    }
+}
+
+#[cfg(test)]
+type WindowHook = Box<dyn FnOnce(&Path)>;
+
+#[cfg(test)]
+thread_local! {
+    /// Test seam: runs inside the window between the temp fsync and the rename.
+    pub(crate) static IN_WRITE_WINDOW: std::cell::RefCell<Option<WindowHook>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Replace `target` with `bytes`, but only if it still holds `seen` (`None` = absent) at the last
+/// moment before the rename; otherwise the temp is dropped, the file is untouched and the
+/// external change is reported (DATA-032).
+fn guarded_write(s: &mut Session, target: &Path, bytes: &[u8], seen: Option<&[u8]>) -> Result<(), CmdError> {
+    let mut changed = false;
+    let written = atomic_write_with(target, bytes, || {
+        #[cfg(test)]
+        if let Some(hook) = IN_WRITE_WINDOW.with(|h| h.borrow_mut().take()) {
+            hook(target);
+        }
+        if std::fs::read(target).ok().as_deref() == seen {
+            return Ok(());
+        }
+        changed = true;
+        Err(WriteError::Io { path: target.to_path_buf(), source: std::io::Error::other("changed by another program") })
+    });
+    match written {
+        Err(_) if changed => Err(pend(s, Pending::ExternalChange { path: target.to_path_buf() })),
+        other => other.map_err(failed),
     }
 }
 
@@ -591,7 +627,7 @@ pub(crate) fn save(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     s.pending = None;
     let opts = SaveOpts::from(v)?;
     let mode = choose_mode(s, &target, v)?;
-    let external_copy = if mode == Mode::InPlace { external_guard(s, &target, opts.overwrite_external)? } else { None };
+    let (external_copy, mut seen) = if mode == Mode::InPlace { external_guard(s, &target, opts.overwrite_external)? } else { (None, None) };
     let native = native_fields(&s.script);
     if !native.is_empty() && !opts.allow_native {
         return Err(pend(s, Pending::NativeFields { path: target, native }));
@@ -625,19 +661,19 @@ pub(crate) fn save(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     let mut original_copy = None;
     if let Some(external) = &external_copy {
         kept.push(store.keep_external(&target, external).map_err(failed)?);
-    } else if mode == Mode::Copy
-        && let Ok(old) = std::fs::read(&target)
-        && old != bytes
-    {
-        // Save As over another file: what it held is kept, whatever it was.
-        kept.push(store.keep_external(&target, &old).map_err(failed)?);
+    } else if mode == Mode::Copy {
+        seen = std::fs::read(&target).ok();
+        if let Some(old) = seen.as_ref().filter(|old| **old != bytes) {
+            // Save As over another file: what it held is kept, whatever it was.
+            kept.push(store.keep_external(&target, old).map_err(failed)?);
+        }
     }
     if pristine && let Some(src) = &s.source {
         let path = store.keep(&target, src.doc.original_bytes()).map_err(failed)?.path;
         kept.push(path.clone());
         original_copy = Some(path);
     }
-    atomic_write(&target, &bytes).map_err(failed)?;
+    guarded_write(s, &target, &bytes, seen.as_deref())?;
     refresh_source(s, &target, &bytes, encoding);
     s.dirty = false;
     s.path = Some(target.clone());
@@ -675,8 +711,11 @@ pub(crate) fn export(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     s.pending = None;
     let mut kept = Vec::new();
     let mut original_copy = None;
+    let seen;
     if over_source {
-        if let Some(on_disk) = external_guard(s, &target, p::bool(v, "overwriteExternal").unwrap_or(false))? {
+        let (external, on_disk) = external_guard(s, &target, p::bool(v, "overwriteExternal").unwrap_or(false))?;
+        seen = on_disk;
+        if let Some(on_disk) = external {
             kept.push(store.keep_external(&target, &on_disk).map_err(failed)?);
         }
         if let Some(src) = &s.source {
@@ -684,12 +723,13 @@ pub(crate) fn export(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
             kept.push(path.clone());
             original_copy = Some(path);
         }
-    } else if let Ok(old) = std::fs::read(&target)
-        && old != bytes
-    {
-        kept.push(store.keep_external(&target, &old).map_err(failed)?);
+    } else {
+        seen = std::fs::read(&target).ok();
+        if let Some(old) = seen.as_ref().filter(|old| **old != bytes) {
+            kept.push(store.keep_external(&target, old).map_err(failed)?);
+        }
     }
-    atomic_write(&target, &bytes).map_err(failed)?;
+    guarded_write(s, &target, &bytes, seen.as_deref())?;
     if over_source {
         // The export is now the file: the next save compares against it, not against the old bytes.
         refresh_source(s, &target, &bytes, Encoding::Utf8);

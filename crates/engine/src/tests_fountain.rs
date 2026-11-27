@@ -696,3 +696,71 @@ fn export_dry_run_over_an_externally_changed_open_file_lists_what_the_real_run_k
     let real = run(&mut s, "file.exportFountain", json!({"path": path_str(&p), "overwriteExternal": true}));
     assert_eq!(dry["willKeep"], real["kept"]);
 }
+
+/// Runs `edit` inside the window between the temp fsync and the rename of the next write.
+fn in_write_window(edit: impl FnOnce(&Path) + 'static) {
+    crate::fountain_file::IN_WRITE_WINDOW.with(|h| *h.borrow_mut() = Some(Box::new(edit)));
+}
+
+fn no_temp_left(d: &Dir) {
+    let left: Vec<_> = fs::read_dir(&d.0).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".sc-tmp")).collect();
+    assert!(left.is_empty(), "temp files left: {left:?}");
+}
+
+const THEIRS: &[u8] = b"INT. THEIRS - DAY\n\nTheirs.\n";
+
+#[test]
+fn an_external_edit_inside_the_write_window_is_not_overwritten_by_a_save() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    append(&mut s, "Not yet", " Soon.");
+    in_write_window(|path| fs::write(path, THEIRS).unwrap());
+    save(&mut s, json!({})).unwrap_err();
+    assert!(matches!(pending(&s), Pending::ExternalChange { .. }));
+    assert_eq!(fs::read(&p).unwrap(), THEIRS, "the external bytes survive");
+    no_temp_left(&d);
+    assert!(s.dirty, "nothing is marked saved");
+}
+
+#[test]
+fn an_external_edit_inside_the_write_window_is_not_overwritten_by_an_export() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    in_write_window(|path| fs::write(path, THEIRS).unwrap());
+    s.run("file.exportFountain", &json!({"path": path_str(&p)})).unwrap_err();
+    assert!(matches!(pending(&s), Pending::ExternalChange { .. }));
+    assert_eq!(fs::read(&p).unwrap(), THEIRS);
+    no_temp_left(&d);
+}
+
+#[test]
+fn an_external_edit_inside_the_write_window_is_not_overwritten_by_a_save_as_over_another_file() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let other = d.file("other.fountain", b"INT. OLD - DAY\n\nOld.\n");
+    let mut s = d.session();
+    open(&mut s, &p);
+    in_write_window(|path| fs::write(path, THEIRS).unwrap());
+    s.run("file.saveAs", &json!({"path": path_str(&other)})).unwrap_err();
+    assert!(matches!(pending(&s), Pending::ExternalChange { .. }));
+    assert_eq!(fs::read(&other).unwrap(), THEIRS);
+    no_temp_left(&d);
+}
+
+#[test]
+fn a_file_touched_without_change_in_the_window_does_not_block_the_save() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    append(&mut s, "Not yet", " Soon.");
+    in_write_window(|path| fs::write(path, NIGHT.as_bytes()).unwrap());
+    save(&mut s, json!({})).unwrap();
+    assert!(fs::read_to_string(&p).unwrap().contains("Not yet. Soon."));
+    assert!(!s.dirty);
+    no_temp_left(&d);
+}
