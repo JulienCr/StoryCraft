@@ -9,6 +9,7 @@ use storycraft_fs::{atomic_write, sha256_hex};
 use crate::error::{Error, Result, invalid};
 use crate::ids::{is_sha256_hex, validate_mime};
 use crate::project::Project;
+use crate::save::create_dir_all_durable;
 
 const MAX_NAME_LEN: usize = 255;
 const MAX_PROVENANCE_BYTES: usize = 4096;
@@ -67,7 +68,7 @@ impl Project {
         let dest = self.root.join(rel_path(&sha));
         if std::fs::read(&dest).ok().as_deref() != Some(bytes) {
             if let Some(dir) = dest.parent() {
-                std::fs::create_dir_all(dir)?;
+                create_dir_all_durable(dir)?;
             }
             atomic_write(&dest, bytes)?;
         }

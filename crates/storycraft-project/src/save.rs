@@ -143,7 +143,7 @@ fn new_save_id() -> String {
 }
 
 /// `create_dir_all` that also syncs the parent of each directory it creates; `atomic_write` only syncs the last one.
-fn create_dir_all_durable(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn create_dir_all_durable(dir: &Path) -> std::io::Result<()> {
     let mut missing = Vec::new();
     let mut cur = Some(dir);
     while let Some(d) = cur.filter(|d| !d.exists()) {
