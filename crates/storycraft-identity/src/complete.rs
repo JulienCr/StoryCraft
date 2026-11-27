@@ -15,6 +15,12 @@ fn same_id(a: &Para, b: &Para) -> bool {
     matches!((a.id, b.id), (Some(x), Some(y)) if x == y)
 }
 
+/// Same id and same text: only a paragraph that differs can have taken another's identity, so
+/// the window starts at the first one that does.
+fn same_para(a: &Para, b: &Para) -> bool {
+    same_id(a, b) && a.text == b.text
+}
+
 /// Why a paragraph of the window does not keep the id it carries.
 #[derive(Clone, Copy)]
 enum Why {
@@ -82,14 +88,14 @@ impl Identity {
         let (ol, nl) = (old.paras.len(), new.paras.len());
         let lim = ol.min(nl);
         let mut pre = 0;
-        while pre < lim && same_id(&old.paras[pre], &new.paras[pre]) {
+        while pre < lim && same_para(&old.paras[pre], &new.paras[pre]) {
             pre += 1;
         }
         if pre == ol && pre == nl {
             return;
         }
         let mut suf = 0;
-        while suf < lim - pre && same_id(&old.paras[ol - 1 - suf], &new.paras[nl - 1 - suf]) {
+        while suf < lim - pre && same_para(&old.paras[ol - 1 - suf], &new.paras[nl - 1 - suf]) {
             suf += 1;
         }
         // One block of margin: a copy next to its original is then a duplicate inside the window.

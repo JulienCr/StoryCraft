@@ -751,6 +751,27 @@ fn an_uninstrumented_clone_path_is_resolved_by_context_or_flagged() {
 }
 
 #[test]
+fn an_uninstrumented_text_swap_between_blocks_that_keep_their_ids_is_flagged() {
+    for (a, b) in [(1, 2), (1, 11)] {
+        let mut s = session();
+        let mut specs = cmd::registry().all().to_vec();
+        specs.push(CommandSpec::new("test.swapText", "x", "x", |s, v| {
+            let (a, b) = (v["a"].as_u64().unwrap_or(0) as usize, v["b"].as_u64().unwrap_or(0) as usize);
+            let t = std::mem::take(&mut s.script.paras[a].text);
+            s.script.paras[a].text = std::mem::replace(&mut s.script.paras[b].text, t);
+            Ok(json!({}))
+        }));
+        s.registry = Arc::new(Registry::new(specs));
+        let before = ids(&s.script);
+        run(&mut s, "test.swapText", json!({"a": a, "b": b}));
+        assert_eq!(ids(&s.script), before, "nothing is rewritten");
+        let ev = events(&s);
+        let flagged = |x, y| ev.contains(&EventKind::Conflict { id: before[x], other: Some(before[y]), kind: ConflictKind::Exchange });
+        assert!(flagged(a, b) && flagged(b, a), "({a}, {b}): {ev:?}");
+    }
+}
+
+#[test]
 fn a_clone_with_different_content_keeps_the_id_on_the_original_position() {
     let mut s = session();
     let mut specs = cmd::registry().all().to_vec();
