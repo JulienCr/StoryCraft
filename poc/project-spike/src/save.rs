@@ -453,7 +453,11 @@ impl Project {
         }
         let new_tombs: HashSet<&str> = rows.tombstones.iter().map(|t| t.block_id.as_str()).collect();
         let mut live = self.conn.prepare("SELECT 1 FROM block_map WHERE doc_id = ?1 AND block_id = ?2")?;
+        let mut seen_tombs = HashSet::new();
         for t in &rows.tombstones {
+            if !seen_tombs.insert(t.block_id.as_str()) {
+                return bad(format!("duplicate tombstone for block id {}", t.block_id));
+            }
             // Only a live id can be retired; anything else would fail in transaction B and poison the journal.
             if !live.exists([doc_id, t.block_id.as_str()])? {
                 return bad(format!("block id {} is not live in this document and cannot be retired", t.block_id));

@@ -55,8 +55,12 @@ impl Project {
     pub fn open(root: &Path, opts: &OpenOptions) -> Result<Project> {
         let manifest = Manifest::read(&root.join(MANIFEST_FILE))?;
         let db_path = root.join(DB_FILE);
-        let mut conn =
-            if opts.read_only { Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)? } else { Connection::open(&db_path)? };
+        if !db_path.is_file() {
+            return Err(Error::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "storycraft.sqlite is missing from the package")));
+        }
+        // No SQLITE_OPEN_CREATE: a missing database must never be silently replaced by an empty one.
+        let flags = if opts.read_only { OpenFlags::SQLITE_OPEN_READ_ONLY } else { OpenFlags::SQLITE_OPEN_READ_WRITE };
+        let mut conn = Connection::open_with_flags(&db_path, flags)?;
         let check = conn.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0));
         match check {
             Ok(s) if s == "ok" => {}

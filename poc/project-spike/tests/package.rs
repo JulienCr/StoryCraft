@@ -98,3 +98,28 @@ fn two_paths_differing_only_by_case_collide() {
     let mut p = create(dir.path());
     assert!(p.register_document("doc2", "scripts/PIECE.fountain").is_err());
 }
+
+#[test]
+fn a_missing_database_is_reported_not_recreated() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(create(dir.path()));
+    fs::remove_file(dir.path().join("storycraft.sqlite")).unwrap();
+    for read_only in [false, true] {
+        let opts = OpenOptions { read_only, ..OpenOptions::default() };
+        let err = Project::open(dir.path(), &opts).err().expect("must refuse");
+        assert!(matches!(err, Error::Io(_)), "{err:?}");
+    }
+    assert!(!dir.path().join("storycraft.sqlite").exists());
+}
+
+#[test]
+fn duplicate_tombstones_are_rejected_before_any_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = create(dir.path());
+    p.save(DOC, 0, &old_text(), &old_rows(), &Default::default()).unwrap();
+    let mut rows = new_rows();
+    rows.tombstones.push(rows.tombstones[0].clone());
+    let err = p.save(DOC, 1, &new_text(), &rows, &Default::default()).err().expect("must refuse");
+    assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+    assert_eq!(fs::read(dir.path().join(REL)).unwrap(), old_text());
+}
