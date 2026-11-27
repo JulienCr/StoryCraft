@@ -644,6 +644,7 @@ dependencies = [
  "storycraft-fountain-src",
  "storycraft-fs",
  "storycraft-identity",
+ "storycraft-project",
  "thiserror",
 ]
 
@@ -852,6 +853,17 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "unicode-normalization",
+]
+
+[[package]]
+name = "storycraft-project"
+version = "0.5.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "storycraft-fs",
+ "thiserror",
 ]
 
 [[package]]

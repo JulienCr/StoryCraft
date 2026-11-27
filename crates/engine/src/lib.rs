@@ -15,6 +15,8 @@ pub mod compare;
 pub mod dictation;
 pub mod fountain_file;
 pub mod io;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod project_file;
 pub mod reports;
 pub mod sample;
 mod session;
@@ -177,6 +179,8 @@ mod tests_identity;
 mod tests_identity_prop;
 #[cfg(test)]
 mod tests_import;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_project;
 #[cfg(test)]
 mod tests_structure;
 #[cfg(test)]

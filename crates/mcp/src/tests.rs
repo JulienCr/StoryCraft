@@ -105,3 +105,35 @@ fn a_latin1_file_needs_an_explicit_encoding_over_mcp() {
     assert_eq!(r["result"]["isError"], false, "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn tool(s: &mut Server, id: u64, name: &str, args: Value) -> Value {
+    call(s, json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}}))
+}
+
+#[test]
+fn an_agent_creates_and_reopens_a_project_and_the_original_stays_put() {
+    let dir = std::env::temp_dir().join(format!("storycraft-mcp-project-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("night.fountain");
+    let text = "INT. KITCHEN - NIGHT\n\nMarta pours coffee.\n";
+    std::fs::write(&file, text).unwrap();
+    let root = dir.join("Night.storycraft");
+
+    let mut s = Server::new(Box::new(Headless::default()));
+    let r = tool(&mut s, 1, "execute", json!({"command": "file.open", "params": {"path": file.to_str().unwrap()}}));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let r = tool(&mut s, 2, "execute", json!({"command": "project.create", "params": {"path": root.to_str().unwrap()}}));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text, "the original is untouched");
+    let r = tool(&mut s, 3, "execute", json!({"command": "collab.host"}));
+    assert_eq!(r["result"]["isError"], true, "collaboration is refused while a project is open: {r}");
+    drop(s);
+
+    let mut s = Server::new(Box::new(Headless::default()));
+    let r = tool(&mut s, 1, "execute", json!({"command": "file.open", "params": {"path": root.to_str().unwrap()}}));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let r = tool(&mut s, 2, "execute", json!({"command": "project.status"}));
+    assert_eq!(r["result"]["structuredContent"]["result"]["open"], true);
+    let _ = std::fs::remove_dir_all(&dir);
+}

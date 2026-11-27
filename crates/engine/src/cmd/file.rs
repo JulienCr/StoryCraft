@@ -46,6 +46,10 @@ fn sample(s: &mut Session, _: &Value) -> CmdResult {
 
 fn open(s: &mut Session, v: &Value) -> CmdResult {
     let path = PathBuf::from(p::req_str(v, "path")?);
+    #[cfg(not(target_arch = "wasm32"))]
+    if path.is_dir() || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("storycraft")) {
+        return crate::project_file::open(s, path, v);
+    }
     if Format::of(&path) == Some(Format::Fountain) {
         return fountain_file::open(s, path, v);
     }
@@ -104,6 +108,10 @@ fn write_to(s: &mut Session, path: PathBuf, keep: bool, v: &Value) -> CmdResult 
 }
 
 fn save(s: &mut Session, v: &Value) -> CmdResult {
+    #[cfg(not(target_arch = "wasm32"))]
+    if s.project.is_some() {
+        return crate::project_file::save(s, v);
+    }
     let path = match p::str(v, "path") {
         Some(p) => PathBuf::from(p),
         None => s.path.clone().ok_or_else(|| CmdError::Params("`path` is required (the script has not been saved yet)".into()))?,
@@ -112,6 +120,11 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 fn save_as(s: &mut Session, v: &Value) -> CmdResult {
+    if s.has_project() {
+        return Err(CmdError::Disabled(
+            "a project saves into its own folder: use file.exportFountain, file.exportFdx or file.exportPdf for a copy".into(),
+        ));
+    }
     let path = PathBuf::from(p::req_str(v, "path")?);
     write_to(s, path, true, v)
 }

@@ -37,6 +37,12 @@ pub enum Pending {
     ExternalChange { path: PathBuf },
     /// The script holds data a `.fountain` cannot carry (`allowNative`, or save as FDX).
     NativeFields { path: PathBuf, native: NativeFields },
+    /// A project's script is held open by another program: the save is journaled; run the command again (`retry`).
+    ProjectBusy { path: PathBuf },
+    /// An interrupted project save found the file matching neither side (`keepDiskFile`).
+    ProjectDiverged { path: PathBuf, doc: String },
+    /// A project's script changed on disk since the project last saw it (`acceptExternal`).
+    ProjectExternal { path: PathBuf, previous_copy: Option<PathBuf> },
 }
 
 impl Pending {
@@ -48,6 +54,9 @@ impl Pending {
             Pending::EncodingConvert { .. } => "encodingConvert",
             Pending::ExternalChange { .. } => "externalChange",
             Pending::NativeFields { .. } => "nativeFields",
+            Pending::ProjectBusy { .. } => "projectBusy",
+            Pending::ProjectDiverged { .. } => "projectDiverged",
+            Pending::ProjectExternal { .. } => "projectExternal",
         }
     }
 
@@ -65,6 +74,11 @@ impl Pending {
             }
             Pending::ExternalChange { path } => json!({"path": path.display().to_string()}),
             Pending::NativeFields { path, native } => json!({"path": path.display().to_string(), "native": native_json(native)}),
+            Pending::ProjectBusy { path } => json!({"path": path.display().to_string()}),
+            Pending::ProjectExternal { path, previous_copy } => {
+                json!({"path": path.display().to_string(), "previousCopy": previous_copy.as_ref().map(|c| c.display().to_string())})
+            }
+            Pending::ProjectDiverged { path, doc } => json!({"path": path.display().to_string(), "doc": doc}),
         };
         if let Some(o) = v.as_object_mut() {
             o.insert("pending".into(), json!(self.id()));
@@ -103,12 +117,28 @@ impl Pending {
                 "not saved: the script holds {} that a .fountain file cannot carry. Save as .fdx, or pass `allowNative`: true to drop them",
                 native_summary(native)
             ),
+            Pending::ProjectBusy { path } => format!(
+                "{} is held open by another program: the save is recorded and nothing was lost. Close that program and pass `retry`: true (or run the command again)",
+                path.display()
+            ),
+            Pending::ProjectDiverged { path, .. } => format!(
+                "{} matches neither side of an interrupted save, so nothing was touched. Pass `keepDiskFile`: true to keep the file as it is on disk; the interrupted save's text is kept in the project's backups first",
+                path.display()
+            ),
+            Pending::ProjectExternal { path, previous_copy } => format!(
+                "{} was changed outside StoryCraft since the project last saved it. {}. Pass `acceptExternal`: true to open it as it is; blocks that no longer match get new ids, never the old ones",
+                path.display(),
+                match previous_copy {
+                    Some(c) => format!("A copy of the version the project last saved is kept in {}", c.display()),
+                    None => "No copy of the version the project last saved exists".to_string(),
+                }
+            ),
         }
     }
 }
 
 /// Why a plan stopped.
-enum Stop {
+pub(crate) enum Stop {
     Pending(Box<Pending>),
     Failed(String),
 }
@@ -205,7 +235,7 @@ pub fn warning_text(w: &OpenWarning) -> String {
     }
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
+pub(crate) fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
@@ -293,7 +323,7 @@ impl Session {
     }
 }
 
-fn pristine_store(s: &Session, target: &Path) -> PristineStore {
+pub(crate) fn pristine_store(s: &Session, target: &Path) -> PristineStore {
     match &s.pristine_dir {
         Some(d) => PristineStore::new(d),
         None => PristineStore::new(target.parent().unwrap_or(Path::new(".")).join(".storycraft-pristine")),
@@ -381,32 +411,32 @@ fn export_will_keep(s: &Session, store: &PristineStore, target: &Path, over_sour
     }
 }
 
-fn failed(e: impl std::fmt::Display) -> CmdError {
+pub(crate) fn failed(e: impl std::fmt::Display) -> CmdError {
     CmdError::Failed(e.to_string())
 }
 
-fn pend(s: &mut Session, pending: Pending) -> CmdError {
+pub(crate) fn pend(s: &mut Session, pending: Pending) -> CmdError {
     let e = CmdError::Failed(pending.message());
     s.pending = Some(pending);
     e
 }
 
 /// Use `doc` as the session's script and source (open, load).
-fn adopt(s: &mut Session, path: Option<PathBuf>, doc: SourceDoc) {
+pub(crate) fn adopt(s: &mut Session, path: Option<PathBuf>, doc: SourceDoc) {
     s.replace_script(doc.script().clone());
     s.source = Some(Source { path, doc });
 }
 
-fn open_error(path: Option<PathBuf>, e: &OpenError) -> Pending {
+pub(crate) fn open_error(path: Option<PathBuf>, e: &OpenError) -> Pending {
     let OpenError::InvalidUtf8 { line, byte, utf16_bom, .. } = e;
     Pending::Encoding { path, line: *line, byte: *byte, utf16_bom: *utf16_bom }
 }
 
-fn requested_encoding(v: &Value) -> Result<Option<Encoding>, CmdError> {
+pub(crate) fn requested_encoding(v: &Value) -> Result<Option<Encoding>, CmdError> {
     p::str(v, "encoding").map(parse_encoding).transpose()
 }
 
-fn warnings_status(doc: &SourceDoc) -> String {
+pub(crate) fn warnings_status(doc: &SourceDoc) -> String {
     let w = doc.warnings();
     match w.first() {
         None => String::new(),
@@ -416,7 +446,7 @@ fn warnings_status(doc: &SourceDoc) -> String {
     }
 }
 
-fn open_result(s: &Session, extra: Value) -> Value {
+pub(crate) fn open_result(s: &Session, extra: Value) -> Value {
     let warnings: Vec<Value> = s.source.as_ref().map(|x| x.doc.warnings().iter().map(warning_json).collect()).unwrap_or_default();
     let mut v = json!({"paragraphs": s.script.paras.len(), "warnings": warnings});
     if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
@@ -475,15 +505,15 @@ pub(crate) fn set_text(s: &mut Session, text: &str) {
     }
 }
 
-struct SaveOpts {
-    allow_lossy: bool,
-    allow_native: bool,
-    convert_utf8: bool,
-    overwrite_external: bool,
+pub(crate) struct SaveOpts {
+    pub(crate) allow_lossy: bool,
+    pub(crate) allow_native: bool,
+    pub(crate) convert_utf8: bool,
+    pub(crate) overwrite_external: bool,
 }
 
 impl SaveOpts {
-    fn from(v: &Value) -> Result<SaveOpts, CmdError> {
+    pub(crate) fn from(v: &Value) -> Result<SaveOpts, CmdError> {
         let convert_utf8 = match p::str(v, "convertTo") {
             None => false,
             Some(name) if parse_encoding(name)? == Encoding::Utf8 => true,
@@ -499,7 +529,7 @@ impl SaveOpts {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub(crate) enum Mode {
     /// Overwriting the file the source was read from.
     InPlace,
     /// Writing a file the source was not read from.
@@ -507,7 +537,7 @@ enum Mode {
 }
 
 /// What to do once every check passed.
-enum Plan {
+pub(crate) enum Plan {
     /// Nothing Fountain can express changed: leave the file alone.
     Skip,
     Write {
@@ -520,7 +550,14 @@ enum Plan {
     },
 }
 
-fn plan_from_source(doc: &SourceDoc, script: &Script, mode: Mode, opts: &SaveOpts, target: &Path, pristine_at: &Path) -> Result<Plan, Stop> {
+pub(crate) fn plan_from_source(
+    doc: &SourceDoc,
+    script: &Script,
+    mode: Mode,
+    opts: &SaveOpts,
+    target: &Path,
+    pristine_at: &Path,
+) -> Result<Plan, Stop> {
     let mut outcome = doc.save(script);
     let mut converted = false;
     if let SaveOutcome::NeedsEncodingChoice { unrepresentable } = &outcome {
@@ -594,7 +631,7 @@ fn normalization_name(k: NormalizationKind) -> &'static str {
 }
 
 /// Make the file the source of the session: the bytes just written, read back.
-fn refresh_source(s: &mut Session, target: &Path, bytes: &[u8], encoding: Encoding) {
+pub(crate) fn refresh_source(s: &mut Session, target: &Path, bytes: &[u8], encoding: Encoding) {
     s.source = SourceDoc::open_with_encoding(bytes, encoding).ok().map(|doc| Source { path: Some(target.to_path_buf()), doc });
 }
 
@@ -619,6 +656,30 @@ fn choose_mode(s: &mut Session, target: &Path, v: &Value) -> Result<Mode, CmdErr
             Ok(Mode::InPlace)
         }
         Err(e) => Err(pend(s, open_error(Some(target.to_path_buf()), &e))),
+    }
+}
+
+/// The bytes a new file at `target` would hold (no file is read or written), through the same
+/// checks as a save: native data, encoding, losses. `original` names the file kept untouched.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn plan_new_file(s: &mut Session, target: &Path, original: &Path, v: &Value) -> Result<(Vec<u8>, Encoding), CmdError> {
+    let opts = SaveOpts::from(v)?;
+    let native = native_fields(&s.script);
+    if !native.is_empty() && !opts.allow_native {
+        return Err(pend(s, Pending::NativeFields { path: target.to_path_buf(), native }));
+    }
+    let planned = match &s.source {
+        Some(src) => plan_from_source(&src.doc, &s.script, Mode::Copy, &opts, target, original),
+        None => {
+            let (bytes, _) = export_fountain_with(&s.script, ExportOptions::default());
+            Ok(Plan::Write { bytes, encoding: Encoding::Utf8, kind: "new", blocks: 0, normalizations: Vec::new(), pristine: false })
+        }
+    };
+    match planned {
+        Ok(Plan::Write { bytes, encoding, .. }) => Ok((bytes, encoding)),
+        Ok(Plan::Skip) => Err(CmdError::Failed("internal error: a copy has nothing to skip".into())),
+        Err(Stop::Pending(p)) => Err(pend(s, *p)),
+        Err(Stop::Failed(m)) => Err(CmdError::Failed(m)),
     }
 }
 

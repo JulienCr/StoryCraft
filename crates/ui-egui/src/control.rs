@@ -78,6 +78,7 @@ pub fn inspect(app: &mut ScriptApp, ctx: &egui::Context) -> Value {
         "smartType": app.canvas.suggest_shown,
         "element": app.session.element().id(),
         "dirty": app.session.dirty,
+        "project": app.session.project_root().map(|p| p.display().to_string()),
         "findBar": app.find.is_some(),
         "confirmClose": app.confirm_close,
         "settings": app.settings_location(),

@@ -93,7 +93,7 @@ pub struct Project {
     pub(crate) autosave_dir: Option<PathBuf>,
     pub(crate) fault: crate::fault::Slot,
     #[cfg(feature = "fault-injection")]
-    pub(crate) replace_hook: Option<Box<dyn FnOnce()>>,
+    pub(crate) replace_hook: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl Project {
@@ -302,6 +302,11 @@ impl Project {
         side::declare_table(&self.conn, name, class)
     }
 
+    /// How a side table was declared, `None` when it was not.
+    pub fn side_class(&self, name: &str) -> Result<Option<SideClass>> {
+        side::table_class(&self.conn, name)
+    }
+
     /// The current value of a side row.
     pub fn side_row(&self, table: &str, id: &str) -> Result<Option<serde_json::Value>> {
         side::read_row(&self.conn, table, id)
@@ -342,7 +347,7 @@ impl Project {
     /// Run `hook` once, between the flush of the temporary file and its rename onto the document
     /// (`fault-injection` only): the window in which another program can overwrite the target.
     #[cfg(feature = "fault-injection")]
-    pub fn inject_before_replace(&mut self, hook: impl FnOnce() + 'static) {
+    pub fn inject_before_replace(&mut self, hook: impl FnOnce() + Send + 'static) {
         self.replace_hook = Some(Box::new(hook));
     }
 }

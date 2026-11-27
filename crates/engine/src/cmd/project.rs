@@ -1,0 +1,35 @@
+//! `.storycraft` project commands. `file.open` and `file.save` also reach a project (see `file.rs`).
+//! The browser build has no project package: these commands are not registered there.
+
+use crate::CommandSpec;
+
+#[cfg(target_arch = "wasm32")]
+pub fn specs() -> Vec<CommandSpec> {
+    Vec::new()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn specs() -> Vec<CommandSpec> {
+    use crate::project_file as pf;
+
+    vec![
+        CommandSpec::new("project.create", "Create Enriched Project", "File", pf::create)
+            .params(r#"{"path": "<folder>/<Name>.storycraft", "name": string, "allowLossy": bool, "allowNative": bool, "convertTo": "utf-8"} copies the open script into the new project (the original file is not touched)"#)
+            .pure(),
+        CommandSpec::new("project.save", "Save Project", "File", pf::save)
+            .params(r#"{"allowLossy": bool, "allowNative": bool, "convertTo": "utf-8", "overwriteExternal": bool, "retry": bool}"#)
+            .pure(),
+        CommandSpec::new("project.close", "Close Project", "File", pf::close)
+            .params(r#"{"discardAutosave": bool} (unsaved changes are given up when true)"#)
+            .pure(),
+        CommandSpec::new("project.status", "Project Status", "File", |s, _| pf::status(s)).pure(),
+        CommandSpec::new("project.autosave", "Autosave Project", "File", |s, _| pf::autosave(s)).pure(),
+        CommandSpec::new("project.restoreAutosave", "Restore Autosave", "File", |s, _| pf::restore_autosave(s)).pure(),
+        CommandSpec::new("project.discardAutosave", "Discard Autosave", "File", |s, _| pf::discard_autosave(s)).pure(),
+        CommandSpec::new("project.discardPristine", "Delete Original Copy", "File", |s, _| pf::discard_pristine(s))
+            .pure(),
+        CommandSpec::new("project.applyPatches", "Edit Project Data", "Edit", pf::apply_patches)
+            .params(r#"{"patches": [{"table": string, "id": string, "expect": json|null, "value": json|null}]} (one undo step)"#)
+            .pure(),
+    ]
+}
