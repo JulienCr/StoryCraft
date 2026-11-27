@@ -30,7 +30,7 @@ générées dans le code des tests.
 | `film-fr.fountain` | Film français : accents, `(V.O.)`, transition française, `FIN` centré |
 | `theatre-fr.fountain` | Pièce en 2 actes : `#` actes, `##`, `=` synopsis, scènes forcées `.`, `@LA COMTESSE`, didascalies, liste de personnages, note `[[ ]]` |
 | `duplicates.fountain` | Trois scènes au titre identique, deux au contenu identique, répliques identiques |
-| `unicode.fountain` | œ, æ, ligatures ﬁ ﬂ, « » avec U+00A0 et U+202F, apostrophe ’, emoji (😀, drapeau, séquence ZWJ, teinte de peau), `e`+U+0301, `n`+U+0303 |
+| `unicode.fountain` | œ, Æ, ligatures ﬁ ﬂ, « » avec U+00A0 et U+202F, apostrophe ’, emoji (😀, drapeau, séquence ZWJ, teinte de peau), `e`+U+0301, `n`+U+0303 |
 | `boneyard-notes.fountain` | Boneyard simple, inline, multi-ligne (contenant une scène), final ; notes inline et sur leur ligne ; `#`/`##`/`###` ; `=` ; `===` |
 | `forced-elements.fountain` | `!`, `@` (casse mixte), `.`, `~`, `> <`, `>`, dual dialogue `NOM ^`, `===`, numéro de scène `#12A#` |
 | `whitespace.fountain` | Espaces et tabulation de fin de ligne, lignes vides multiples, action indentée, lignes vides finales |
