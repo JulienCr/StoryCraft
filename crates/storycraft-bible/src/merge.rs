@@ -171,7 +171,13 @@ impl Bible {
         }
         for id in &record.facts {
             match self.facts.get(id).filter(|f| f.subject.id == *keep) {
-                Some(f) => edit.put(T_FACT, id, &Fact { subject: EntityRef::character(absorb), ..f.clone() })?,
+                Some(f) => {
+                    edit.put(T_FACT, id, &Fact { subject: EntityRef::character(absorb), ..f.clone() })?;
+                    let later = self.facts.values().filter(|o| o.overrides.as_deref() == Some(id) && o.subject.id == *keep);
+                    for o in later.filter(|o| !record.facts.contains(&o.id)) {
+                        edit.put(T_FACT, &o.id, &Fact { subject: EntityRef::character(absorb), ..o.clone() })?;
+                    }
+                }
                 None => skipped.push(format!("fact {id} no longer belongs to {keep}")),
             }
         }

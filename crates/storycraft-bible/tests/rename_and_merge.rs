@@ -436,6 +436,22 @@ fn an_unmerge_leaves_a_fact_that_now_belongs_to_another_subject() {
 }
 
 #[test]
+fn an_unmerge_takes_an_episode_override_created_after_the_merge_back_with_its_fact() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clarisse_world(&mut p);
+    let plan = bible.plan_merge("c-clara", "c-clarisse", 1, None).unwrap();
+    commit(&mut p, &mut bible, plan.patches);
+    let patches = bible.override_fact("f-1", "ep2", "f-1-ep2", |f| f.value = "nurse".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+
+    let undo_plan = bible.plan_unmerge("c-clarisse").unwrap();
+    commit(&mut p, &mut bible, undo_plan.patches);
+    assert_eq!(bible.fact("f-1-ep2").unwrap().subject, EntityRef::character("c-clarisse"));
+    assert_eq!(bible.fact("f-1").unwrap().subject, EntityRef::character("c-clarisse"));
+}
+
+#[test]
 fn an_unmerge_leaves_a_relation_end_that_now_points_elsewhere() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = new_project(dir.path());
