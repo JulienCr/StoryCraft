@@ -185,8 +185,9 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), WriteError> {
         return Err(if is_busy(&e) { WriteError::TargetBusy { path: path.to_path_buf() } } else { io_err(e) });
     }
     crashed(Stage::Renamed, path)?;
+    // The file is replaced already: a filesystem that cannot flush a directory must not turn that into a failed save.
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        sync_dir(dir).map_err(io_err)?;
+        let _ = sync_dir(dir);
     }
     Ok(())
 }

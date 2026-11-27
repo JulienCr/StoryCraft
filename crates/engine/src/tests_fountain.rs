@@ -479,6 +479,17 @@ fn export_fountain_reports_what_is_not_included() {
 }
 
 #[test]
+fn exporting_over_the_open_file_keeps_its_original_first() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    run(&mut s, "file.exportFountain", json!({"path": path_str(&p)}));
+    assert!(!fs::read_to_string(&p).unwrap().contains("check the mug"));
+    assert_eq!(fs::read(&stored_originals(&d)[0]).unwrap(), NIGHT.as_bytes());
+}
+
+#[test]
 fn file_load_keeps_the_dropped_bytes_as_the_source() {
     let d = Dir::new();
     let mut s = d.session();

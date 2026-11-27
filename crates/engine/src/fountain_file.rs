@@ -590,6 +590,11 @@ pub(crate) fn export(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
         }
         return Ok(out);
     }
+    if let Some(src) = &s.source
+        && s.has_source_for(&target)
+    {
+        pristine_store(s, &target).keep(&target, src.doc.original_bytes()).map_err(failed)?;
+    }
     atomic_write(&target, &bytes).map_err(failed)?;
     s.status = format!("Saved {} (Fountain)", target.display());
     Ok(out)
