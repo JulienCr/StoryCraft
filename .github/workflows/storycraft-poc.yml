@@ -66,6 +66,7 @@ jobs:
             .
             poc/scriptcraft-probe
             poc/project-spike
+            poc/undo-spike
       # --workspace picks up every crate added later (e.g. crates/storycraft-corpus).
       - name: Build everything (apps, tests, examples)
         run: cargo build --locked --workspace --all-targets
@@ -77,3 +78,5 @@ jobs:
         run: cargo test --locked --manifest-path poc/scriptcraft-probe/Cargo.toml
       - name: Test the project package spike (ADR-003)
         run: cargo test --locked --manifest-path poc/project-spike/Cargo.toml
+      - name: Test the cross-store undo spike (ADR-004)
+        run: cargo test --locked --manifest-path poc/undo-spike/Cargo.toml
