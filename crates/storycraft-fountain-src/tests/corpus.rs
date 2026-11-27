@@ -151,6 +151,11 @@ fn two_distant_edits_keep_every_byte_outside_the_rewritten_blocks() {
                     SaveOutcome::Patched { bytes: out, rewritten_blocks, .. } => {
                         checked += 1;
                         let bom = if doc.has_bom() { 3 } else { 0 };
+                        let unit = |p: usize| doc.units().iter().position(|u| u.paragraphs.contains(&p)).expect("unit");
+                        if unit(i) + 5 < unit(j) {
+                            let runs = rewritten_blocks.iter().filter(|b| b.kind == storycraft_fountain_src::RewriteKind::Units).count();
+                            assert!(runs >= 2, "{ctx}: the stretch between the two edits was rewritten as one block");
+                        }
                         outside_identical(&bytes, bom, &out, &rewritten_blocks).unwrap_or_else(|e| panic!("{ctx}: {e}"));
                         assert!(expressible_eq(open(&out).script(), &new), "{ctx}: reads differently");
                     }
