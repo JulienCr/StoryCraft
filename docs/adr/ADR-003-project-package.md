@@ -2,7 +2,7 @@
 
 > **Statut : Proposé** · Date : 2026-11-27 · Tâche : SC-008a · Branche : `sc-008/adr-003-project-package`
 > **Exigences :** DATA-010 à DATA-014, DATA-030 à DATA-034, ARCH-012, ARCH-030/031, ARCH-050, ARCH-052, QA-014, QA-017 · **Décisions :** D-003, D-004 · **Questions :** Q-003, Q-004
-> **Preuve :** spike [`poc/project-spike/`](../../poc/project-spike/) (crate autonome, 32 tests, exécutés sous Windows 11 uniquement)
+> **Preuve :** spike [`poc/project-spike/`](../../poc/project-spike/) (crate autonome, 36 tests, exécutés sous Windows 11 uniquement)
 > **Hors périmètre :** ADR-004 (undo transversal), ADR-001 (identité), ADR-002 (Fountain lossless). Leurs contenus sont **supposés** (section 4), pas décidés ici.
 
 ## 1. Contexte
@@ -50,7 +50,7 @@ Conclusion : le mécanisme d'écriture amont est correct pour un fichier unique 
 ## 4. Hypothèses sur les ADR parallèles (non décidées ici)
 
 - **ADR-001 (identité).** Le sidecar persiste, par document, une **liste ordonnée** `[(BlockId, empreinte)]`, des **tombstones** (`BlockId` retiré, `merged_into` optionnel) et des identifiants de scène. Le type exact des identifiants est ouvert (UUIDv7, ULID ou chaîne opaque) : le schéma les stocke comme `TEXT` opaque.
-- **ADR-002 (Fountain lossless).** Le `.fountain` reste le texte canonique ; une sauvegarde peut être un **patch minimal** du source d'origine ; une copie de récupération est conservée quand une normalisation avec perte est inévitable.
+- **ADR-002 (Fountain lossless), accepté (PR #8).** Le `.fountain` reste le texte canonique ; l'enregistrement est un **patch minimal** du source d'origine (caisse `storycraft-fountain-src`, §6) ; le repli est l'écriture complète `write`, **précédée d'une copie pristine** hors rotation (§7.3) ; un document sans modification exprimable en Fountain n'est **pas réécrit** (§7.1) ; un fichier non UTF-8 s'ouvre après un choix d'encodage explicite (§7.5).
 - **ADR-004 (undo).** Hors périmètre ; les exigences que cet ADR lui impose sont en section 16.
 
 ## 5. Options étudiées
@@ -65,7 +65,7 @@ Conclusion : le mécanisme d'écriture amont est correct pour un fichier unique 
 | Édition externe du texte réconciliée (DATA-022) | Naturelle (hash du fichier) | Impossible sans export/import | Impossible | Naturelle |
 | Rôle retenu | **Format de travail** | Rejeté : contredit DATA-001/010 | **Format de transfert** (DATA-014, S2) | Rejeté : pas de requêtes, JSON réécrit à chaque sauvegarde |
 
-**B est le seul à offrir l'atomicité sans effort**, et c'est son seul avantage ; il sacrifie la propriété qui fait de Fountain un format ouvert (D-003). Le coût d'atomicité de A est mesuré dans le spike : **49 ms** médian par sauvegarde d'un document de 5 000 blocs et 264 Kio, dont environ 17 ms de SQLite brut (section 9.5). Il est acceptable pour une action déclenchée par l'auteur ou un autosave à 60 s.
+**B est le seul à offrir l'atomicité sans effort**, et c'est son seul avantage ; il sacrifie la propriété qui fait de Fountain un format ouvert (D-003). Le coût d'atomicité de A est mesuré dans le spike : **50 à 70 ms** médian par sauvegarde d'un document de 5 000 blocs et 264 Kio (trois séries : 53, 61 et 72 ms ; p95 jusqu'à 89 ms), dont environ 18 ms de SQLite brut (section 20). Il est acceptable pour une action déclenchée par l'auteur ou un autosave à 60 s.
 
 ## 6. Décision
 
@@ -144,8 +144,8 @@ Le build C exige un compilateur : `cl.exe` (déjà présent avec la chaîne MSVC
 ### 9.3 Mode de journal : `DELETE`, pas `WAL`
 
 - **WAL** crée `-wal` et `-shm`. `-shm` suppose la mémoire partagée d'un seul hôte (WAL est déconseillé sur système de fichiers réseau) ; un client Dropbox, iCloud ou OneDrive qui synchronise le `.sqlite` sans son `-wal` publie une base **sans les transactions récentes**. Cela viole directement DATA-011 (« copiable sans cloud »).
-- **DELETE** laisse **un seul fichier au repos** (test `rollback_journal_mode_leaves_one_database_file_at_rest` : le dossier ne contient ni `-wal`, ni `-shm`, ni `-journal` après des sauvegardes). Un `-journal` existe quelques millisecondes pendant un commit.
-- **Coût mesuré** (même forme de commits, 5 000 lignes) : **17,4 ms** en DELETE contre **9,7 ms** en WAL. 8 ms par sauvegarde sont sans conséquence pour une action manuelle ou un autosave à 60 s.
+- **DELETE** laisse **un seul fichier**, y compris connexion ouverte (test `rollback_journal_mode_leaves_one_database_file_even_while_open` : `PRAGMA journal_mode` vaut `delete` à la création et à chaque réouverture, et le dossier ne contient ni `-wal`, ni `-shm`, ni `-journal` **pendant que la connexion est ouverte après des transactions d'écriture**). Lister le dossier après fermeture ne prouverait rien : SQLite supprime `-wal` et `-shm` à la fermeture propre. Le test a été vérifié rouge sous WAL, par chacune de ses deux assertions séparément (`-shm` et `-wal` présents). Un `-journal` existe quelques millisecondes pendant un commit.
+- **Coût mesuré** (même forme de commits, 5 000 lignes) : **18 à 19 ms** en DELETE contre **10 ms** en WAL. 8 à 9 ms par sauvegarde sont sans conséquence pour une action manuelle ou un autosave à 60 s.
 - **Limite honnête** : DELETE ne rend pas sûre la synchronisation d'une base *vivante* ; il réduit la fenêtre à la durée d'un commit. Mesures anti-risque : `quick_check` à chaque ouverture (test `a_garbled_database_is_reported_as_corrupt_not_opened`), sauvegardes de la base (section 13), avertissement à l'ouverture d'un projet situé dans un dossier synchronisé (question ouverte 5). `synchronous=FULL` est fixé explicitement. Sous Apple, `File::sync_all` utilise `F_FULLFSYNC` ; SQLite a son propre réglage `PRAGMA fullfsync` pour macOS, **non vérifié dans le spike**.
 
 ### 9.4 Schéma et `user_version`
@@ -194,16 +194,19 @@ L'ordre `rename → fsync du dossier → transaction B` est essentiel : si B ét
 
 ### 10.3 Remplacement atomique selon le système
 
-| Système | Primitive | Constat |
+**Primitive recommandée et testée : `std::fs::rename`, puis `fsync` du fichier (avant) et du dossier parent (après).** Aucun appel direct à `MoveFileExW`, donc aucun code `unsafe` : le lint `unsafe_code = "forbid"` (`Cargo.toml:49-50`) l'interdit dans l'espace de travail, et le spike teste ce que l'ADR recommande (`replace_durable` = `std::fs::rename` avec 4 nouvelles tentatives de 20 à 80 ms sur les erreurs « cible occupée »).
+
+| Système | Ce que fait la primitive | Constat |
 | --- | --- | --- |
-| Linux, macOS | `rename(2)` puis `fsync` du dossier parent ; `File::sync_all` = `F_FULLFSYNC` sous Apple | Standard POSIX ; non exécuté dans le spike (Windows seul). |
-| Windows | `std::fs::rename` = `MoveFileExW(MOVEFILE_REPLACE_EXISTING)`, **sans** `WRITE_THROUGH`, avec repli sémantique POSIX sur `ACCESS_DENIED` | Atomique du point de vue des lecteurs ; durabilité non demandée. |
-| Windows, variante du spike | `MoveFileExW(REPLACE_EXISTING \| WRITE_THROUGH)` direct | **Échoue avec `ACCESS_DENIED` dès qu'un lecteur tient la cible ouverte** : sur 7 exécutions du test `concurrent_reader_never_sees_a_partial_file`, 2 ont échoué après les 10 tentatives et les réussies duraient 2,3 à 2,6 s au lieu de 0,28 s. Après repli sur `std::fs::rename` : 13 exécutions sur 13 réussies, 0,25 à 0,37 s. |
-| Windows, durabilité du `rename` | `FlushFileBuffers` sur un handle de **dossier** (`FILE_FLAG_BACKUP_SEMANTICS` + accès écriture) | L'appel réussit sur NTFS local (1,6 ms). Qu'il garantisse la durabilité du `rename` après coupure **n'est pas démontré** par un test de processus (voir 11.3). |
+| Linux, macOS | `rename(2)` puis `fsync` du dossier parent ; `File::sync_all` = `F_FULLFSYNC` sous Apple | Standard POSIX ; **non exécuté** dans le spike (Windows seul). |
+| Windows | `std::fs::rename` = `MoveFileExW(MOVEFILE_REPLACE_EXISTING)` **sans** `WRITE_THROUGH`, puis, sur `ACCESS_DENIED`, renommage à sémantique POSIX (`FileRenameInfoEx`) | Atomique pour les lecteurs. Remplace une cible tenue ouverte par un autre handle **avec partage de suppression** (mode par défaut de `std::fs::File`). Échoue avec `ACCESS_DENIED` si un handle sans partage de suppression la tient (cas d'un traitement de texte, d'un antivirus, d'un client de sync). |
+| Windows, durabilité | `FlushFileBuffers` sur un handle de **dossier** (`FILE_FLAG_BACKUP_SEMANTICS`, accès écriture), code sûr | L'appel réussit sur NTFS local (1 à 3 ms selon la série). Qu'il rende le `rename` durable après coupure **n'est pas démontré** (11.3). |
 
-Décision par défaut pour SC-009 : **`std::fs::rename` + `sync_all` du fichier + vidage du dossier**, tout en code sûr. Le lint `unsafe_code = "forbid"` (`Cargo.toml:49-50`) interdit le FFI direct de `MoveFileExW` dans un crate de l'espace de travail ; le spike (hors espace de travail) l'utilise pour comparer, pas comme recommandation. Si un test de coupure simulée (section 17) montre que `WRITE_THROUGH` est nécessaire, le FFI ira dans un micro-crate dédié.
+Comparaison reproductible (`cargo run --release --example replace_variants`, seul endroit où `MoveFileExW` est appelé, à titre d'exemple) : avec une cible tenue en partage par défaut, `std::fs::rename` réussit alors que `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)` échoue (code 5) ; avec une cible tenue sans partage de suppression, les deux échouent (code 5). C'est pourquoi une première version du spike, qui appelait `MoveFileExW` directement, échouait par intermittence (2 exécutions sur 7) quand un lecteur tenait le fichier : elle a été abandonnée. Si un test de coupure simulée (section 17) montre que `WRITE_THROUGH` est nécessaire, le FFI ira dans un micro-crate dédié.
 
-`ReplaceFileW` n'a **pas** été évalué. Points à traiter en SC-009 : une cible en lecture seule, un lien symbolique (le `rename` le remplace par un fichier ordinaire), la perte des ACL et des droits d'exécution sur le nouveau fichier, les antivirus et clients de sync qui verrouillent brièvement (les `SHARING_VIOLATION`/`LOCK_VIOLATION` sont réessayés dans le spike, 10 fois, 20 ms croissantes).
+**Cible occupée sans partage de suppression** (test `replace_over_a_target_locked_without_share_delete_fails_cleanly_and_is_recoverable`, Windows) : après les nouvelles tentatives, `save` renvoie l'erreur typée `TargetBusy { path }`, réessayable ; l'original est intact octet pour octet ; le temporaire est supprimé ; le journal reste (la sauvegarde est validée mais non appliquée) ; une nouvelle `save` répond `PendingRecovery` ; `recover` renvoie encore `TargetBusy` tant que l'autre programme tient le fichier ; une fois le handle fermé, `recover` rejoue la sauvegarde (`Redone`), le fichier devient le nouveau texte, les identités suivent et la sauvegarde suivante réussit. L'interface propose « Réessayer » (appel de `recover`) ou « Enregistrer sous ». **Cible tenue avec le partage par défaut** (test `replace_succeeds_while_a_reader_holds_the_target_open`) : le remplacement réussit, le lecteur déjà ouvert continue de lire l'ancienne version, une nouvelle ouverture lit la nouvelle.
+
+`ReplaceFileW` n'a **pas** été évalué. Points à traiter en SC-009 : cible en lecture seule, lien symbolique (le `rename` le remplace par un fichier ordinaire), perte des ACL et des droits d'exécution sur le nouveau fichier.
 
 ## 11. Points de crash et décision de recovery
 
@@ -214,7 +217,7 @@ La recovery lit le journal d'un document, hache le fichier cible et compare : `=
 | Id | Crash après | État du disque et de la base | Décision de `recover` | État final | Test du spike |
 | --- | --- | --- | --- | --- | --- |
 | C0 | `validated` | Rien d'écrit | Rien | **ancien / ancien** | `crash_c0_validated_keeps_old` |
-| C1 | `backup-written` | Copie de sécurité écrite, pas de journal | Rien (copie surnuméraire, purgée par la rotation) | **ancien / ancien** | `crash_c1_backup_written_keeps_old` |
+| C1 | `backup-written` | Copie rotative et copie pristine écrites, pas de journal | Rien (la copie rotative est surnuméraire et sera purgée ; la copie pristine reste jusqu'à confirmation, section 13) | **ancien / ancien** | `crash_c1_backup_written_keeps_old` |
 | C2 | `journal-before-commit` | Transaction A ouverte, non validée | SQLite annule à la réouverture | **ancien / ancien** | `crash_c2_journal_before_commit_keeps_old` |
 | C3 | `journal-committed` | Journal validé, fichier ancien, pas de temporaire | `== before` → **rejoué** depuis le journal | **nouveau / nouveau** | `crash_c3_journal_committed_rolls_forward` |
 | C4 | `temp-written` | Temporaire écrit non flushé (peut être tronqué) | Idem, temporaire ignoré puis supprimé | **nouveau / nouveau** | `crash_c4_temp_written_rolls_forward`, `torn_temp_after_journal_is_rewritten_from_journal` |
@@ -224,7 +227,7 @@ La recovery lit le journal d'un document, hache le fichier cible et compare : `=
 | C8 | `before-commit` | Transaction B ouverte, annulée par SQLite | Idem C6 | **nouveau / nouveau** | `crash_c8_before_commit_rolls_forward` |
 | C9 | `committed` | Tout validé, journal effacé avec B | Rien | **nouveau / nouveau** | `crash_c9_committed_is_clean` |
 
-Chaque test s'exécute trois fois : **erreur injectée** dans le processus (puis abandon du projet), **`abort()` dans un processus fils** (`spike-save`, code de sortie `0xC0000409` vérifié), et sur un document **neuf sans fichier** (cas `before = absent`). Après chaque crash, avant toute réparation, le fichier vaut exactement l'ancien ou le nouveau contenu (jamais un mélange, jamais tronqué) ; après la recovery : octets du fichier, révision, hash et lignes d'identité correspondent tous au même côté ; `external_state` est `Unchanged` ; aucun `*.sc-tmp` ne reste ; un second `recover` est un no-op ; la sauvegarde suivante réussit. Seules les sauvegardes avant C3 sont perdues, et l'auteur n'a pas reçu d'acquittement.
+Chaque test s'exécute trois fois : **erreur injectée** dans le processus (puis abandon du projet), **`abort()` dans un processus fils** (`spike-save`, code de sortie `0xC0000409` vérifié), et sur un document **neuf sans fichier** (cas `before = absent`). Après chaque crash, avant toute réparation, le fichier vaut exactement l'ancien ou le nouveau contenu (jamais un mélange, jamais tronqué) ; après la recovery : octets du fichier, révision, hash et lignes d'identité correspondent tous au même côté ; `external_state` est `Unchanged` ; aucun `*.sc-tmp` ne reste ; un second `recover` est un no-op ; la sauvegarde suivante réussit. Seules les sauvegardes avant C3 sont perdues, et l'auteur n'a pas reçu d'acquittement. Quand `keep_pristine` est actif, le test vérifie aussi que la copie pristine contient l'ancien texte (jamais le nouveau) dès que l'étape de copie a eu lieu.
 
 Les contrôles discriminent : remplacer le rejeu par une annulation (supprimer le journal quand le fichier est encore l'ancien) fait échouer C3, C4, C5 et le test du temporaire tronqué.
 
@@ -232,12 +235,14 @@ Les contrôles discriminent : remplacer le rejeu par une annulation (supprimer l
 
 | Id | Situation | Décision | Test |
 | --- | --- | --- | --- |
-| X1 | Journal en attente et fichier ni `before` ni `after` (édition externe pendant la panne) | **Divergent** : rien n'est écrasé, journal et nouveau texte conservés, toute sauvegarde ultérieure est refusée (`PendingRecovery`) jusqu'à arbitrage | `diverged_file_is_never_overwritten` |
-| X2 | Fichier modifié ailleurs **avant** une sauvegarde | `ExternalChange`, rien écrit, aucun journal ; un fichier seulement « touché » (mtime différent, contenu identique) n'est pas un conflit | `external_edit_before_save_is_refused`, `touched_but_identical_file_is_not_a_conflict` |
+| X1 | Journal en attente et fichier ni `before` ni `after` (édition externe pendant la panne) | **Divergent** : rien n'est écrasé, toute sauvegarde ultérieure est refusée (`PendingRecovery`) jusqu'à arbitrage. Le test vérifie que la ligne de journal reste (état `diverged`, révision 2) et contient encore **exactement le nouveau texte** | `diverged_file_is_never_overwritten` |
+| X2 | Fichier modifié ailleurs **avant** une sauvegarde | `ExternalChange`, rien écrit : le test vérifie qu'**aucune ligne de journal** n'existe et que `recover` n'a rien à faire ; un fichier seulement « touché » (mtime différent, contenu identique) n'est pas un conflit | `external_edit_before_save_is_refused`, `touched_but_identical_file_is_not_a_conflict` |
 | X3 | Sans journal, fichier ≠ hash en base à l'ouverture | Signalé dans `external_changes`, jamais corrigé | `recover_reports_a_file_changed_behind_our_back` |
 | X4 | Base illisible ou corrompue | `Corrupt` à l'ouverture (`quick_check`), le texte canonique reste intact ; restauration depuis `backups/db/` puis réconciliation | `a_garbled_database_is_reported_as_corrupt_not_opened` ; **restauration non implémentée** |
 | X5 | Base nouvelle, fichier ancien (rename perdu malgré l'ordre) | Détecté comme X3, **mais le nouveau texte est perdu** (journal effacé, temporaire renommé). L'ordre de l'étape 4 existe pour l'empêcher ; conserver la dernière ligne de journal jusqu'à la sauvegarde suivante le réparerait (question 1) | Non testable par arrêt de processus, voir 11.3 |
-| X6 | Identité invalide (id dupliqué, id retiré réutilisé, id disparu sans tombstone, id d'un autre document) | Refus **avant** tout écrit, donc aucun journal empoisonné | `identity_guards_reject_silent_loss_and_reuse` |
+| X6 | Identité invalide (id dupliqué, id retiré réutilisé, id disparu sans tombstone, id d'un autre document, tombstone sur un id qui n'est pas vivant, par exemple retiré deux fois) | Refus **avant** tout écrit, donc aucun journal empoisonné | `identity_guards_reject_silent_loss_and_reuse` |
+| X8 | Cible tenue ouverte sans partage de suppression (Windows) | `TargetBusy`, original intact, journal conservé, rejeu par `recover` après libération (10.3) | `replace_over_a_target_locked_without_share_delete_fails_cleanly_and_is_recoverable` |
+| X9 | Texte identique à l'octet près (aucune modification exprimable en Fountain, ADR-002 §7.1) | **Le fichier n'est pas réécrit** : ni temporaire ni `rename`, mtime et octets inchangés ; la révision et les identités avancent | `identical_text_is_not_rewritten` |
 | X7 | Révision de base périmée | `StaleBase`, rien écrit | `stale_base_revision_is_refused` |
 
 ### 11.3 Ce que le spike ne prouve pas
@@ -257,7 +262,8 @@ La résolution à trois choix (importer, conserver le local avec copie de sécur
 
 ## 13. Sauvegardes, rotation et autosave (DATA-033)
 
-- **Copies du texte** : `backups/texts/<doc_id>/<revision>-<save_id>.fountain`, écrites par `atomic_write`. Prises : (a) **toujours** avant un remplacement qui perd de l'information (ADR-002), (b) à la première sauvegarde de la session puis au plus toutes les 10 minutes. Rotation proposée : les 20 dernières plus une par jour sur 14 jours, configurable (valeur actuelle de ScriptCraft : `backups_kept = 5`). Valeurs **non mesurées**, à confirmer par SC-009.
+- **Copies du texte** : `backups/texts/<doc_id>/<revision>-<save_id>.fountain`, écrites par `atomic_write`. Prises : à la première sauvegarde de la session puis au plus toutes les 10 minutes. Rotation proposée : les 20 dernières plus une par jour sur 14 jours, configurable (valeur actuelle de ScriptCraft : `backups_kept = 5`). Valeurs **non mesurées**, à confirmer par SC-009.
+- **Copie pristine** (ADR-002 §7.3), **hors rotation** : `backups/pristine/<doc_id>/original.fountain`, nom **stable**, jamais dans `backups/texts/`. Règles : (a) elle est écrite (`atomic_write`) à l'étape 1, **avant** la validation du journal, chaque fois que ADR-002 déclenche le repli par écriture complète (bloc non aligné, patch non vérifié, région non fermée dans un bloc édité, page de titre modifiée) ; (b) si elle existe déjà, elle n'est **pas remplacée** : une seconde écriture avec perte capturerait un fichier déjà normalisé (test `pristine_copy_is_never_overwritten_and_removed_only_on_request`) ; (c) aucune rotation ne la supprime ; (d) elle n'est supprimée (`discard_pristine`) qu'après **confirmation de l'auteur** ou en **fin de session propre** ; après un crash elle subsiste, et sa présence à l'ouverture signale qu'un enregistrement avec perte n'a pas été confirmé ; (e) l'avertissement de pertes d'ADR-002 §7.3 s'affiche avant l'écriture et l'auteur peut annuler. La recovery de la section 11 ne la touche jamais.
 - **Copies de la base** : avant chaque migration (jamais supprimées avant 90 jours ou trois migrations réussies) ; un instantané `VACUUM INTO` à la fermeture propre, au plus un par jour, sept conservés.
 - **Autosave** : **hors du paquet**, dans le dossier de données de l'application, `recovery/<project_id>/<doc_id>.autosave`, écrit par `atomic_write`. Raisons : le paquet peut être synchronisé (bruit toutes les 60 s), en lecture seule, ou partagé. Contenu : exactement la charge utile de `save` (octets du texte, lignes d'identité) plus `base_revision` et `base_sha256`. Après un crash, elle est proposée **avec un diff** ; si la révision de base a changé, la proposition est signalée périmée. Elle est effacée après un `save` réussi du même document. L'autosave n'écrit **jamais** dans le `.fountain` ni dans la base du projet.
 - **Fichier standalone** (sans projet) : comportement ScriptCraft conservé en S0 (`recovery.json` global), avec ses limites (un seul emplacement) listées en section 2.
@@ -286,9 +292,10 @@ La résolution à trois choix (importer, conserver le local avec copie de sécur
 - Les états `ambiguous`/`orphaned` des ancres (DATA-023/024) doivent aussi être appliqués par la transaction B, donc exprimés comme données sérialisables.
 
 **ADR-002 (Fountain lossless)**
-- `save` prend des **octets**, pas une `String` : BOM, fins de ligne et encodage sont rendus tels quels. `io::decode` actuel les perd (section 2) ; le chemin du projet ne doit pas l'emprunter.
-- Le patch minimal est calculé **avant** `save` ; le protocole stocke le résultat, pas la méthode.
-- Quand la normalisation est inévitable, `SaveOptions.backup_before` doit être forcé (test `previous_text_is_kept_when_a_backup_is_requested`) et l'étape 1 ne peut pas être sautée.
+- `save` prend des **octets**, pas une `String`. Le chemin du projet utilise le **chemin d'ouverture d'ADR-002 sur les octets bruts** (BOM, fins de ligne et encodage conservés, choix explicite pour un fichier non UTF-8, §7.5), quelle que soit la fonction qui l'héberge. L'actuel `io::decode` (section 2) ne remplit pas ce contrat.
+- Le patch minimal est produit **avant** `save` par l'écrivain de patch d'ADR-002 (`storycraft-fountain-src`) ; le protocole stocke le résultat, pas la méthode. L'écriture complète `write` n'est que le repli d'ADR-002.
+- Repli avec perte : `SaveOptions.keep_pristine` doit être forcé et l'étape 1 ne peut pas être sautée (copie pristine hors rotation, section 13 ; test `pristine_copy_is_never_overwritten_and_removed_only_on_request` et matrice de crash). `backup_before` reste la copie rotative ordinaire (`previous_text_is_kept_when_a_backup_is_requested`).
+- **Document inchangé = fichier non réécrit** (ADR-002 §7.1). La décision « rien d'exprimable n'a changé » appartient à ADR-002 ; la couche de stockage garantit de son côté que des octets identiques à ceux du fichier ne produisent ni temporaire ni `rename` : mtime et octets restent intacts, seules la révision et les identités avancent (test `identical_text_is_not_rewritten`).
 - Les caractéristiques du fichier remplacé (droits, attributs, lien symbolique) sont à préserver (section 10.3).
 
 **ADR-004 (undo transversal)**
@@ -307,7 +314,7 @@ La résolution à trois choix (importer, conserver le local avec copie de sécur
 3. `torn_temp_after_journal_is_rewritten_from_journal`, `diverged_file_is_never_overwritten`, `external_edit_before_save_is_refused`, `touched_but_identical_file_is_not_a_conflict`, `recover_reports_a_file_changed_behind_our_back`, `stale_base_revision_is_refused`, `identity_guards_reject_silent_loss_and_reuse`.
 4. **Migrations** : `v1_to_v2_keeps_data_and_leaves_a_v1_backup`, `failure_in_the_middle_of_a_migration_rolls_back` **avec arrêt de processus** (pas seulement une erreur injectée), `a_newer_schema_is_refused_for_writing_and_left_untouched`, `read_only_open_does_not_migrate`, et un test « restaurer la sauvegarde puis rouvrir avec l'ancien binaire en lecture seule » (spec §8).
 5. **Base corrompue** : `a_garbled_database_is_reported_as_corrupt_not_opened` plus la commande de restauration et la réconciliation (DATA-033), tronquer la base à plusieurs offsets.
-6. **Lecteur concurrent** (`concurrent_reader_never_sees_a_partial_file`) et **cible ouverte par un autre processus** sous Windows.
+6. **Lecteur concurrent et cible occupée** : `concurrent_reader_never_sees_a_partial_file`, `replace_succeeds_while_a_reader_holds_the_target_open` (partage par défaut : succès), `replace_over_a_target_locked_without_share_delete_fails_cleanly_and_is_recoverable` (Windows, partage sans suppression : erreur typée `TargetBusy`, original intact, pas de temporaire, rejeu par `recover` après libération). À ajouter : le cas « cible verrouillée » avec un vrai traitement de texte sous Windows (manuel), et sous macOS/Linux la vérification que le remplacement réussit malgré un lecteur ouvert.
 7. **Cas de plateforme** : cible en lecture seule, lien symbolique, chemin Unicode NFD/NFC, chemin proche de `MAX_PATH`, dossier sous Dropbox/OneDrive/iCloud (manuel).
 8. **Taille** : texte de 128 Mio (`MAX_FILE`) dans la ligne de journal, mémoire et temps ; fixer un plafond.
 9. **Budgets** : sauvegarde de référence (5 000 blocs, 264 Kio) sous 100 ms médian sur la machine de référence ; ouverture d'un projet de pièce complète sous 3 s (QA-013).
@@ -330,20 +337,20 @@ La résolution à trois choix (importer, conserver le local avec copie de sécur
 
 ## 19. Conséquences
 
-- **Amont ScriptCraft** : aucune modification. Le futur crate (`storycraft-project`, nom à confirmer en ADR) appelle le moteur par ses interfaces (`io::encode`) sans toucher à `io::write`, qui reste le chemin du fichier standalone.
+- **Amont ScriptCraft** : aucune modification. Le futur crate (`storycraft-project`, nom à confirmer en ADR) s'appuie sur l'écrivain de patch d'ADR-002 (`storycraft-fountain-src`), l'écriture complète `write` n'étant que le repli d'ADR-002, et lit les fichiers par le chemin d'ouverture d'ADR-002 sur octets bruts. Les points de plomberie amont à toucher sont ceux qu'ADR-002 §11 énumère ; cet ADR n'en ajoute pas. `io::write` reste le chemin du fichier standalone tant qu'ADR-002 n'est pas intégré.
 - **Dépendances nouvelles** : `rusqlite` (bundled), `sha2`, `serde_json` (déjà dans l'espace de travail), `tempfile` en test. Build C requis pour `libsqlite3-sys`.
 - **Compatibilité** : `format_version = 1` et `user_version` sont des contrats ; tout changement incompatible suit la règle de 07-DECISIONS §4.
-- **Coût** : la sauvegarde d'un projet enrichi passe de « un `rename` » à deux transactions SQLite et deux `fsync` (49 ms mesurés pour 5 000 blocs) ; le texte est temporairement dupliqué en base pendant une sauvegarde.
+- **Coût** : la sauvegarde d'un projet enrichi passe de « un `rename` » à deux transactions SQLite et deux `fsync` (50 à 70 ms mesurés pour 5 000 blocs) ; le texte est temporairement dupliqué en base pendant une sauvegarde.
 - **Annulation de la décision** : si la durabilité du `rename` sous Windows se révèle non garantissable, ou si la copie du texte en base pose problème sur de très gros fichiers, le repli est documenté (question 3) sans changer le format du dossier.
 
 ## 20. Annexe : exécuter le spike
 
 ```sh
-cargo test --locked --manifest-path poc/project-spike/Cargo.toml        # 32 tests
+cargo test --locked --manifest-path poc/project-spike/Cargo.toml        # 36 tests
 cargo run --release --manifest-path poc/project-spike/Cargo.toml --example bench   # latence de sauvegarde
 cargo run --release --manifest-path poc/project-spike/Cargo.toml --example prim    # coût des primitives
 ```
 
 Fichiers : `src/save.rs` (protocole, recovery, garde-fous), `src/fsutil.rs` (écriture durable), `src/schema.rs` (migrations), `src/project.rs` (ouverture, chemins), `src/manifest.rs`, `src/bin/spike-save.rs` (processus fils des tests de crash), `tests/crash_matrix.rs`, `tests/migration.rs`, `tests/package.rs`, `tests/atomic_write.rs`.
 
-Mesures de latence (Windows 11, disque système, 30 sauvegardes, 5 000 blocs, 264 Kio) : sauvegarde complète **48,7 ms médian** (p95 52,1) ; avec copie de l'ancien texte 53,4 ms (p95 78,6) ; SQLite seul avec les mêmes commits 17,4 ms (DELETE) et 9,7 ms (WAL). Coût des primitives : écriture 0,5 ms, `fsync` du temporaire 1,4 ms, remplacement 0,7 ms, vidage du dossier 1,6 ms. Une première version qui validait les identités hors transaction de lecture coûtait 351 ms : chaque requête en autocommit reprend le verrou du fichier (environ 30 µs sous Windows), ce qui est à retenir pour toute boucle de lectures dans le futur crate.
+Mesures de latence (Windows 11, disque système, 30 sauvegardes par série, 5 000 blocs, 264 Kio ; machine bruitée, trois séries) : sauvegarde complète **53, 61 et 72 ms médian** (p95 79 à 89 ms) ; avec copie de l'ancien texte 57 à 65 ms ; SQLite seul avec les mêmes commits 18 à 19 ms (DELETE) et 10 ms (WAL). Coût des primitives (`--example prim`, médianes de 30) : écriture 0,4 à 0,5 ms, `fsync` du temporaire 1,8 à 3,0 ms, `std::fs::rename` 0,5 ms, vidage du dossier 1,2 à 2,9 ms. Une première version qui validait les identités hors transaction de lecture coûtait 351 ms : chaque requête en autocommit reprend le verrou du fichier (environ 30 µs sous Windows), ce qui est à retenir pour toute boucle de lectures dans le futur crate. `--example replace_variants` reproduit la comparaison de la section 10.3.

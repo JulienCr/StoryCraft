@@ -20,7 +20,7 @@ fn main() {
     let target = dir.path().join("t.fountain");
     let body = vec![b'x'; 264 * 1024];
     fs::write(&target, &body).unwrap();
-    let (mut write, mut fsync, mut replace, mut dirsync, mut plain_rename) = (vec![], vec![], vec![], vec![], vec![]);
+    let (mut write, mut fsync, mut replace, mut dirsync) = (vec![], vec![], vec![], vec![]);
     for i in 0..30 {
         let tmp = dir.path().join(format!("t.{i}.sc-tmp"));
         let t = Instant::now();
@@ -35,16 +35,9 @@ fn main() {
         let t = Instant::now();
         sync_dir(dir.path()).unwrap();
         dirsync.push(ms(t));
-
-        let tmp2 = dir.path().join(format!("u.{i}.sc-tmp"));
-        File::create(&tmp2).unwrap().write_all(&body).unwrap();
-        let t = Instant::now();
-        fs::rename(&tmp2, &target).unwrap();
-        plain_rename.push(ms(t));
     }
     println!("write 264 KiB (no flush)           {:6.2} ms", median(write));
     println!("fsync the temp file                {:6.2} ms", median(fsync));
-    println!("replace_durable (write-through)    {:6.2} ms", median(replace));
+    println!("replace_durable (std::fs::rename)   {:6.2} ms", median(replace));
     println!("sync_dir                           {:6.2} ms", median(dirsync));
-    println!("std::fs::rename (no write-through) {:6.2} ms", median(plain_rename));
 }

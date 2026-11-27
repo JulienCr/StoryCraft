@@ -8,7 +8,8 @@ use std::path::Path;
 use std::process::Command;
 
 use common::*;
-use storycraft_project_spike::{ExternalState, Fault, FaultMode, IdentityRows, RecoveryAction, SaveOptions, Step, sha256_hex};
+use storycraft_project_spike::pristine_rel;
+use storycraft_project_spike::{ExternalState, Fault, FaultMode, IdentityRows, RecoveryAction, SaveOptions, Step, Tombstone, sha256_hex};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Outcome {
@@ -40,14 +41,19 @@ enum How {
     ChildAbort,
 }
 
+/// A fresh document has nothing to retire: the tombstone of the existing-document fixture would be refused.
+fn rows_for(seed: Seed) -> IdentityRows {
+    if seed == Seed::Existing { new_rows() } else { IdentityRows { tombstones: vec![], ..new_rows() } }
+}
+
 fn crash(dir: &Path, seed: Seed, step: Step, how: How) {
     let base = if seed == Seed::Existing { 1 } else { 0 };
     let backup = true;
     match how {
         How::InProcess => {
             let mut p = if seed == Seed::Existing { seeded(dir) } else { create(dir) };
-            let opts = SaveOptions { fault: Some(Fault { at: step, mode: FaultMode::Error }), backup_before: backup };
-            let err = p.save(DOC, base, &new_text(), &new_rows(), &opts).unwrap_err();
+            let opts = SaveOptions { fault: Some(Fault { at: step, mode: FaultMode::Error }), backup_before: backup, keep_pristine: backup };
+            let err = p.save(DOC, base, &new_text(), &rows_for(seed), &opts).unwrap_err();
             assert!(matches!(err, storycraft_project_spike::Error::Injected(s) if s == step), "{err:?}");
         }
         How::ChildAbort => {
@@ -55,7 +61,7 @@ fn crash(dir: &Path, seed: Seed, step: Step, how: How) {
             let scratch = tempfile::tempdir().unwrap();
             let (text, rows) = (scratch.path().join("text"), scratch.path().join("rows.json"));
             fs::write(&text, new_text()).unwrap();
-            fs::write(&rows, serde_json::to_vec(&new_rows()).unwrap()).unwrap();
+            fs::write(&rows, serde_json::to_vec(&rows_for(seed)).unwrap()).unwrap();
             let status = Command::new(env!("CARGO_BIN_EXE_spike-save"))
                 .args([dir.to_str().unwrap(), DOC, &base.to_string(), text.to_str().unwrap(), rows.to_str().unwrap(), step.name(), "backup"])
                 .status()
@@ -95,6 +101,10 @@ fn run_case(step: Step) {
         assert_eq!(state.text_sha256, want_text.as_deref().map(sha256_hex));
         assert_eq!(p.external_state(DOC).unwrap(), ExternalState::Unchanged);
         assert!(temp_files(dir.path()).is_empty(), "temporary files left after {step:?}");
+        // The pristine original exists as soon as the backup step ran, and is never the new text.
+        let pristine = fs::read(dir.path().join(pristine_rel(DOC))).ok();
+        let expect_pristine = seed == Seed::Existing && step != Step::Validated;
+        assert_eq!(pristine, expect_pristine.then(old_text), "pristine copy after a crash at {step:?}");
 
         // Recovery is idempotent, and the project accepts the next save.
         let again = p.recover().unwrap();
@@ -157,7 +167,7 @@ fn every_step_has_a_case() {
 fn torn_temp_after_journal_is_rewritten_from_journal() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = seeded(dir.path());
-    let opts = SaveOptions { fault: Some(Fault { at: Step::TempWritten, mode: FaultMode::Error }), backup_before: false };
+    let opts = SaveOptions { fault: Some(Fault { at: Step::TempWritten, mode: FaultMode::Error }), ..Default::default() };
     p.save(DOC, 1, &new_text(), &new_rows(), &opts).unwrap_err();
     drop(p);
     // Power loss before the temp file reached the disk: only half of it survives.
@@ -176,7 +186,7 @@ fn torn_temp_after_journal_is_rewritten_from_journal() {
 fn diverged_file_is_never_overwritten() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = seeded(dir.path());
-    let opts = SaveOptions { fault: Some(Fault { at: Step::JournalCommitted, mode: FaultMode::Error }), backup_before: false };
+    let opts = SaveOptions { fault: Some(Fault { at: Step::JournalCommitted, mode: FaultMode::Error }), ..Default::default() };
     p.save(DOC, 1, &new_text(), &new_rows(), &opts).unwrap_err();
     drop(p);
     // Another editor saved between the crash and the next launch.
@@ -188,6 +198,10 @@ fn diverged_file_is_never_overwritten() {
         assert_eq!(report.actions.iter().map(|(_, a)| *a).collect::<Vec<_>>(), vec![RecoveryAction::Diverged]);
         assert_eq!(read_target(dir.path()), Some(b"EDITED ELSEWHERE\n".to_vec()));
         assert_eq!(p.doc_state(DOC).unwrap().rows, old_rows().blocks, "database untouched");
+        let pending = p.pending_save(DOC).unwrap().expect("the journal row is kept");
+        assert_eq!(pending.state, "diverged");
+        assert_eq!(pending.after_text, new_text(), "our version stays recoverable while the author arbitrates");
+        assert_eq!(pending.new_revision, 2);
     }
     let err = p.save(DOC, 1, b"x", &old_rows(), &SaveOptions::default()).unwrap_err();
     assert!(matches!(err, storycraft_project_spike::Error::PendingRecovery));
@@ -202,6 +216,8 @@ fn external_edit_before_save_is_refused() {
     assert!(matches!(err, storycraft_project_spike::Error::ExternalChange { .. }), "{err:?}");
     assert_eq!(read_target(dir.path()), Some(b"EDITED ELSEWHERE\n".to_vec()));
     assert_eq!(p.doc_state(DOC).unwrap().revision, 1);
+    assert_eq!(p.pending_save(DOC).unwrap(), None, "a refused save leaves no journal row");
+    assert!(p.recover().unwrap().actions.is_empty());
 }
 
 #[test]
@@ -241,6 +257,13 @@ fn identity_guards_reject_silent_loss_and_reuse() {
     let err = p.save(DOC, 2, b"y", &reuse, &opts).unwrap_err();
     assert!(err.to_string().contains("retired"), "{err}");
 
+    // Retiring an id twice would fail inside transaction B: it must be refused before any journal row exists.
+    let mut again = new_rows();
+    again.blocks.truncate(2);
+    let err = p.save(DOC, 2, b"z", &again, &opts).unwrap_err();
+    assert!(err.to_string().contains("cannot be retired"), "{err}");
+    assert!(p.recover().unwrap().actions.is_empty());
+
     // Nothing was written by the refused saves.
     assert_eq!(p.doc_state(DOC).unwrap().revision, 2);
     assert_eq!(read_target(dir.path()), Some(new_text()));
@@ -250,7 +273,7 @@ fn identity_guards_reject_silent_loss_and_reuse() {
 fn previous_text_is_kept_when_a_backup_is_requested() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = seeded(dir.path());
-    p.save(DOC, 1, &new_text(), &new_rows(), &SaveOptions { fault: None, backup_before: true }).unwrap();
+    p.save(DOC, 1, &new_text(), &new_rows(), &SaveOptions { backup_before: true, ..Default::default() }).unwrap();
     let kept: Vec<_> = fs::read_dir(dir.path().join("backups/texts").join(DOC)).unwrap().flatten().collect();
     assert_eq!(kept.len(), 1);
     assert_eq!(fs::read(kept[0].path()).unwrap(), old_text());
@@ -279,4 +302,52 @@ fn recover_reports_a_file_changed_behind_our_back() {
         ),
         "reported, never overwritten"
     );
+}
+
+#[test]
+fn identical_text_is_not_rewritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = seeded(dir.path());
+    let path = dir.path().join(REL);
+    let before = fs::metadata(&path).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+
+    // Same bytes, one more block: identity moves on, the file is not touched (ADR-002 7.1).
+    let mut rows = old_rows();
+    rows.blocks.push(row("b-09", "fp-z", "s-1"));
+    let out = p.save(DOC, 1, &old_text(), &rows, &SaveOptions::default()).unwrap();
+
+    assert_eq!(out.revision, 2);
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), before, "mtime untouched: no rename happened");
+    assert_eq!(read_target(dir.path()), Some(old_text()));
+    assert!(temp_files(dir.path()).is_empty());
+    assert_eq!(p.doc_state(DOC).unwrap().rows, rows.blocks);
+    assert_eq!(p.external_state(DOC).unwrap(), ExternalState::Unchanged);
+}
+
+#[test]
+fn pristine_copy_is_never_overwritten_and_removed_only_on_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = seeded(dir.path());
+    let lossy = SaveOptions { keep_pristine: true, ..Default::default() };
+    p.save(DOC, 1, &new_text(), &new_rows(), &lossy).unwrap();
+    // A second lossy save would capture an already normalised file if it replaced the pristine copy.
+    let mut rows = IdentityRows { tombstones: vec![], ..new_rows() };
+    rows.blocks.pop();
+    p.save(
+        DOC,
+        2,
+        b"second
+",
+        &IdentityRows { blocks: rows.blocks.clone(), tombstones: vec![Tombstone { block_id: "b-04".into(), merged_into: None }] },
+        &lossy,
+    )
+    .unwrap();
+    assert_eq!(fs::read(dir.path().join(pristine_rel(DOC))).unwrap(), old_text());
+    // It sits outside the rotated text backups.
+    assert!(!dir.path().join("backups/texts").join(DOC).exists());
+
+    assert!(p.discard_pristine(DOC).unwrap());
+    assert!(!dir.path().join(pristine_rel(DOC)).exists());
+    assert!(!p.discard_pristine(DOC).unwrap());
 }

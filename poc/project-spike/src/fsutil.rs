@@ -31,8 +31,8 @@ pub(crate) fn sync_file(path: &Path) -> io::Result<()> {
     OpenOptions::new().write(true).open(path)?.sync_all()
 }
 
-/// Flush a directory entry (the rename) to stable storage. A no-op on Windows, where
-/// `replace_durable` writes through instead.
+/// Flush a directory entry (the rename) to stable storage: `fsync` on the directory on Unix,
+/// `FlushFileBuffers` on a backup-semantics handle on Windows.
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -46,46 +46,25 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
     }
 }
 
-/// Atomically replace `to` with `from` (same volume). On Windows this is `MoveFileExW` with
-/// `MOVEFILE_WRITE_THROUGH`, which `std::fs::rename` does not request; sharing violations from
-/// scanners and sync clients are retried briefly.
-#[cfg(windows)]
-pub fn replace_durable(from: &Path, to: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW};
-
-    const ACCESS_DENIED: i32 = 5;
-    const SHARING_VIOLATION: i32 = 32;
-    const LOCK_VIOLATION: i32 = 33;
-    let wide = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
-    let (src, dst) = (wide(from), wide(to));
-    let mut attempt = 0;
-    loop {
-        // SAFETY: both buffers are NUL-terminated and live until the call returns.
-        let ok = unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) };
-        if ok != 0 {
-            return Ok(());
-        }
-        let err = io::Error::last_os_error();
-        attempt += 1;
-        match err.raw_os_error() {
-            // The target is open elsewhere: std retries with POSIX rename semantics, which replace it anyway.
-            Some(ACCESS_DENIED) => match fs::rename(from, to) {
-                Ok(()) => return sync_dir(to.parent().unwrap_or(Path::new("."))),
-                Err(e) if attempt >= 10 => return Err(e),
-                Err(_) => std::thread::sleep(std::time::Duration::from_millis(20 * attempt)),
-            },
-            Some(SHARING_VIOLATION | LOCK_VIOLATION) if attempt < 10 => {
-                std::thread::sleep(std::time::Duration::from_millis(20 * attempt));
-            }
-            _ => return Err(err),
-        }
-    }
+/// True for the errors a scanner, an editor or a sync client holding the target open produces.
+pub fn is_busy(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(5 | 32 | 33) if cfg!(windows))
 }
 
-#[cfg(not(windows))]
+/// Atomically replace `to` with `from` (same volume) with `std::fs::rename`, retried briefly when
+/// the target is busy. On Windows std retries with POSIX rename semantics, which replaces a target
+/// that other handles hold open with share-delete; a handle without share-delete still fails.
 pub fn replace_durable(from: &Path, to: &Path) -> io::Result<()> {
-    fs::rename(from, to)
+    let mut attempt = 0;
+    loop {
+        match fs::rename(from, to) {
+            Err(e) if is_busy(&e) && attempt < 4 => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20 * attempt));
+            }
+            other => return other,
+        }
+    }
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);

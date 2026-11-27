@@ -12,10 +12,13 @@ pub mod schema;
 use std::fmt;
 use std::io;
 
-pub use fsutil::{atomic_write, replace_durable, sha256_hex, sync_dir};
+pub use fsutil::{atomic_write, is_busy, replace_durable, sha256_hex, sync_dir};
 pub use manifest::{AppStamp, FORMAT_VERSION, Manifest, ManifestDoc};
 pub use project::{DB_FILE, DocState, MANIFEST_FILE, OpenOptions, Project, validate_rel_path};
-pub use save::{BlockRow, ExternalState, Fault, FaultMode, IdentityRows, RecoveryAction, RecoveryReport, SaveOptions, SaveOutcome, Step, Tombstone};
+pub use save::pristine_rel;
+pub use save::{
+    BlockRow, ExternalState, Fault, FaultMode, IdentityRows, PendingSave, RecoveryAction, RecoveryReport, SaveOptions, SaveOutcome, Step, Tombstone,
+};
 
 /// Everything the spike can refuse or fail on.
 #[derive(Debug)]
@@ -46,6 +49,10 @@ pub enum Error {
         step: usize,
     },
     Corrupt(String),
+    /// Another program holds the target open without share-delete: the save is journaled, retry `recover`.
+    TargetBusy {
+        path: String,
+    },
     /// The file on disk is not the version the database last saw (DATA-032).
     ExternalChange {
         expected: Option<String>,

@@ -5,17 +5,37 @@ mod common;
 use std::fs;
 
 use common::*;
-use storycraft_project_spike::{Error, FORMAT_VERSION, MANIFEST_FILE, Manifest, OpenOptions, Project, sha256_hex, validate_rel_path};
+use storycraft_project_spike::{Error, FORMAT_VERSION, IdentityRows, MANIFEST_FILE, Manifest, OpenOptions, Project, sha256_hex, validate_rel_path};
+
+fn top_level(dir: &std::path::Path) -> Vec<String> {
+    let mut top: Vec<String> = fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    top.sort();
+    top
+}
 
 #[test]
-fn rollback_journal_mode_leaves_one_database_file_at_rest() {
+fn rollback_journal_mode_leaves_one_database_file_even_while_open() {
+    let expected = ["assets", "backups", "project.json", "scripts", "storycraft.sqlite"];
     let dir = tempfile::tempdir().unwrap();
     let mut p = seeded(dir.path());
+    assert_eq!(p.journal_mode().unwrap(), "delete");
     p.save(DOC, 1, &new_text(), &new_rows(), &Default::default()).unwrap();
+    // Connection still open after write transactions: WAL would show `-wal` and `-shm` here.
+    assert_eq!(top_level(dir.path()), expected, "no -wal, -shm or -journal beside the open database");
     drop(p);
-    let mut top: Vec<String> = fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    top.sort();
-    assert_eq!(top, ["assets", "backups", "project.json", "scripts", "storycraft.sqlite"], "no -wal, -shm or -journal beside the database");
+
+    let mut p = reopen(dir.path());
+    assert_eq!(p.journal_mode().unwrap(), "delete", "the mode is set on every open, not remembered from creation");
+    p.save(
+        DOC,
+        2,
+        b"again
+",
+        &IdentityRows { tombstones: vec![], ..new_rows() },
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(top_level(dir.path()), expected);
 }
 
 #[test]

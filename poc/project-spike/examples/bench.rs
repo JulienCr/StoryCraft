@@ -68,7 +68,7 @@ fn main() {
     for k in 0..SAVES {
         let (t, r) = (text(4000, k + 1000), rows(BLOCKS, k + 1000));
         let start = Instant::now();
-        p.save("doc1", rev, &t, &r, &SaveOptions { fault: None, backup_before: true }).unwrap();
+        p.save("doc1", rev, &t, &r, &SaveOptions { backup_before: true, ..Default::default() }).unwrap();
         with_backup.push(start.elapsed().as_secs_f64() * 1000.0);
         rev += 1;
     }

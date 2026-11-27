@@ -16,7 +16,8 @@ fn main() {
     let text = std::fs::read(&a[4]).expect("text file");
     let rows: IdentityRows = serde_json::from_slice(&std::fs::read(&a[5]).expect("rows file")).expect("rows json");
     let fault = (a[6] != "none").then(|| Fault { at: Step::from_name(&a[6]).expect("step name"), mode: FaultMode::Abort });
-    let opts = SaveOptions { fault, backup_before: a.get(7).is_some_and(|s| s == "backup") };
+    let backup = a.get(7).is_some_and(|s| s == "backup");
+    let opts = SaveOptions { fault, backup_before: backup, keep_pristine: backup };
     let mut project = Project::open(&root, &OpenOptions::default()).expect("open");
     let base: i64 = a[3].parse().expect("revision");
     match project.save(&a[2], base, &text, &rows, &opts) {

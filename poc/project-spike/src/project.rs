@@ -90,6 +90,10 @@ impl Project {
         &self.manifest
     }
 
+    pub fn journal_mode(&self) -> Result<String> {
+        Ok(self.conn.pragma_query_value(None, "journal_mode", |r| r.get(0))?)
+    }
+
     pub fn db_user_version(&self) -> Result<u32> {
         schema::user_version(&self.conn)
     }

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
-use crate::fsutil::{hash_file, replace_durable, sha256_hex, sync_dir, sync_file, write_temp};
+use crate::fsutil::{hash_file, is_busy, replace_durable, sha256_hex, sync_dir, sync_file, write_temp};
 use crate::project::Project;
 use crate::{Error, Result, atomic_write};
 
@@ -83,6 +83,9 @@ pub struct SaveOptions {
     pub fault: Option<Fault>,
     /// Keep the previous text under `backups/texts/` before replacing it (lossy normalisation, ADR-002).
     pub backup_before: bool,
+    /// Keep the original under `backups/pristine/<doc_id>/` before a lossy fallback write (ADR-002 7.3).
+    /// Outside rotation, never overwritten by a later save, removed only by `discard_pristine`.
+    pub keep_pristine: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -131,6 +134,15 @@ pub struct RecoveryReport {
     pub external_changes: Vec<String>,
 }
 
+/// A journaled save that has not been applied yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingSave {
+    /// `prepared`, or `diverged` once recovery found the file matching neither side.
+    pub state: String,
+    pub new_revision: i64,
+    pub after_text: Vec<u8>,
+}
+
 /// File versus what the database last saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExternalState {
@@ -160,6 +172,11 @@ struct Journal {
     after: String,
     text: Vec<u8>,
     rows: IdentityRows,
+}
+
+/// Stable name: one pristine original per document.
+pub fn pristine_rel(doc_id: &str) -> String {
+    format!("backups/pristine/{doc_id}/original.fountain")
 }
 
 static SAVE_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -211,6 +228,17 @@ impl Project {
                 fs::create_dir_all(dir)?;
             }
             atomic_write(&dest, &fs::read(&target)?)?;
+            backup_rel = Some(rel);
+        }
+        if opts.keep_pristine && doc.sha.is_some() {
+            let rel = pristine_rel(doc_id);
+            let dest = self.root.join(&rel);
+            if !dest.exists() {
+                if let Some(dir) = dest.parent() {
+                    fs::create_dir_all(dir)?;
+                }
+                atomic_write(&dest, &fs::read(&target)?)?;
+            }
             backup_rel = Some(rel);
         }
         fire(opts.fault, Step::BackupWritten)?;
@@ -270,6 +298,25 @@ impl Project {
         Ok(report)
     }
 
+    /// Delete the pristine copy once the author confirmed the lossy save or the session ended cleanly.
+    pub fn discard_pristine(&self, doc_id: &str) -> Result<bool> {
+        match fs::remove_file(self.root.join(pristine_rel(doc_id))) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// The journal row of a document, if a save is waiting for recovery.
+    pub fn pending_save(&self, doc_id: &str) -> Result<Option<PendingSave>> {
+        Ok(self
+            .conn
+            .query_row("SELECT state, new_revision, after_text FROM save_journal WHERE doc_id = ?1", [doc_id], |r| {
+                Ok(PendingSave { state: r.get(0)?, new_revision: r.get(1)?, after_text: r.get(2)? })
+            })
+            .optional()?)
+    }
+
     /// Compare the file with the database: stat first, hash only when the stat moved (DATA-032 hook).
     pub fn external_state(&self, doc_id: &str) -> Result<ExternalState> {
         let doc = self.doc_row(doc_id)?;
@@ -313,7 +360,11 @@ impl Project {
                 let _ = fs::remove_file(&tmp);
                 return self.mark_diverged(j);
             }
-            replace_durable(&tmp, &target)?;
+            if let Err(e) = replace_durable(&tmp, &target) {
+                let _ = fs::remove_file(&tmp);
+                // The journal stays: `recover` (or the next attempt after the other program lets go) finishes the save.
+                return Err(if is_busy(&e) { Error::TargetBusy { path: j.rel_path.clone() } } else { e.into() });
+            }
             fire(fault, Step::Renamed)?;
             if let Some(dir) = &parent {
                 sync_dir(dir)?;
@@ -401,7 +452,12 @@ impl Project {
             }
         }
         let new_tombs: HashSet<&str> = rows.tombstones.iter().map(|t| t.block_id.as_str()).collect();
+        let mut live = self.conn.prepare("SELECT 1 FROM block_map WHERE doc_id = ?1 AND block_id = ?2")?;
         for t in &rows.tombstones {
+            // Only a live id can be retired; anything else would fail in transaction B and poison the journal.
+            if !live.exists([doc_id, t.block_id.as_str()])? {
+                return bad(format!("block id {} is not live in this document and cannot be retired", t.block_id));
+            }
             if seen.contains(t.block_id.as_str()) {
                 return bad(format!("block id {} is both live and retired", t.block_id));
             }
