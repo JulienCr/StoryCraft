@@ -143,9 +143,8 @@ fn clipboard_round_trips_leave_duplicate_ids_for_the_completion_to_resolve() {
 }
 
 /// No command in the catalogue may leave two paragraphs with one id, whatever the parameters.
-/// The known offender is listed; a new one fails this test.
 #[test]
-fn no_catalogue_command_duplicates_an_id_except_the_known_one() {
+fn no_catalogue_command_leaves_a_duplicate_id() {
     let junk = [
         json!({}),
         json!({"text": "a\nb\n\nc", "para": 1, "off": 1, "index": 1, "from": 0, "to": 2, "element": "action"}),
@@ -170,6 +169,64 @@ fn no_catalogue_command_duplicates_an_id_except_the_known_one() {
     offenders.sort();
     offenders.dedup();
     assert_eq!(offenders, Vec::<String>::new(), "commands that leave duplicate ids");
+}
+
+fn without_ids(s: &Script) -> Script {
+    let mut c = s.clone();
+    for p in &mut c.paras {
+        p.id = None;
+    }
+    c
+}
+
+/// Identity must not change what a command means: the same command on the same content, with
+/// and without ids, gives the same result, content, selection, undo availability and dirty flag.
+#[test]
+fn every_catalogue_command_behaves_the_same_with_and_without_ids() {
+    let junk = [
+        json!({}),
+        json!({"text": "a
+b
+
+c", "para": 1, "off": 1, "index": 1, "from": 0, "to": 2, "element": "action"}),
+        json!({"text": "INT. X - DAY
+
+Hello.", "from": 3, "to": 1}),
+        json!({"text": "x"}),
+    ];
+    let mut diverging: Vec<String> = Vec::new();
+    let (mut runs, mut changed) = (0, 0);
+    for spec in cmd::registry().all() {
+        if spec.id.starts_with("file.") || spec.id.starts_with("collab.") {
+            continue;
+        }
+        for (k, j) in junk.iter().enumerate() {
+            for (anchor, focus) in [(Pos::new(1, 0), Pos::new(1, 0)), (Pos::new(1, 2), Pos::new(4, 3)), (Pos::new(0, 0), Pos::new(9, 0))] {
+                let mut with = stamped_sample();
+                let mut plain = Session::sample();
+                plain.script = without_ids(&plain.script);
+                for s in [&mut with, &mut plain] {
+                    s.sel = Selection { anchor, focus };
+                }
+                let (a, b) = (with.run(spec.id, j), plain.run(spec.id, j));
+                runs += 1;
+                changed += usize::from(a.is_ok() && with.can_undo());
+                let same = a.as_ref().ok() == b.as_ref().ok()
+                    && a.is_ok() == b.is_ok()
+                    && without_ids(&with.script) == without_ids(&plain.script)
+                    && with.sel == plain.sel
+                    && with.can_undo() == plain.can_undo()
+                    && with.dirty == plain.dirty;
+                if !same {
+                    diverging.push(format!("{} (params {k})", spec.id));
+                }
+            }
+        }
+    }
+    diverging.sort();
+    diverging.dedup();
+    assert!(runs > 1000 && changed > 100, "{runs} runs, {changed} that edited the script");
+    assert_eq!(diverging, Vec::<String>::new(), "commands whose behaviour depends on ids");
 }
 
 // ---- collaboration entry point ----

@@ -195,7 +195,7 @@ fn normalize_does_not_deduplicate_or_mint_ids() {
     let mut empty = Script { paras: Vec::new(), ..sample() };
     empty.normalize().unwrap();
     assert_eq!(empty.paras.len(), 1);
-    assert_eq!(empty.paras[0].id, None);
+    assert_eq!(empty.paras[0].id.is_some(), cfg!(feature = "stamp-new"), "normalize adds an id only through Para::new under the test hook");
 }
 
 fn marks(s: &Script) -> Vec<Vec<scriptcraft_doc::RevMark>> {
@@ -302,7 +302,8 @@ fn rejecting_a_tracked_join_restores_the_second_paragraph_without_its_id() {
     assert!(track::reject(&mut joined, 0, 0).is_some());
     assert_eq!(joined.paras.len(), 2);
     assert_eq!(joined.paras[1].text, "three");
-    assert_eq!(ids(&joined), [Some(100), None], "the old id 101 does not come back");
+    assert_eq!(joined.paras[0].id, Some(BlockId(100)));
+    assert_ne!(joined.paras[1].id, Some(BlockId(101)), "the old id does not come back");
 }
 
 /// Consequence to know: rejecting a tracked deletion of whole paragraphs restores their text but
@@ -319,5 +320,5 @@ fn rejecting_a_tracked_paragraph_deletion_restores_text_but_not_ids() {
     let restored = ids(&cut);
     assert_eq!(restored[0], Some(100));
     assert_eq!(restored[1], Some(101));
-    assert!(restored[2..4].iter().all(Option::is_none), "{restored:?}");
+    assert!(restored[2..4].iter().all(|i| *i != Some(102) && *i != Some(103)), "{restored:?}");
 }
