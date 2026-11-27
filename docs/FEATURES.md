@@ -61,6 +61,14 @@
 
 **Dépendances :** les crates pertinentes sont à examiner à la révision Git choisie ; la release `craft-libs v0.1.0` ne contient pas tout le périmètre actuel de `main`.
 
+## 3bis. ScriptCraft — fonctionnalités déjà développées (candidat au fork)
+
+Après l'inventaire initial, un projet tiers a été identifié : [`NoJuanNobody/scriptcraft`](https://github.com/NoJuanNobody/scriptcraft), sous licence MIT ou Apache-2.0. Son README et son code **implémentent déjà** plusieurs fonctions listées plus haut : rédaction par éléments avec Enter/Tab, autocomplétion, pagination `(MORE)/(CONT'D)`, dialogues doubles, Navigator, index cards, beat board, FDX/Fountain, PDF, rapports, notes, révisions, tags, TTS, CLI et MCP.
+
+**À évaluer par tests :** comportement en français, fidélité Fountain, ancrage des annotations, performances et compatibilité future avec craft-libs. Le code ne contient pas notre bible relationnelle et notre IA dramaturgique.
+
+**Conclusion provisoire :** adopter une logique **« enrichir ScriptCraft »** plutôt que reconstruire les mêmes fonctions. Voir [l'audit détaillé](studies/03-SCRIPTCRAFT.md) et [la stratégie de POC](studies/04-STRATEGIE-POC.md).
+
 ## 4. Particularités de StoryCraft — nouvelles fonctions
 
 | Fonction | Comportement envisagé | Priorité |
