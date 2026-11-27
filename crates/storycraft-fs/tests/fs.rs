@@ -106,3 +106,23 @@ fn external_versions_are_kept_once_per_content() {
     assert_eq!(fs::read(&a).unwrap(), b"theirs");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_failing_last_check_leaves_the_target_untouched_and_no_temporary() {
+    let dir = scratch("last-check");
+    let f = dir.join("a.fountain");
+    fs::write(&f, b"original").unwrap();
+    let mut ran = false;
+    let err = storycraft_fs::atomic_write_with(&f, b"replacement", || {
+        ran = true;
+        Err(WriteError::TargetBusy { path: f.clone() })
+    })
+    .unwrap_err();
+    assert!(ran && matches!(err, WriteError::TargetBusy { .. }));
+    assert_eq!(fs::read(&f).unwrap(), b"original");
+    assert!(leftovers(&dir).is_empty());
+
+    storycraft_fs::atomic_write_with(&f, b"replacement", || Ok(())).unwrap();
+    assert_eq!(fs::read(&f).unwrap(), b"replacement");
+    let _ = fs::remove_dir_all(&dir);
+}

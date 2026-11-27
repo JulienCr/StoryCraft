@@ -43,6 +43,9 @@ krilla = "0.8"
 getrandom = "0.3"
 flate2 = "1"
 sha2 = "0.10"
+# Bundled SQLite (ADR-003): compiles the C amalgamation, so a C compiler is required.
+rusqlite = { version = "0.43", features = ["bundled"] }
+tempfile = "3"
 
 # ui
 egui = "0.36"

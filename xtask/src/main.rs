@@ -123,6 +123,8 @@ fn assets() -> Result<(), String> {
 /// Layer of each crate (a crate may depend only on crates of a lower layer).
 const LAYERS: &[(&str, u8)] = &[
     ("scriptcraft-geom", 0),
+    ("storycraft-fs", 0),
+    ("storycraft-project", 1),
     ("scriptcraft-doc", 1),
     ("scriptcraft-fonts", 1),
     ("scriptcraft-spell", 1),
