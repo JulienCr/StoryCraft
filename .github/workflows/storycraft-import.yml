@@ -1,0 +1,26 @@
+name: Import ScriptCraft upstream with ancestry
+
+on:
+  push:
+    branches: ["bootstrap/scriptcraft-import"]
+    paths:
+      - "scripts/import-scriptcraft-upstream.sh"
+      - ".github/workflows/storycraft-import.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: true
+          ref: bootstrap/scriptcraft-import
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Import upstream source, test and push
+        run: bash scripts/import-scriptcraft-upstream.sh
