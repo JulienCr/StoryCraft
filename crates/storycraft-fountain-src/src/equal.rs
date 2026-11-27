@@ -1,0 +1,57 @@
+//! What "the same script" means for a Fountain file: equality on everything Fountain can express.
+
+use scriptcraft_doc::{Para, Script};
+
+/// A paragraph `write` leaves out: no text, no synopsis and no outline point to carry.
+pub(crate) fn droppable(p: &Para) -> bool {
+    p.text.trim().is_empty() && p.summary.is_empty() && p.structure.is_empty()
+}
+
+/// The paragraphs that can reach a file, in order.
+pub(crate) fn effective(s: &Script) -> Vec<&Para> {
+    s.paras.iter().filter(|p| !droppable(p)).collect()
+}
+
+/// Equality on the Fountain-expressible fields of a paragraph. Production tags, alternates,
+/// revision marks, locked pages, omission and tracked changes have no Fountain form and are
+/// ignored; notes compare by text because Fountain keeps no anchor offset.
+pub(crate) fn para_eq(a: &Para, b: &Para) -> bool {
+    a.element == b.element
+        && a.text == b.text
+        && a.scene_number == b.scene_number
+        && a.dual == b.dual
+        && a.summary == b.summary
+        && a.spans == b.spans
+        && a.color == b.color
+        && a.tags == b.tags
+        && a.structure == b.structure
+        && a.bookmark == b.bookmark
+        && a.beats == b.beats
+        && a.notes.iter().map(|n| &n.text).eq(b.notes.iter().map(|n| &n.text))
+}
+
+/// `Ok` when two scripts read the same on everything Fountain can express; `Err` names the first
+/// difference.
+pub(crate) fn script_eq(a: &Script, b: &Script) -> Result<(), String> {
+    if a.title != b.title {
+        return Err("title page differs".into());
+    }
+    if a.structure_tail != b.structure_tail {
+        return Err("outline tail differs".into());
+    }
+    if a.board != b.board {
+        return Err("beat board differs".into());
+    }
+    let (pa, pb) = (effective(a), effective(b));
+    if let Some(i) = (0..pa.len().min(pb.len())).find(|&i| !para_eq(pa[i], pb[i])) {
+        return Err(format!("paragraph {i} differs ({:?} {:?} vs {:?} {:?})", pa[i].element, short(&pa[i].text), pb[i].element, short(&pb[i].text)));
+    }
+    if pa.len() != pb.len() {
+        return Err(format!("{} paragraphs vs {}", pa.len(), pb.len()));
+    }
+    Ok(())
+}
+
+fn short(s: &str) -> String {
+    s.chars().take(40).collect()
+}

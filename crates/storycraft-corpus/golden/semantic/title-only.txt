@@ -1,0 +1,3 @@
+title: "Projet sans scène" | credit: "" | author: "Corpus" | draftDate: "2026-11-27" | contact: ""
+paras: 1 | scenes: 0
+000 s- Action 
