@@ -19,7 +19,7 @@ enum Outcome {
 /// The ADR table: what the user gets back, and what `recover` did, for a crash at `step`.
 fn expected(step: Step) -> (Outcome, Option<RecoveryAction>) {
     match step {
-        Step::Validated | Step::BackupWritten => (Outcome::Old, None),
+        Step::Validated | Step::BackupWritten | Step::JournalBeforeCommit => (Outcome::Old, None),
         Step::JournalCommitted | Step::TempWritten | Step::TempSynced => (Outcome::New, Some(RecoveryAction::Redone)),
         Step::Renamed | Step::DirSynced | Step::BeforeCommit => (Outcome::New, Some(RecoveryAction::Finished)),
         Step::Committed => (Outcome::New, None),
@@ -60,7 +60,8 @@ fn crash(dir: &Path, seed: Seed, step: Step, how: How) {
                 .args([dir.to_str().unwrap(), DOC, &base.to_string(), text.to_str().unwrap(), rows.to_str().unwrap(), step.name(), "backup"])
                 .status()
                 .unwrap();
-            assert!(!status.success(), "child must die at {step:?}");
+            // abort(): SIGABRT on Unix (no exit code), STATUS_STACK_BUFFER_OVERRUN on Windows; anything else is a failed child, not a crash.
+            assert!(status.code().is_none_or(|c| c as u32 == 0xC000_0409), "child did not abort at {step:?}: {status:?}");
         }
     }
 }
@@ -114,38 +115,42 @@ fn crash_c1_backup_written_keeps_old() {
     run_case(Step::BackupWritten);
 }
 #[test]
-fn crash_c2_journal_committed_rolls_forward() {
+fn crash_c2_journal_before_commit_keeps_old() {
+    run_case(Step::JournalBeforeCommit);
+}
+#[test]
+fn crash_c3_journal_committed_rolls_forward() {
     run_case(Step::JournalCommitted);
 }
 #[test]
-fn crash_c3_temp_written_rolls_forward() {
+fn crash_c4_temp_written_rolls_forward() {
     run_case(Step::TempWritten);
 }
 #[test]
-fn crash_c4_temp_synced_rolls_forward() {
+fn crash_c5_temp_synced_rolls_forward() {
     run_case(Step::TempSynced);
 }
 #[test]
-fn crash_c5_renamed_rolls_forward() {
+fn crash_c6_renamed_rolls_forward() {
     run_case(Step::Renamed);
 }
 #[test]
-fn crash_c6_dir_synced_rolls_forward() {
+fn crash_c7_dir_synced_rolls_forward() {
     run_case(Step::DirSynced);
 }
 #[test]
-fn crash_c7_before_commit_rolls_forward() {
+fn crash_c8_before_commit_rolls_forward() {
     run_case(Step::BeforeCommit);
 }
 #[test]
-fn crash_c8_committed_is_clean() {
+fn crash_c9_committed_is_clean() {
     run_case(Step::Committed);
 }
 
 #[test]
 fn every_step_has_a_case() {
     // `expected` is an exhaustive match: adding a Step without a table row does not compile.
-    assert_eq!(Step::ALL.iter().map(|s| s.name()).collect::<std::collections::HashSet<_>>().len(), 9);
+    assert_eq!(Step::ALL.iter().map(|s| s.name()).collect::<std::collections::HashSet<_>>().len(), Step::ALL.len());
 }
 
 #[test]
@@ -249,4 +254,29 @@ fn previous_text_is_kept_when_a_backup_is_requested() {
     let kept: Vec<_> = fs::read_dir(dir.path().join("backups/texts").join(DOC)).unwrap().flatten().collect();
     assert_eq!(kept.len(), 1);
     assert_eq!(fs::read(kept[0].path()).unwrap(), old_text());
+}
+
+#[test]
+fn recover_reports_a_file_changed_behind_our_back() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(seeded(dir.path()));
+    fs::write(
+        dir.path().join(REL),
+        b"EDITED ELSEWHERE
+",
+    )
+    .unwrap();
+    let mut p = reopen(dir.path());
+    let report = p.recover().unwrap();
+    assert!(report.actions.is_empty());
+    assert_eq!(report.external_changes, vec![DOC.to_string()]);
+    assert_eq!(
+        read_target(dir.path()),
+        Some(
+            b"EDITED ELSEWHERE
+"
+            .to_vec()
+        ),
+        "reported, never overwritten"
+    );
 }

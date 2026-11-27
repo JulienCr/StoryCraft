@@ -20,6 +20,7 @@ use crate::{Error, Result, atomic_write};
 pub enum Step {
     Validated,
     BackupWritten,
+    JournalBeforeCommit,
     JournalCommitted,
     TempWritten,
     TempSynced,
@@ -30,9 +31,10 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [Step; 9] = [
+    pub const ALL: [Step; 10] = [
         Step::Validated,
         Step::BackupWritten,
+        Step::JournalBeforeCommit,
         Step::JournalCommitted,
         Step::TempWritten,
         Step::TempSynced,
@@ -46,6 +48,7 @@ impl Step {
         match self {
             Step::Validated => "validated",
             Step::BackupWritten => "backup-written",
+            Step::JournalBeforeCommit => "journal-before-commit",
             Step::JournalCommitted => "journal-committed",
             Step::TempWritten => "temp-written",
             Step::TempSynced => "temp-synced",
@@ -218,6 +221,7 @@ impl Project {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![doc_id, save_id, base_revision, base_revision + 1, doc.sha, after, new_text, serde_json::to_string(rows)?, backup_rel],
         )?;
+        fire(opts.fault, Step::JournalBeforeCommit)?;
         tx.commit()?;
         fire(opts.fault, Step::JournalCommitted)?;
 
