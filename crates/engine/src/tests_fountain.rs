@@ -682,3 +682,17 @@ fn exporting_over_another_file_dry_run_reports_what_would_be_kept_and_creates_no
     assert_eq!(r["kept"], json!(would), "the real run keeps exactly what the dry run announced");
     assert!(copies_in_pristine(&d).iter().any(|c| path_str(c) == would[0].as_str().unwrap()));
 }
+
+#[test]
+fn export_dry_run_over_an_externally_changed_open_file_lists_what_the_real_run_keeps() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    fs::write(&p, NIGHT.replace("The sun rises.", "The sun rises. (added elsewhere)")).unwrap();
+    let dry = run(&mut s, "file.exportFountain", json!({"path": path_str(&p), "overwriteExternal": true, "dryRun": true}));
+    assert_eq!(dry["willKeep"].as_array().unwrap().len(), 2);
+    assert!(!d.pristine().exists(), "a dry run creates nothing");
+    let real = run(&mut s, "file.exportFountain", json!({"path": path_str(&p), "overwriteExternal": true}));
+    assert_eq!(dry["willKeep"], real["kept"]);
+}

@@ -326,9 +326,18 @@ fn kept_suffix(kept: &[PathBuf]) -> String {
 }
 
 /// The copies an export to `target` would keep, without writing anything (the dry run).
-fn export_will_keep(store: &PristineStore, target: &Path, over_source: bool, bytes: &[u8]) -> Vec<PathBuf> {
+fn export_will_keep(s: &Session, store: &PristineStore, target: &Path, over_source: bool, overwrite: bool, bytes: &[u8]) -> Vec<PathBuf> {
     if over_source {
-        return vec![store.original_path(target)];
+        let mut would = Vec::new();
+        if overwrite
+            && let Some(src) = &s.source
+            && let Ok(on_disk) = std::fs::read(target)
+            && on_disk != src.doc.original_bytes()
+        {
+            would.push(store.external_path(target, &on_disk));
+        }
+        would.push(store.original_path(target));
+        return would;
     }
     match std::fs::read(target) {
         Ok(old) if old != bytes => vec![store.external_path(target, &old)],
@@ -656,7 +665,10 @@ pub(crate) fn export(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     if p::bool(v, "dryRun").unwrap_or(false) {
         if let Some(o) = out.as_object_mut() {
             o.insert("dryRun".into(), json!(true));
-            o.insert("willKeep".into(), json!(paths_json(&export_will_keep(&store, &target, over_source, &bytes))));
+            o.insert(
+                "willKeep".into(),
+                json!(paths_json(&export_will_keep(s, &store, &target, over_source, p::bool(v, "overwriteExternal").unwrap_or(false), &bytes))),
+            );
         }
         return Ok(out);
     }
