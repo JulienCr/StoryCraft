@@ -42,7 +42,7 @@ pub enum Pending {
     /// An interrupted project save found the file matching neither side (`keepDiskFile`).
     ProjectDiverged { path: PathBuf, doc: String },
     /// A project's script changed on disk since the project last saw it (`acceptExternal`).
-    ProjectExternal { path: PathBuf },
+    ProjectExternal { path: PathBuf, previous_copy: Option<PathBuf> },
 }
 
 impl Pending {
@@ -74,7 +74,10 @@ impl Pending {
             }
             Pending::ExternalChange { path } => json!({"path": path.display().to_string()}),
             Pending::NativeFields { path, native } => json!({"path": path.display().to_string(), "native": native_json(native)}),
-            Pending::ProjectBusy { path } | Pending::ProjectExternal { path } => json!({"path": path.display().to_string()}),
+            Pending::ProjectBusy { path } => json!({"path": path.display().to_string()}),
+            Pending::ProjectExternal { path, previous_copy } => {
+                json!({"path": path.display().to_string(), "previousCopy": previous_copy.as_ref().map(|c| c.display().to_string())})
+            }
             Pending::ProjectDiverged { path, doc } => json!({"path": path.display().to_string(), "doc": doc}),
         };
         if let Some(o) = v.as_object_mut() {
@@ -122,9 +125,13 @@ impl Pending {
                 "{} matches neither side of an interrupted save, so nothing was touched. Pass `keepDiskFile`: true to keep the file as it is on disk; the interrupted save's text is kept in the project's backups first",
                 path.display()
             ),
-            Pending::ProjectExternal { path } => format!(
-                "{} was changed outside StoryCraft since the project last saved it. Pass `acceptExternal`: true to open it as it is; blocks that no longer match get new ids, never the old ones",
-                path.display()
+            Pending::ProjectExternal { path, previous_copy } => format!(
+                "{} was changed outside StoryCraft since the project last saved it. {}. Pass `acceptExternal`: true to open it as it is; blocks that no longer match get new ids, never the old ones",
+                path.display(),
+                match previous_copy {
+                    Some(c) => format!("A copy of the version the project last saved is kept in {}", c.display()),
+                    None => "No copy of the version the project last saved exists".to_string(),
+                }
             ),
         }
     }

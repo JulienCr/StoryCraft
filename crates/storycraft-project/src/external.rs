@@ -92,6 +92,16 @@ impl Project {
         Ok(())
     }
 
+    /// A copy of the version the database last saved, if one exists under `backups/texts/`: what
+    /// would survive adopting a file that was changed elsewhere.
+    pub fn previous_text_copy(&self, doc_id: &str) -> Result<Option<PathBuf>> {
+        validate_id("document id", doc_id)?;
+        match self.doc_state(doc_id)?.text_sha256 {
+            Some(sha) => self.find_text_copy(doc_id, &sha),
+            None => Ok(None),
+        }
+    }
+
     fn find_text_copy(&self, doc_id: &str, sha: &str) -> Result<Option<PathBuf>> {
         let dir = self.root.join("backups/texts").join(doc_id);
         let Ok(entries) = fs::read_dir(dir) else { return Ok(None) };

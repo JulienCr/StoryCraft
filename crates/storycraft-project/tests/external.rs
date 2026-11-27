@@ -44,7 +44,9 @@ fn the_previous_baseline_is_reported_with_its_copy_when_a_clean_close_kept_one()
     seeded(dir.path()).close(&BackupPolicy::default(), 0).unwrap();
     fs::write(dir.path().join(REL), THEIRS).unwrap();
     let mut p = reopen(dir.path());
+    let announced = p.previous_text_copy(DOC).unwrap();
     let adoption = p.accept_external(DOC, false).unwrap();
+    assert!(announced.is_some() && announced == adoption.previous_copy, "the copy can be named before the author chooses");
     assert_eq!(adoption.previous_sha.as_deref(), Some(sha256_hex(&old_text()).as_str()));
     let kept = adoption.previous_copy.expect("close() kept a copy of the last saved text");
     assert_eq!(fs::read(kept).unwrap(), old_text());
@@ -57,6 +59,7 @@ fn without_a_clean_close_no_copy_of_the_previous_baseline_is_claimed() {
     drop(seeded(dir.path()));
     fs::write(dir.path().join(REL), THEIRS).unwrap();
     let mut p = reopen(dir.path());
+    assert_eq!(p.previous_text_copy(DOC).unwrap(), None);
     assert_eq!(p.accept_external(DOC, false).unwrap().previous_copy, None);
 }
 

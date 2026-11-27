@@ -553,6 +553,11 @@ impl Session {
         self.identity.export_mapping(&self.script)
     }
 
+    /// [`Session::identity_mapping`] for another script that carries ids (the file as it reads back).
+    pub(crate) fn identity_mapping_for(&self, script: &Script) -> storycraft_identity::Mapping {
+        self.identity.export_mapping(script)
+    }
+
     /// Run a command by id. Parameters are hostile: commands validate them and return errors.
     /// A command that fails (or, as a last resort, panics) leaves the script as it was.
     pub fn run(&mut self, id: &str, params: &Value) -> Result<Value, CmdError> {

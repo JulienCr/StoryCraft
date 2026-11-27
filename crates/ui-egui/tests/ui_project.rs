@@ -141,6 +141,7 @@ fn a_script_changed_outside_asks_before_the_project_opens() {
     step(&mut h, 3);
     assert!(matches!(h.state().fountain.waiting.as_ref().map(|w| &w.pending), Some(Pending::ProjectExternal { .. })));
     assert_eq!(buttons(&h), ["Open the file as it is", "Cancel"]);
+    assert!(h.query_all_by_label_contains("A copy of the version the project last saved is kept in").count() >= 1);
     assert!(!h.state().session.has_project(), "nothing opened before the answer");
 
     fountain_dialogs::answer(h.state_mut(), 0);

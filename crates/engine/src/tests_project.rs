@@ -238,7 +238,9 @@ fn an_external_edit_between_sessions_asks_first_and_never_reassigns_an_id() {
     std::fs::write(&script_path, &edited).unwrap();
 
     let (s, err) = *open_project(d.path(), &root, json!({})).err().expect("the open stops");
-    assert!(matches!(pending(&s), Pending::ProjectExternal { .. }), "{err}");
+    let Pending::ProjectExternal { previous_copy, .. } = pending(&s) else { panic!("{err}") };
+    let copy = previous_copy.expect("the clean close kept a copy of the last saved version, and the dialog can name it");
+    assert_eq!(std::fs::read_to_string(copy).unwrap(), text);
     assert!(s.project.is_none(), "nothing was opened");
     assert_eq!(std::fs::read_to_string(&script_path).unwrap(), edited, "the file is untouched");
 
@@ -501,4 +503,66 @@ fn stamping_takes_the_stored_id_only_where_position_and_fingerprint_agree() {
 
 fn ids_of(rows: &[storycraft_project::BlockRow]) -> Vec<BlockId> {
     rows.iter().map(|r| r.block_id.parse().unwrap()).collect()
+}
+
+/// Save, letting the author confirm a lossy rewrite when the engine asks.
+fn save_confirming(s: &mut Session) {
+    if s.run("file.save", &json!({})).is_err() {
+        assert!(matches!(pending(s), Pending::Fallback { .. }), "only a lossy rewrite may stop the save: {:?}", s.pending);
+        run(s, "file.save", json!({"allowLossy": true}));
+    }
+}
+
+#[test]
+fn split_move_delete_then_close_and_reopen_keeps_every_id_exactly() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    // Enter after a word and its space: the first half ends in a space no file can hold.
+    s.sel = Selection::caret(Pos::new(1, "Mara ".len()));
+    run(&mut s, "text.enter", json!({}));
+    assert_eq!(s.script.paras[1].text, "Mara ");
+    run(&mut s, "scene.move", json!({"from": 0, "to": 2}));
+    delete_scene(&mut s, 1);
+    save_confirming(&mut s);
+
+    let expected: Vec<BlockId> = s.script.paras.iter().filter(|p| !p.text.trim().is_empty()).map(|p| p.id.unwrap()).collect();
+    let doc = link(&s).doc_id();
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+
+    let again = reopen(d.path(), &root);
+    assert_eq!(ids(&again.script), expected, "every id that can exist in the file came back exactly");
+    let notes = link(&again).take_notes();
+    assert!(notes.is_empty(), "nothing changed outside StoryCraft: {notes:?}");
+    let events = store(&root).identity_events(&doc).unwrap();
+    assert!(events.iter().all(|e| e.kind != "external_unmatched"), "no id was orphaned by our own save");
+    assert!(events.iter().any(|e| e.kind == "unwritten_blank"), "the blank leftover of the deleted scene is retired as such");
+}
+
+fn read_of(items: &[(&str, &str)]) -> Script {
+    let mut s = Script::new();
+    s.paras = items.iter().map(|(_, t)| scriptcraft_doc::Para::new(scriptcraft_doc::Element::Action, *t)).collect();
+    s
+}
+
+#[test]
+fn ids_follow_the_blocks_a_reader_gets_even_when_the_counts_differ() {
+    use crate::project_file::ids_for_read as ids_for;
+    let mut session = read_of(&[("a", "one"), ("b", "two"), ("c", "three"), ("d", "four"), ("e", "five")]);
+    let want: Vec<BlockId> = (1..=5).map(BlockId).collect();
+    for (p, id) in session.paras.iter_mut().zip(&want) {
+        p.id = Some(*id);
+    }
+    // "two" and "three" were joined into one block, "four" lost a trailing space.
+    let read = read_of(&[("a", "one"), ("x", "two three"), ("d", "four"), ("e", "five")]);
+    assert_eq!(ids_for(&session, &read), vec![Some(want[0]), None, Some(want[3]), Some(want[4])]);
+    // The same count lines up one to one, whatever the text became.
+    let trimmed = read_of(&[("a", "one"), ("b", "two"), ("c", "three"), ("d", "four"), ("e", "five!")]);
+    assert_eq!(ids_for(&session, &trimmed), want.iter().copied().map(Some).collect::<Vec<_>>());
+    // A block that moved inside the middle still matches by content (longest common run).
+    let moved = read_of(&[("a", "one"), ("c", "three"), ("b", "two"), ("d", "four"), ("z", "six"), ("e", "five")]);
+    let got = ids_for(&session, &moved);
+    assert_eq!((got[0], got[3], got[5]), (Some(want[0]), Some(want[3]), Some(want[4])));
+    assert!(got[4].is_none());
 }

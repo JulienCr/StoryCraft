@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use scriptcraft_doc::{BlockId, Script};
+use scriptcraft_doc::{BlockId, Para, Script};
 use serde_json::{Value, json};
 use storycraft_fountain_src::{Encoding, SaveOutcome, SourceDoc, native_fields};
 use storycraft_identity::{EventKind, Fingerprint, IdGen, Retirement, Uuid7Gen};
@@ -278,15 +278,88 @@ struct Rows {
     events_upto: usize,
 }
 
-/// Build the rows of a save of `doc_id`. With `renew`, a block that came back by undo and was then
-/// edited (its retired id cannot be reused) gets a new id in the session first.
-fn build_rows(s: &mut Session, project: &Project, doc_id: &str, events_from: usize, renew: bool) -> Result<Rows, CmdError> {
+/// A paragraph `write` leaves out: no text, no synopsis, no outline point.
+fn droppable(p: &Para) -> bool {
+    p.text.trim().is_empty() && p.summary.is_empty() && p.structure.is_empty()
+}
+
+/// The script a reader gets from `bytes`: what the next open will see. The first encoding that reads wins.
+fn readback(bytes: &[u8], encodings: &[Encoding], session: &Script) -> Script {
+    encodings.iter().find_map(|e| SourceDoc::open_with_encoding(bytes, *e).ok()).map_or_else(|| session.clone(), |d| d.script().clone())
+}
+
+fn same_block(a: &Para, b: &Para) -> bool {
+    a.element == b.element && a.text.trim() == b.text.trim()
+}
+
+/// The session id each paragraph of `read` stands for. Paragraphs the file cannot hold (blank ones)
+/// are skipped; when the rest line up one to one that is the whole answer, otherwise the blocks
+/// that read the same keep their ids and the others get `None`.
+pub(crate) fn ids_for_read(session: &Script, read: &Script) -> Vec<Option<BlockId>> {
+    let kept: Vec<&Para> = session.paras.iter().filter(|p| !droppable(p)).collect();
+    if kept.len() == read.paras.len() {
+        return kept.iter().map(|p| p.id).collect();
+    }
+    let (n, m) = (kept.len(), read.paras.len());
+    let mut out = vec![None; m];
+    let mut pre = 0;
+    while pre < n.min(m) && same_block(kept[pre], &read.paras[pre]) {
+        out[pre] = kept[pre].id;
+        pre += 1;
+    }
+    let mut suf = 0;
+    while suf < n.min(m) - pre && same_block(kept[n - 1 - suf], &read.paras[m - 1 - suf]) {
+        out[m - 1 - suf] = kept[n - 1 - suf].id;
+        suf += 1;
+    }
+    let (a, b) = (&kept[pre..n - suf], &read.paras[pre..m - suf]);
+    if a.is_empty() || b.is_empty() || a.len() * b.len() > 4_000_000 {
+        return out;
+    }
+    let w = b.len() + 1;
+    let mut lcs = vec![0u32; (a.len() + 1) * w];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            lcs[i * w + j] = if same_block(a[i], &b[j]) { lcs[(i + 1) * w + j + 1] + 1 } else { lcs[(i + 1) * w + j].max(lcs[i * w + j + 1]) };
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        if same_block(a[i], &b[j]) {
+            out[pre + j] = a[i].id;
+            i += 1;
+            j += 1;
+        } else if lcs[(i + 1) * w + j] >= lcs[i * w + j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    out
+}
+
+/// `read` with the ids of the session on it; a paragraph no session block stands for gets a new id,
+/// kept in `minted` so every pass agrees.
+fn stamped_read(session: &Script, read: &Script, minted: &mut HashMap<usize, BlockId>) -> Script {
+    let mut out = read.clone();
+    let mut id_gen = Uuid7Gen::default();
+    for (i, id) in ids_for_read(session, read).into_iter().enumerate() {
+        out.paras[i].id = Some(id.unwrap_or_else(|| *minted.entry(i).or_insert_with(|| id_gen.next_id())));
+    }
+    out
+}
+
+/// Build the rows of a save of `doc_id` from the script as `read` shows it, which is what the file
+/// will hold once written. With `renew`, a block that came back by undo and was then edited (its
+/// retired id cannot be reused) gets a new id in the session first.
+fn build_rows(s: &mut Session, project: &Project, doc_id: &str, events_from: usize, renew: bool, read: &Script) -> Result<Rows, CmdError> {
     let state = project.doc_state(doc_id).map_err(failed)?;
     let stored: HashMap<&str, &BlockRow> = state.rows.iter().map(|r| (r.block_id.as_str(), r)).collect();
     let mut renewed: Vec<(BlockId, BlockId)> = Vec::new();
     let mut revived: Vec<IdentityEvent> = Vec::new();
+    let mut minted: HashMap<usize, BlockId> = HashMap::new();
     let mapping = loop {
-        let mapping = s.identity_mapping();
+        let mapping = s.identity_mapping_for(&stamped_read(&s.script, read, &mut minted));
         revived.clear();
         let mut conflicts = Vec::new();
         for b in &mapping.blocks {
@@ -314,6 +387,7 @@ fn build_rows(s: &mut Session, project: &Project, doc_id: &str, events_from: usi
         renewed.extend(done);
     };
     let live: HashSet<String> = mapping.blocks.iter().map(|b| b.block_id.to_string()).collect();
+    let in_session: HashSet<String> = s.script.paras.iter().filter_map(|p| p.id).map(|i| i.to_string()).collect();
     let blocks = mapping
         .blocks
         .iter()
@@ -347,8 +421,13 @@ fn build_rows(s: &mut Session, project: &Project, doc_id: &str, events_from: usi
                 merged_into: None,
                 split_from: None,
             });
-            events.push(IdentityEvent::Other { kind: "external_unmatched".into(), block_id: Some(row.block_id.clone()), detail: Value::Null });
+            // A block still in the session but blank cannot be in the file: retired, revivable. Any other is unmatched.
+            let kind = if in_session.contains(&row.block_id) { "unwritten_blank" } else { "external_unmatched" };
+            events.push(IdentityEvent::Other { kind: kind.into(), block_id: Some(row.block_id.clone()), detail: Value::Null });
         }
+    }
+    for id in minted.values().filter(|id| live.contains(&id.to_string())) {
+        events.push(IdentityEvent::Other { kind: "readback_unmatched".into(), block_id: Some(id.to_string()), detail: Value::Null });
     }
     for (old, fresh) in &renewed {
         events.push(IdentityEvent::Other {
@@ -435,7 +514,8 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
     }
     if report.external_changes.contains(&info.doc_id) {
         if !p::bool(v, "acceptExternal").unwrap_or(false) {
-            return Err(pend(s, Pending::ProjectExternal { path }));
+            let previous_copy = project.previous_text_copy(&info.doc_id).ok().flatten();
+            return Err(pend(s, Pending::ProjectExternal { path, previous_copy }));
         }
         let a = project.accept_external(&info.doc_id, false).map_err(failed)?;
         notes.push(match &a.previous_copy {
@@ -544,7 +624,8 @@ pub(crate) fn create(s: &mut Session, v: &Value) -> CmdResult {
     let mut project = Project::create(&root, &project_id, &name).map_err(failed)?;
     let saved = (|| -> Result<(i64, IdentityRows, usize), CmdError> {
         project.register_document(&doc_id, &rel).map_err(failed)?;
-        let built = build_rows(s, &project, &doc_id, 0, false)?;
+        let read = readback(&bytes, &[encoding], &s.script);
+        let built = build_rows(s, &project, &doc_id, 0, false, &read)?;
         let upto = built.events_upto;
         let req = SaveRequest::new(bytes.clone(), built.rows.clone());
         let out = project.save(&doc_id, 0, &req, &SaveOptions::default()).map_err(failed)?;
@@ -665,7 +746,8 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
         Err(Stop::Failed(m)) => return Err(CmdError::Failed(m)),
     };
     let was_written = s.source.as_ref().is_none_or(|x| x.doc.original_bytes() != bytes.as_slice());
-    let built = build_rows(s, &g.project, &doc_id, g.events_saved, true)?;
+    let read = readback(&bytes, &[encoding], &s.script);
+    let built = build_rows(s, &g.project, &doc_id, g.events_saved, true, &read)?;
     let patches = g.pending();
     let req = SaveRequest::new(bytes.clone(), built.rows).with_patches(patches.clone());
     let backup_before = g.last_backup.is_none_or(|t| t.elapsed() >= BACKUP_EVERY);
@@ -724,8 +806,10 @@ pub(crate) fn autosave(s: &mut Session) -> CmdResult {
     }
     let Some(src) = &s.source else { return Ok(json!({"written": false, "reason": "no source"})) };
     let bytes = any_bytes(&src.doc, &s.script);
+    let src_encoding = src.doc.encoding();
     let doc_id = g.doc_id.clone();
-    let built = build_rows(s, &g.project, &doc_id, g.events_saved, false)?;
+    let read = readback(&bytes, &[Encoding::Utf8, src_encoding], &s.script);
+    let built = build_rows(s, &g.project, &doc_id, g.events_saved, false, &read)?;
     let req = SaveRequest::new(bytes, built.rows).with_patches(g.pending());
     g.project.write_autosave(&doc_id, &req).map_err(failed)?;
     Ok(json!({"written": true, "bytes": req.text.len(), "patches": req.side.patches.len()}))

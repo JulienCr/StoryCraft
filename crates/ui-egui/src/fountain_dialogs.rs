@@ -256,8 +256,14 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
             );
             ui.label(lang.text("Keeping the file as it is on disk first puts the text of the interrupted save in the project's backups folder."));
         }
-        Pending::ProjectExternal { path } => {
+        Pending::ProjectExternal { path, previous_copy } => {
             ui.label(lang.format("{name} was changed by another program since the project last saved it.", &[("name", file_name(path))]));
+            match previous_copy {
+                Some(c) => {
+                    ui.label(lang.format("A copy of the version the project last saved is kept in {path}.", &[("path", c.display().to_string())]))
+                }
+                None => ui.label(lang.text("No copy of the version the project last saved exists: opening the file as it is cannot be undone.")),
+            };
             ui.label(lang.text("Blocks that still match keep their identity. The others get new ones; the old ones are retired and never reused."));
         }
     };
