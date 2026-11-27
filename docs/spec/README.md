@@ -3,6 +3,8 @@
 > **Date :** 27 novembre 2026 · **Statut :** baseline produit et technique pour le développement · **Langue de référence :** français.  
 > **Couvre le produit cible complet**, pas seulement la première release. Les décisions encore soumises à une validation d'usage sont explicitement marquées « à valider ». Ce document décrit ce que **StoryCraft doit devenir** ; il ne signifie pas que ces fonctions sont déjà implémentées.
 
+**Suivi d'implémentation pour agents : [ROADMAP.md](../../ROADMAP.md)**. Cette spécification définit les exigences ; la roadmap assure leur exécution et leur traçabilité.
+
 ## 1. En une phrase
 
 **StoryCraft est un studio d'écriture professionnel, natif et local-first, pour pièces de théâtre, films et séries, où le texte scénaristique, la bible narrative, les annotations, la dramaturgie assistée par IA et les besoins de mise en scène / production restent liés sans se confondre.**

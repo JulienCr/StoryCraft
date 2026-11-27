@@ -1,107 +1,287 @@
-# ScriptCraft roadmap
+# StoryCraft — ROADMAP de développement
 
-**Stage:** v0.5.0 (released); #42's last items, #44 and #32 need Final Draft 13.
-**Headline numbers:** 63 of 68 Final Draft 13 catalog features implemented
-([docs/parity-checklist.md](docs/parity-checklist.md)); 191 engine commands + 53 window commands;
-~38.7k lines of Rust; 291 tests; English & Russian UI with Cyrillic screenplay support (Courier Badi);
-native (macOS, Windows, Linux) and browser builds; CI and automated releases on GitHub Actions.
+> **Document opérationnel vivant — dernière mise à jour : 2026-11-27.**  
+> **Statut global : S0 / préparation de l'implémentation.**  
+> **Prochaine tâche à prendre : SC-001 — valider l'éditeur natif.**  
+> Cette page est destinée aux agents de développement et aux humains. **Mettez-la à jour dans la même PR que le travail effectué.**
+>
+> **Produit de référence :** [spécification v1.0](docs/spec/README.md) · [critères de qualité](docs/spec/06-DELIVERY-QUALITY.md) · [décisions](docs/spec/07-DECISIONS.md) · [guide upstream](docs/UPSTREAM.md).  
+> **Roadmap historique ScriptCraft 0.5 :** [copie archivée](upstream/scriptcraft/ROADMAP.md), **à ne pas confondre** avec celle du produit StoryCraft.
 
-## v0.1 (this release)
+## 1. Comment utiliser ce fichier (instructions pour les agents)
 
-- [x] Screenplay model, undo/redo, element flow, SmartType, dual dialogue
-- [x] Industry pagination with (MORE)/(CONT'D), title page, scene numbers
-- [x] Fountain and FDX round trips; PDF export (krilla, embedded Courier Badi)
-- [x] Navigator, index cards with summaries and reordering, reports
-- [x] egui window: menu bar, element picker, page view, status bar, dark mode, zoom
-- [x] CLI, MCP server, keyed control channel, headless `ui_shot`
+**Avant de coder :**
 
-All open work is tracked as [GitHub issues](https://github.com/NoJuanNobody/scriptcraft/issues) under milestones.
+1. Lire ce `ROADMAP.md`, le [README](README.md), la [spec](docs/spec/README.md), le module de la spec correspondant, puis les [décisions ouvertes](docs/spec/07-DECISIONS.md).
+2. Regarder les **tâches actives**, les dépendances et les PR/issues existantes. Prendre **une seule tâche SC-xxx** non terminée dont les prérequis sont satisfaits ; si le travail est trop large, créer une sous-tâche traçable avec le même identifiant parent.
+3. Vérifier ce qui est **déjà implémenté** dans ScriptCraft : ne pas réécrire une fonctionnalité disponible simplement parce qu'elle figure dans la spec. Les fonctions importées restent **à qualifier** tant que les critères StoryCraft ne sont pas validés.
+4. Si une décision de données/architecture reste ouverte (`Q-xxx`), documenter un **ADR** ou un spike probant avant d'implémenter un contrat irréversible.
+5. Travailler sur une **branche dédiée**, ouvrir une PR avec les exigences de référence et des tests, mettre à jour **cette roadmap dans la même PR**.
+6. **Ne pas fusionner automatiquement** des changements structurants, des changements de licences, des migrations destructrices ou des mises à jour upstream sans revue explicite.
 
-## Next (v0.2): writing comfort
+**À la fin de chaque session de développement :** mettre à jour l'état de la tâche, la preuve réelle (PR, commit, run CI, captures, ADR), les blocages et le journal. Si le travail est partiel, laisser `IN_PROGRESS` ou `REVIEW` ; **ne jamais marquer `DONE` par anticipation**.
 
-- [x] [#1](https://github.com/NoJuanNobody/scriptcraft/issues/1) Inline bold, italic and underline
-- [x] [#2](https://github.com/NoJuanNobody/scriptcraft/issues/2) Spelling check (offline)
-- [x] [#3](https://github.com/NoJuanNobody/scriptcraft/issues/3) Element settings editor (indents, spacing, capitals, Enter/Tab targets)
-- [x] [#4](https://github.com/NoJuanNobody/scriptcraft/issues/4) Decide: Tab in an empty Action → Character or Transition?
-- [x] [#5](https://github.com/NoJuanNobody/scriptcraft/issues/5) Element picker on Enter in an empty paragraph
-- [x] [#6](https://github.com/NoJuanNobody/scriptcraft/issues/6) Copy and paste that keeps element types
-- [x] [#7](https://github.com/NoJuanNobody/scriptcraft/issues/7) Drag to reorder index cards; card colours and tags
-- [x] [#8](https://github.com/NoJuanNobody/scriptcraft/issues/8) Autosave, backups and recent files
-- [x] [#9](https://github.com/NoJuanNobody/scriptcraft/issues/9) Caret blink, wheel/pinch zoom, page-width zoom and a non-paginated speed view
-- [x] [#10](https://github.com/NoJuanNobody/scriptcraft/issues/10) Verify the unsaved-changes prompt on close in the native window
-- [x] [#11](https://github.com/NoJuanNobody/scriptcraft/issues/11) Remove the control key file when the app is terminated
-- [x] [#12](https://github.com/NoJuanNobody/scriptcraft/issues/12) Web build (wasm)
+### Source de vérité et priorités
 
-## v0.3: production (done)
+- **`docs/spec/`** = **ce que le produit doit faire** et les exigences normatives ; modifier la spec et écrire un ADR si le contrat change.
+- **`ROADMAP.md` (ce fichier)** = **quoi faire ensuite, dans quel ordre, et quel est l'avancement démontré**.
+- **GitHub Issues/PR** = exécution détaillée et discussions ; créer une issue quand elle apporte une granularité utile, sans inventer de numéros.
+- **Tests/CI et preuves utilisateur** = réalité de l'implémentation. Un statut `DONE` ne peut jamais contredire une CI rouge ou des critères d'acceptation non réalisés.
+- **`upstream/scriptcraft/ROADMAP.md`** = document **historique tiers**, ne doit **pas** piloter les agents StoryCraft.
 
-- [x] [#13](https://github.com/NoJuanNobody/scriptcraft/issues/13) Revision mode with coloured revision pages
-- [x] [#14](https://github.com/NoJuanNobody/scriptcraft/issues/14) Locked pages, A/B pages, omitted scenes and locked scene numbers
-- [x] [#15](https://github.com/NoJuanNobody/scriptcraft/issues/15) Headers and footers editor; A4 paper
-- [x] [#16](https://github.com/NoJuanNobody/scriptcraft/issues/16) Script notes
-- [x] [#17](https://github.com/NoJuanNobody/scriptcraft/issues/17) Alternate dialogue lines
-- [x] [#18](https://github.com/NoJuanNobody/scriptcraft/issues/18) Production tagging and breakdown reports
-- [x] [#19](https://github.com/NoJuanNobody/scriptcraft/issues/19) Print dialog
-- [x] [#20](https://github.com/NoJuanNobody/scriptcraft/issues/20) Split dual dialogue across a page break
+Ne pas modifier l'ordre des epics ou élargir la portée sans expliciter le motif dans le journal et, si nécessaire, l'ADR/la spec.
 
-Follow-ups found while testing v0.3 (done in v0.5):
+### États autorisés
 
-- [x] [#41](https://github.com/NoJuanNobody/scriptcraft/issues/41) Reports show counted page numbers instead of printed labels (12A) when pages are locked
-- [x] [#43](https://github.com/NoJuanNobody/scriptcraft/issues/43) Print directly to a printer (printer list, copies), browser print, temp file cleanup
-- [x] [#45](https://github.com/NoJuanNobody/scriptcraft/issues/45) Dual dialogue: a long cue plus (CONT'D) runs past the right column and margin after a page split
+| État | Signification | Preuve minimale |
+| --- | --- | --- |
+| `TODO` | Non commencé et pas attribué | Aucun développement StoryCraft revendiqué |
+| `IN_PROGRESS` | Une personne / un agent travaille réellement | Propriétaire + branche/issue/PR indiquée |
+| `BLOCKED` | Bloqué par une dépendance, un accès ou une décision | Motif précis + action de déblocage |
+| `REVIEW` | Implémentation proposée, en attente de tests/revue/validation manuelle | PR et tests automatisés ou preuve partielle |
+| `DONE` | Critères d'acceptation **entièrement** satisfaits | PR fusionnée + CI + vérification métier/UX si requise |
 
-## v0.4: structure and collaboration (done)
+Le champ `Owner` représente un responsable actuel, **pas** une promesse d'agent toujours disponible. Utiliser `—` si non attribué. Ne jamais écraser une ligne `IN_PROGRESS` d'un autre agent sans vérifier sa branche/PR ou coordonner avec lui.
 
-- [x] [#21](https://github.com/NoJuanNobody/scriptcraft/issues/21) Outline view with structure points
-- [x] [#22](https://github.com/NoJuanNobody/scriptcraft/issues/22) Beat board
-- [x] [#23](https://github.com/NoJuanNobody/scriptcraft/issues/23) Story map
-- [x] [#24](https://github.com/NoJuanNobody/scriptcraft/issues/24) Track changes and comparing two drafts
-- [x] [#25](https://github.com/NoJuanNobody/scriptcraft/issues/25) Real-time collaboration
-- [x] [#26](https://github.com/NoJuanNobody/scriptcraft/issues/26) Templates: TV single-camera, multi-camera, stage play
-- [x] [#27](https://github.com/NoJuanNobody/scriptcraft/issues/27) Read aloud with cast voices, and dictation (speech to script)
-- [x] [#28](https://github.com/NoJuanNobody/scriptcraft/issues/28) Bookmarks and split screen
+## 2. Situation connue (faits vérifiés)
 
-## v0.5: fidelity and polish
+| Élément | État réel au 2026-11-27 | Référence |
+| --- | --- | --- |
+| **Base Rust/egui** | ScriptCraft importé dans `main`, avec historique Git et licences préservés | [PR #2 fusionnée](https://github.com/JulienCr/StoryCraft/pull/2) |
+| **Tests de faisabilité** | 96 tests du cœur ScriptCraft + 5 tests d'intégration StoryCraft **réussis en CI Linux** | [Run CI](https://github.com/JulienCr/StoryCraft/actions/runs/45970184026) |
+| **Spec produit/technique** | Sept modules de référence fusionnés | [PR #3](https://github.com/JulienCr/StoryCraft/pull/3) |
+| **Application native macOS/Windows** | **Non qualifiée pour StoryCraft** ; build, IME, UX, PDF et réactivité à vérifier | SC-001 / SC-002 |
+| **IDs persistants, Fountain non destructif, projet enrichi, bible, IA** | **Non implémentés en tant que capacités StoryCraft** | SC-003 à SC-024 |
 
-File-format fidelity:
+**Ne pas confondre « code tiers importé » et « fonctionnalité StoryCraft livrée ».** Le baseline technique est acquis ; **les gates S0 à S4 sont toutes ouvertes**.
 
-- [x] [#29](https://github.com/NoJuanNobody/scriptcraft/issues/29) Keep Shot and General elements in Fountain
-- [x] [#30](https://github.com/NoJuanNobody/scriptcraft/issues/30) Keep all title page fields in FDX; support free-form title pages
-- [x] [#31](https://github.com/NoJuanNobody/scriptcraft/issues/31) Import from Word, Celtx and PDF
-- [ ] [#42](https://github.com/NoJuanNobody/scriptcraft/issues/42) Final Draft compatibility: map revisions, locks, omitted scenes, tags, alternates and page setup to Final Draft's own FDX — Final Draft's form written wherever public files confirm it ([docs/fdx-format.md](docs/fdx-format.md)); tags, omitted scenes, alternates, locks and tracked changes wait on #44
-- [ ] [#44](https://github.com/NoJuanNobody/scriptcraft/issues/44) Get sample .fdx files from Final Draft 13 (tags, omitted scene, alternate line, locked pages)
+### En cours / à prendre immédiatement
 
-Verification:
+| Slot | Tâche | Responsable | Branche / PR | Prochaine action |
+| --- | --- | --- | --- | --- |
+| **NEXT** | **SC-001 — Démarrage et qualification desktop** | — | — | Compiler/lancer, écrire un scénario FR sous macOS et Windows, collecter les preuves |
+| **NEXT** | SC-002 — Corpus de non-régression | — | — | Préparer scénarios de test, Unicode, sélection, pagination, FDX/PDF et mesures de départ |
+| **THEN** | SC-003 — ADR d'identité des scènes/blocs | — | — | Décider modèle stable après observation des commandes actuelles |
 
-- [ ] [#32](https://github.com/NoJuanNobody/scriptcraft/issues/32) Check the typing flow against real Final Draft 13
+**Règle de prise de tâche :** remplacer `NEXT` par `ACTIVE` lorsqu'un responsable et une branche sont renseignés ; conserver un historique dans le journal. Deux tâches peuvent avancer en parallèle si leurs fichiers/contrats ne se chevauchent pas.
 
-## Progress log
+## 3. Dépendances et chemin critique
 
-- 2026-10-12 — v0.1: model, Fountain/FDX/PDF, pagination, engine with 73 commands, MCP, CLI,
-  egui window with page view, navigator, index cards, reports, dark mode; README screenshots.
-- 2026-10-12 — published at github.com/NoJuanNobody/scriptcraft; 32 issues filed for the known gaps.
-- 2026-10-12 — settings through craft-settings (storytold/craft-libs#22), the Craft suite's
-  shared config.toml store and folder rules; recovery, backups and dictionary in the data folder (#35).
-- 2026-10-12 — v0.2 writing comfort (#1–#12): inline styles, spelling, element settings, element
-  list on Enter, structured copy/paste, card colours/tags and drag reorder, autosave/recovery/
-  backups/recent files, caret blink, zoom and speed view, verified quit prompt, signal-safe
-  control key, browser build.
-- 2026-10-13 — CI on GitHub Actions for Linux, macOS and Windows, plus a weekly run against the
-  newest Rust and dependencies (#34).
-- 2026-10-13 — v0.3 production (#13–#20): revision mode with coloured sets, margin asterisks and
-  revised-page headers; locked pages with A/B pages, omitted scenes and locked scene numbers;
-  header/footer editor and A4 paper; script notes; alternate dialogue lines; production tagging
-  with a breakdown report and CSV; File › Print; dual dialogue split across page breaks.
-- 2026-10-14 — v0.4 structure and collaboration (#21–#28): acts, sequences and sections with an
-  Outline view and a story map; beat board with beats linked to scenes; bookmarks and split screen;
-  track changes per author with accept/reject, and Compare Drafts (also `scriptcraft-cli compare`);
-  LAN real-time collaboration with presence (docs/collaboration.md); TV single-camera,
-  multi-camera and stage-play templates; read aloud with a voice per character and dictation.
-- 2026-10-14 — v0.5 fidelity and polish (#29–#31, #41–#43, #45): Shot and General kept in
-  Fountain; free-form and complete FDX title pages; Final Draft's own FDX forms for revisions,
-  page setup, notes, voices and options (docs/fdx-format.md), which also fixed real Final Draft
-  files opening fully revised; import from Word, Celtx and PDF; reports with printed page labels
-  on locked pages; continued dual-dialogue cues kept in their column; printing to a printer.
-- 2026-10-26 — v0.5.0 release (#48, #49, #50, #51, #53, #54): Russian localization and Cyrillic
-  screenplay support with embedded Courier Badi v1.010; interactive architecture & workflow
-  explainer and live browser app on GitHub Pages; multi-platform release builds for Windows (x64),
-  macOS (Universal `.app` + CLI), Linux (`x86_64` tarball and `.deb`), and Web (WASM).
+`E01` à `E15` sont les **epics de la spec** (pas des numéros d'issues GitHub). `SC-001` à `SC-032` sont les **unités de suivi** de cette roadmap.
+
+```mermaid
+flowchart TD
+  E01["E01 / SC-001–002\nQualification native"]
+  E02["E02 / SC-003–005\nIdentités durables"]
+  E03["E03 / SC-006–007\nFountain sans perte"]
+  E04["E04 / SC-008–010\nProjet local & recovery"]
+  E05["E05 / SC-011–012\nUI FR & théâtre"]
+  E06["E06 / SC-013–014\nBible et fiches"]
+  E07["E07 / SC-015\nNotes et médias"]
+  E08["E08 / SC-016–018\nNavigation & gate S1"]
+  E09["E09 / SC-019\nFournisseurs IA"]
+  E10["E10 / SC-020\nPropositions & diff"]
+  E11["E11 / SC-021–022\nCanon et dramaturgie"]
+  E12["E12 / SC-023–024\nSéries & gate S2"]
+  E13["E13 / SC-025\nRépétitions"]
+  E14["E14 / SC-026–029\nMise en scène et dépouillement"]
+  E15["E15 / SC-030–032\nCollaboration & planning"]
+  E01 --> E02 --> E03 --> E04
+  E04 --> E05
+  E04 --> E06
+  E04 --> E07
+  E05 --> E08
+  E06 --> E08
+  E06 --> E09
+  E09 --> E10
+  E07 --> E10
+  E06 --> E11
+  E09 --> E11
+  E11 --> E12
+  E05 --> E13
+  E06 --> E13
+  E07 --> E14
+  E04 --> E14
+  E14 --> E15
+```
+
+**Chemin de démarrage conseillé : E01 → E02 → E03 → E04**, puis E05/E06/E07 en parallèle dans la mesure où leurs contrats sont stabilisés. Aucun chantier IA S2 ne doit provoquer des compromis sur l'intégrité du document S0.
+
+## 4. Vue d'ensemble des jalons
+
+| Gate | Objectif livrable | Epics | État | Sortie vérifiable |
+| --- | --- | --- | --- | --- |
+| **S0 — Fiabilité** | Moteur fiable, scène identifiée, Fountain protégé, projet récupérable | E01–E04 | `TODO` | Tests desktop, ancres, formats, crash/recovery ; SC-010 |
+| **S1 — Studio d'écriture** | Auteur autonome FR sur théâtre et cinéma, bible et notes locales | E05–E08 | `TODO` | Scénario/pièce complète et export ; SC-018 |
+| **S2 — Dramaturgie IA** | Revue, diff accepté, canon et épisodes | E09–E12 | `TODO` | Parcours IA opt-in, tests sécurité/undo ; SC-024 |
+| **S3 — Répétition / production** | Lecture, versions, annotations scène et dépouillement | E13–E14 | `TODO` | theatre-reader / cues / rapports / impacts ; SC-029 |
+| **S4 — Travail en équipe** | Permissions, collaboration et planning avancé | E15 | `TODO` | Conflits et autorisations testés ; SC-032 |
+
+Une gate ne passe `DONE` que lorsque **tous les critères du jalon dans [06 — Livraison & qualité](docs/spec/06-DELIVERY-QUALITY.md)** sont satisfaits. Les tests sur Linux uniquement ne valent **pas** validation Windows/macOS.
+
+## 5. Backlog ordonné et actionnable
+
+Colonnes : **Depends** = tâches/epics nécessaires pour démarrer sans créer de dette irréversible ; **Preuve** = PR, test, capture ou ADR à renseigner une fois obtenu. Les **références des epics** et critères complets restent dans [la spec delivery](docs/spec/06-DELIVERY-QUALITY.md).
+
+### S0 — Socle & intégrité (priorité immédiate)
+
+| Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
+| --- | --- | --- | --- | --- | --- | --- |
+| **SC-001** | E01 | Lancer l'app importée sur macOS et Windows ; tester saisie FR, IME, copier-coller, undo, export ; journal des anomalies | Baseline importée | `TODO` | — | — |
+| **SC-002** | E01 | Corpus FR/en, théâtre/film, scènes similaires, accents, Boneyard, FDX, pages longues ; tests/snapshots et performances initiales | SC-001 *(peut commencer en parallèle)* | `TODO` | — | — |
+| **SC-003** | E02 | ADR-001 : SceneId/BlockId, événements de commandes, règles split/move/merge/duplication et réconciliation | SC-001, SC-002 | `TODO` | — | — |
+| **SC-004** | E02 | Registry d'IDs stables branché aux commandes d'édition ; undo/redo et déplacement n'échangent jamais les liens | SC-003 | `TODO` | — | — |
+| **SC-005** | E02 | Réconciliation après édition externe + panneau/état orphelin/ambigu ; aucune annotation réattribuée au mauvais passage | SC-004 | `TODO` | — | — |
+| **SC-006** | E03 | ADR-002 + corpus de fidélité source/sémantique, investigation des pertes du parse/write Fountain | SC-003 *(analyse en parallèle possible)* | `TODO` | — | — |
+| **SC-007** | E03 | Écriture non destructive ou alerte/recovery explicite ; Boneyard, commentaires et éléments inconnus non perdus silencieusement | SC-005, SC-006 | `TODO` | — | — |
+| **SC-008** | E04 | ADR-003/004 : dossier projet, manifest, schéma SQLite, stratégie multi-fichiers et undo transversal | SC-003, SC-006 | `TODO` | — | — |
+| **SC-009** | E04 | Persistance, migration, autosave/checkpoint, sauvegarde atomique, crash recovery et conflit d'édition externe testés | SC-004, SC-007, SC-008 | `TODO` | — | — |
+| **SC-010** | E04 | **Gate S0** : revue des critères de la spec + tests CI, crash, formats, UX native ; blocages explicités | SC-001–009 | `TODO` | — | — |
+
+### S1 — Un studio d'écriture autonome
+
+| Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
+| --- | --- | --- | --- | --- | --- | --- |
+| **SC-011** | E05 | UI française : navigation, vocabulaire théâtre, raccourcis, correcteur FR, notifications et préférences | SC-001, SC-009 | `TODO` | — | — |
+| **SC-012** | E05 | Profil Théâtre FR : actes/scènes, distribution, didascalies, pagination A4, texte comédien et PDF | SC-011, SC-009 | `TODO` | — | — |
+| **SC-013** | E06 | Bible locale : personnages, alias, lieux, relations, références et canon/hypothèses avec provenance | SC-004, SC-009 | `TODO` | — | — |
+| **SC-014** | E06 | Fiche de scène : synopsis, objectif, conflit, enjeu, tournant, personnages, chronologie et liens à la bible | SC-013 | `TODO` | — | — |
+| **SC-015** | E07 | Notes sur scène/bloc/sélection, médias locaux, révisions et réparateur d'ancres | SC-005, SC-009 | `TODO` | — | — |
+| **SC-016** | E08 | Navigator/cartes/inspecteur synchronisés avec identité et bible, drag-and-drop sans perte | SC-012, SC-014, SC-015 | `TODO` | — | — |
+| **SC-017** | E08 | Formats/imports/exports : scénario film/TV, théâtre et PDF/FDX/Fountain, avertissements de conversion | SC-012, SC-016 | `TODO` | — | — |
+| **SC-018** | E08 | **Gate S1** : pièce complète hors ligne avec bible/notes, PDF et restauration d'un projet | SC-011–017 | `TODO` | — | — |
+
+### S2 — Écriture augmentée (IA sous contrôle)
+
+| Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
+| --- | --- | --- | --- | --- | --- | --- |
+| **SC-019** | E09 | Providers LLM local/distant, consentement, contexte borné, trousseau OS, budget et permissions | SC-009, SC-013 | `TODO` | — | — |
+| **SC-020** | E10 | Proposition IA ancrée sur base revision, aperçu diff, acceptation/refus et undo ; tests anti-prompt-injection | SC-015, SC-019 | `TODO` | — | — |
+| **SC-021** | E11 | Vérification de cohérence canon/chronologie avec citations et validation humaine | SC-013, SC-014, SC-019 | `TODO` | — | — |
+| **SC-022** | E11 | Dramaturge : brainstorming, critique de scène, Dialogue Tuner IA, cartes de méthodes originales | SC-020, SC-021 | `TODO` | — | — |
+| **SC-023** | E12 | Série → saisons/épisodes, bible partagée, arcs temporels et storylines | SC-013, SC-021 | `TODO` | — | — |
+| **SC-024** | E12 | **Gate S2** : scénario IA opt-in, diff sur un vrai document, source/canon, permissions et secrets testés | SC-019–023 | `TODO` | — | — |
+
+### S3 — Lecture, mise en scène et production
+
+| Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
+| --- | --- | --- | --- | --- | --- | --- |
+| **SC-025** | E13 | Contrat versionné avec theatre-reader : textes/rôles/voix/notes, répétition et export comédien | SC-012, SC-013 | `TODO` | — | — |
+| **SC-026** | E14 | Mise en scène par version : blocking, zones de plateau, photos, cues lumière/son/vidéo | SC-015, SC-014 | `TODO` | — | — |
+| **SC-027** | E14 | Dépouillement et tags confirmés, fiches de ressources, storyboard/découpage, rapports CSV/PDF | SC-014, SC-015 | `TODO` | — | — |
+| **SC-028** | E14 | Comparaison de versions et analyse d'impact sur cues, rôles, décors, accessoires/planning | SC-026, SC-027 | `TODO` | — | — |
+| **SC-029** | E14 | **Gate S3** : répétition bout-en-bout, notes liées à une version et impacts vérifiables | SC-025–028 | `TODO` | — | — |
+
+### S4 — Collaboration et production avancée
+
+| Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
+| --- | --- | --- | --- | --- | --- | --- |
+| **SC-030** | E15 | Accès par rôle, collaboration et réconciliation sur texte **et** sidecars ; audit CLI/MCP | SC-009, SC-028 | `TODO` | — | — |
+| **SC-031** | E15 | Planning/stripboard, disponibilités, conflits de ressources, call sheets et exports | SC-027, SC-030 | `TODO` | — | — |
+| **SC-032** | E15 | **Gate S4** : scénario de travail d'équipe, permissions/conflits testés, mode offline maintenu | SC-030, SC-031 | `TODO` | — | — |
+
+### Maintenance continue (non bloquante pour les epics)
+
+| ID | Sujet | Règle | État |
+| --- | --- | --- | --- |
+| **M-01** | Sync ScriptCraft | Compare, merge **sur branche dédiée**, tests et revue des workflows tiers ; [procédure](docs/UPSTREAM.md) | `TODO` / à déclencher selon besoin |
+| **M-02** | Dépendances et licences | Revue des vulnérabilités, licences, poids binaire, fichiers NOTICE et tests multiplateformes à chaque changement significatif | `TODO` / continu |
+| **M-03** | Documentation / ADR | Spec, ADR, commandes et ROADMAP cohérents dans la même PR | `TODO` / continu |
+| **M-04** | Release & qualité | Refaire les gates après changement de format, moteur d'édition ou import upstream significatif | `TODO` / continu |
+
+`TODO / continu` signifie qu'aucune exécution de maintenance n'est revendiquée, pas que le sujet est terminé ou inutile.
+
+## 6. Definition of Done — checklist obligatoire pour passer à DONE
+
+Une tâche `SC-xxx` n'est `DONE` que lorsque toutes les cases applicables sont réellement vérifiées :
+
+- [ ] Les exigences `UX/DATA/AI/WF/ARCH/QA` concernées ont un lien dans l'issue/PR ; aucune contradiction non documentée avec la [spec](docs/spec/README.md).
+- [ ] Les changements sont **implémentés** et testables (pas uniquement un plan, une maquette ou un POC non intégré), sauf tâche explicitement de type ADR/audit.
+- [ ] Les tests couvrent le comportement normal, les erreurs, les scénarios limites et l'undo/crash/migration **lorsque pertinents**.
+- [ ] Les tests du moteur ScriptCraft importé restent verts, avec preuves (run CI/commande reproductible).
+- [ ] Pour l'UI/rendu natif : preuve manuelle ou visuelle sur les plateformes requises ; une CI Linux seule ne suffit pas.
+- [ ] Pour les fichiers/projets : aucun écrasement silencieux, référentiels et identités conservés, sauvegarde récupérable.
+- [ ] Pour l'IA/MCP : autorisations et consentement explicites, sorties non fiables, pas de changement de texte sans validation humaine.
+- [ ] La PR est **fusionnée**, les tests de la version fusionnée ne révèlent pas de régression, la documentation est à jour.
+- [ ] La ligne de la roadmap porte `DONE` et une **preuve cliquable**, et le [journal](#8-journal-davancement-append-only) note la modification.
+
+Une tâche attendant un contrôle humain est `REVIEW`, **pas `DONE`**. Une tâche partiellement implémentée reste `IN_PROGRESS`. Ne pas cocher ces cases globalement : la checklist est un **modèle à appliquer à chaque tâche**.
+
+### Commandes de vérification initiales
+
+```bash
+# Baseline du moteur importé
+cargo test --locked -p scriptcraft-doc -p scriptcraft-fountain -p scriptcraft-layout
+
+# Probes StoryCraft (Fountain, identités expérimentales)
+cargo test --locked --manifest-path poc/scriptcraft-probe/Cargo.toml
+
+# Suite large upstream lorsque les dépendances/plateformes le permettent
+cargo xtask ci
+```
+
+La liste des tests doit s'enrichir avec les nouvelles crates StoryCraft. Expliquer clairement les tests non exécutés et ceux qui exigent une machine desktop, sans annoncer une validation inexistante.
+
+## 7. Protocole de mise à jour et coordination entre agents
+
+**Ce fichier est volontairement éditable.** Une mise à jour doit rester **petite, factuelle et atomique** avec le travail qu'elle reflète.
+
+**Au démarrage de la tâche :**
+- Inscrire `IN_PROGRESS`, un owner explicite, une branche ou issue et la date (dans le journal) **uniquement lorsque la branche/le travail existe réellement**.
+- Si un autre agent intervient, ne pas réutiliser son slot ; coordonner ou prendre une tâche indépendante avec dépendances satisfaites.
+- Garder les identifiants `SC-xxx` stables ; pour découper, créer `SC-004a`, `SC-004b` ou une issue liée, sans réattribuer un ID existant.
+
+**Pendant :**
+- En cas de blocage : passer `BLOCKED` avec cause précise et **action de déblocage**. Exemple : « test macOS indisponible ; requiert runner / poste macOS », et non « en attente ».
+- Si une tâche change de périmètre, documenter un choix et son impact. Modifier la spec pour les changements normatifs, pas seulement la roadmap.
+- Conserver les liens et résultats des autres agents ; ne pas « nettoyer » un état qu'on ne comprend pas.
+
+**À l'ouverture de PR :**
+- Lier `SC-xxx`, l'epic `E##` et les exigences précises.
+- Mettre la tâche `REVIEW`, préciser ce qui a été testé, ce qui reste manuel et le lien de PR.
+- Mettre à jour le **journal append-only** ci-dessous.
+
+**Après fusion et validation :**
+- Passer `DONE` avec PR + run CI + preuve UX si exigée.
+- Recalculer les tâches débloquées et mettre à jour **NEXT/ACTIVE** et la gate si **tous** ses critères sont satisfaits.
+- Une PR fusionnée sans validation requise n'est pas suffisante pour `DONE` : rester `REVIEW` et ouvrir le travail de qualification.
+
+**Quand l'agent n'a pas la permission de fusionner :** il ouvre une PR, la laisse en `REVIEW` et rapporte ce qui manque. **Jamais de fausse preuve, jamais de merge spéculatif, jamais de promesse de travail en arrière-plan.**
+
+### Modèle de compte rendu pour une PR
+
+```markdown
+Roadmap: SC-xxx / E0x / Sx
+Requirements: DATA-020, ARCH-011, QA-020
+Status: REVIEW
+What changed: ...
+Tests: commands + result / CI URL
+Manual validation: done / required + platform
+Data migrations: none / documented + recovery
+Upstream modifications: none / files + justification
+Blockers or known limitations: ...
+Next: ...
+```
+
+## 8. Journal d'avancement (append-only)
+
+Ajouter **une ligne par changement significatif de statut**, sans réécrire les entrées précédentes. Les détails techniques appartiennent aux PR/issues/ADR ; conserver ici **date, ID, transition, preuve**.
+
+| Date (UTC ou ISO 8601) | Tâche | Transition | Résultat factuel / preuve |
+| --- | --- | --- | --- |
+| **2026-11-27** | BASELINE | Import ScriptCraft → intégré | [PR #2 fusionnée](https://github.com/JulienCr/StoryCraft/pull/2) ; [CI 96 + 5 tests](https://github.com/JulienCr/StoryCraft/actions/runs/45970184026). **Ne valide aucune gate S0.** |
+| **2026-11-27** | SPEC | Spécification → intégrée | [PR #3 fusionnée](https://github.com/JulienCr/StoryCraft/pull/3) ; [docs/spec](docs/spec/README.md). |
+| **2026-11-27** | ROADMAP | Nouvelle roadmap créée | Remplace l'ancienne roadmap amont ; copie dans [upstream/scriptcraft/ROADMAP.md](upstream/scriptcraft/ROADMAP.md). Aucune tâche `SC-xxx` annoncée comme commencée. |
+
+## 9. Points de vigilance permanents
+
+- **Priorité critique :** les scènes de ScriptCraft sont initialement repérées par des index de paragraphes ; cela ne suffit pas pour notre bible.
+- **Fountain :** `parse → write` peut modifier le source et supprimer certains fragments ; avertir et préserver, ne pas masquer le problème par un test seulement sémantique.
+- **Transactions :** écriture du fichier + transaction SQLite n'est pas atomique à travers les deux supports : prévoir journal/checkpoint et recovery.
+- **IA :** pas de réseau ou d'édition du canon non autorisés ; les réponses de modèles restent des données non fiables.
+- **Upstream :** ne pas écraser README/ROADMAP/agents/workflows StoryCraft en fusionnant ScriptCraft ; voir [docs/UPSTREAM.md](docs/UPSTREAM.md).
+- **Performance et compatibilité :** garder les changements dans les crates upstream aussi petits que possible ; ne pas migrer egui 0.36 → 0.37 sans décision explicite.
+
+---
+
+**Définition simple du prochain pas :** prendre `SC-001`, ouvrir une branche, produire une validation desktop documentée, mettre sa ligne et le journal à jour, ouvrir une PR. Si les machines macOS/Windows ne sont pas disponibles, passer `BLOCKED` pour cette vérification précise et avancer sur `SC-002` (fixtures/tests) sans prétendre que `SC-001` est terminée.

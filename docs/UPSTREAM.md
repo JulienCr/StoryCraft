@@ -9,6 +9,7 @@
 - Commit d'ascendance avec **deux parents** : `d6b4edcd773ab019e8462848e418da9d7523645e`.
 - Source importée dans l'arbre : `crates/`, `apps/`, `Cargo.toml`, `Cargo.lock`, `docs/`.
 - Original README conservé comme `UPSTREAM-SCRIPTCRAFT.md` ; README de StoryCraft conservé comme `README.md`.
+- Roadmap de ScriptCraft importée puis archivée dans [`upstream/scriptcraft/ROADMAP.md`](../upstream/scriptcraft/ROADMAP.md) ; **`ROADMAP.md` à la racine pilote exclusivement StoryCraft**.
 - Workflows du fournisseur initial déplacés en `upstream/scriptcraft/github/workflows/` ; les nôtres dans `.github/workflows/`.
 - `AGENTS.md` et `CLAUDE.md` d'origine archivés sous `upstream/scriptcraft/`.
 - Copyright/licences de ScriptCraft, `NOTICE`, `ATTRIBUTION.md`, notices de polices **à conserver**.

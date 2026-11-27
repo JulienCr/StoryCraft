@@ -10,6 +10,8 @@ StoryCraft doit être d'abord **un excellent éditeur d'œuvres**, utilisable sa
 
 L'IA, si l'auteur l'active, peut proposer des alternatives, faire une lecture critique, analyser les dialogues ou relever des incohérences **avec des références aux scènes**. Elle ne modifie jamais le texte sans présentation d'un diff et acceptation explicite.
 
+**Suivi de développement : [ROADMAP.md](ROADMAP.md)** — tâches agent-ready SC-001 à SC-032, dépendances, critères Done et journal des décisions/prouves.
+
 ## La spécification de référence
 
 **[Lire la spécification complète StoryCraft v1.0](docs/spec/README.md)**
