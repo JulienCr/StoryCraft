@@ -47,7 +47,8 @@ pub fn export_fountain(script: &Script) -> (Vec<u8>, ExportReport) {
 pub fn export_fountain_with(script: &Script, options: ExportOptions) -> (Vec<u8>, ExportReport) {
     let report = ExportReport {
         native: native_fields(script),
-        board_included: options.include_board && (!script.board.is_empty() || script.paras.iter().any(|p| p.bookmark.is_some() || !p.beats.is_empty())),
+        board_included: options.include_board
+            && (!script.board.is_empty() || script.paras.iter().any(|p| p.bookmark.is_some() || !p.beats.is_empty())),
         beats: script.board.beats.len(),
         bookmarks: script.paras.iter().filter(|p| p.bookmark.is_some()).count(),
         beat_links: script.paras.iter().map(|p| p.beats.len()).sum(),

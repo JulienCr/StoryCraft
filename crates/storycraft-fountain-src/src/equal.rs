@@ -12,10 +12,11 @@ pub(crate) fn effective(s: &Script) -> Vec<&Para> {
     s.paras.iter().filter(|p| !droppable(p)).collect()
 }
 
-/// Equality on the Fountain-expressible fields of a paragraph. Production tags, alternates,
-/// revision marks, locked pages, omission and tracked changes have no Fountain form and are
-/// ignored; notes compare by text because Fountain keeps no anchor offset.
-pub(crate) fn para_eq(a: &Para, b: &Para) -> bool {
+/// Equality on the fields a paragraph block carries. Production tags, alternates, revision marks,
+/// locked pages, omission and tracked changes have no Fountain form and are ignored; notes
+/// compare by text because Fountain keeps no anchor offset. Bookmarks and beat links live in the
+/// board block, not in the paragraph's block: see [`para_eq`].
+pub(crate) fn para_eq_body(a: &Para, b: &Para) -> bool {
     a.element == b.element
         && a.text == b.text
         && a.scene_number == b.scene_number
@@ -25,9 +26,12 @@ pub(crate) fn para_eq(a: &Para, b: &Para) -> bool {
         && a.color == b.color
         && a.tags == b.tags
         && a.structure == b.structure
-        && a.bookmark == b.bookmark
-        && a.beats == b.beats
         && a.notes.iter().map(|n| &n.text).eq(b.notes.iter().map(|n| &n.text))
+}
+
+/// [`para_eq_body`] plus the bookmark and beat links.
+pub(crate) fn para_eq(a: &Para, b: &Para) -> bool {
+    para_eq_body(a, b) && a.bookmark == b.bookmark && a.beats == b.beats
 }
 
 /// `Ok` when two scripts read the same on everything Fountain can express; `Err` names the first

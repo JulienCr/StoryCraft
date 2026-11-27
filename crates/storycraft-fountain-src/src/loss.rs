@@ -98,7 +98,10 @@ pub(crate) fn content_lines(s: &str) -> usize {
 }
 
 fn known_title_key(k: &str) -> bool {
-    matches!(k.to_lowercase().as_str(), "title" | "credit" | "author" | "authors" | "source" | "draft date" | "date" | "contact" | "copyright" | "notes")
+    matches!(
+        k.to_lowercase().as_str(),
+        "title" | "credit" | "author" | "authors" | "source" | "draft date" | "date" | "contact" | "copyright" | "notes"
+    )
 }
 
 /// `Key: value` as the upstream title page reads it.
@@ -106,6 +109,12 @@ fn title_key(line: &str) -> Option<&str> {
     let (k, _) = line.split_once(':')?;
     let k = k.trim();
     (!k.is_empty() && !line.starts_with([' ', '\t']) && k.len() <= 40 && k.chars().all(|c| c.is_alphanumeric() || c == ' ')).then_some(k)
+}
+
+/// `===` lines of `s`, given its regions.
+pub(crate) fn page_breaks(s: &str, regs: &[regions::Region]) -> usize {
+    let flat = regions::without(s, regs, &[RegionKind::Boneyard, RegionKind::Note]);
+    text::to_lf(&flat).lines().filter(|l| l.trim().len() >= 3 && l.trim().bytes().all(|b| b == b'=')).count()
 }
 
 /// Hard line breaks of one block: its content lines minus those of its canonical rewrite.
@@ -149,8 +158,7 @@ pub(crate) fn source_losses(body: &str, index: &Index) -> LossReport {
             }
         }
     }
-    let flat = regions::without(body, &index.regions, &[RegionKind::Boneyard, RegionKind::Note]);
-    r.page_breaks = text::to_lf(&flat).lines().filter(|l| l.trim().len() >= 3 && l.trim().bytes().all(|b| b == b'=')).count();
+    r.page_breaks = page_breaks(body, &index.regions);
     r.joined_lines = index.segs.iter().filter(|s| s.paras > 0).map(|s| joined_in_block(&body[s.range.clone()], s.range.start == 0)).sum();
     r.truncated_tail = index.tail.map(|t| TruncatedTail { cause: t.cause, line: text::line_of(body, t.start), bytes: body.len() - t.start });
     r

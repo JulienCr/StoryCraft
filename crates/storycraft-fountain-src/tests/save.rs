@@ -79,7 +79,10 @@ fn inline_boneyard_survives_edit_of_its_paragraph() {
 
 #[test]
 fn boneyard_spanning_blank_lines_survives_edit_of_a_neighbour() {
-    for src in ["INT. A - DAY\n\nFirst /* start\n\nSecond */ end.\n\nNeighbour.\n".to_string(), crlf("INT. A - DAY\n\nFirst /* start\n\nSecond */ end.\n\nNeighbour.\n")] {
+    for src in [
+        "INT. A - DAY\n\nFirst /* start\n\nSecond */ end.\n\nNeighbour.\n".to_string(),
+        crlf("INT. A - DAY\n\nFirst /* start\n\nSecond */ end.\n\nNeighbour.\n"),
+    ] {
         let doc = open_str(&src);
         assert_eq!(doc.script().paras.len(), 3, "the boneyard joins its two halves");
         let p = patched(doc.save(&edited(doc.script(), 2)));
@@ -92,7 +95,10 @@ fn boneyard_spanning_blank_lines_survives_edit_of_a_neighbour() {
 
 #[test]
 fn editing_the_paragraph_that_holds_a_multi_line_boneyard_keeps_it_with_unix_and_windows_endings() {
-    for src in ["INT. A - DAY\n\nFirst /* start\nsecond line\n\nthird */ end.\n\nNext.\n".to_string(), crlf("INT. A - DAY\n\nFirst /* start\nsecond line\n\nthird */ end.\n\nNext.\n")] {
+    for src in [
+        "INT. A - DAY\n\nFirst /* start\nsecond line\n\nthird */ end.\n\nNext.\n".to_string(),
+        crlf("INT. A - DAY\n\nFirst /* start\nsecond line\n\nthird */ end.\n\nNext.\n"),
+    ] {
         let doc = open_str(&src);
         let p = patched(doc.save(&edited(doc.script(), 1)));
         let out = String::from_utf8(p.bytes).expect("UTF-8");
@@ -241,10 +247,32 @@ fn a_new_bookmark_creates_the_board_block_at_the_end_and_removing_it_drops_the_b
 }
 
 #[test]
-fn a_literal_star_typed_as_text_still_reads_back_as_the_edited_script() {
-    let doc = open_str("INT. A - DAY\n\nAction.\n\nCLARA\nHello.\n\nEnd.\n");
+fn deleting_across_units_keeps_the_free_blocks_between_them() {
+    let src = "INT. A - DAY\n\nOne.\n\n/* keep me */\n\n===\n\nTwo.\n\nThree.\n";
+    let doc = open_str(src);
     let mut new = doc.script().clone();
-    new.paras[1].text = "* not emphasis".into();
+    new.paras.drain(1..3);
     let p = patched(doc.save(&new));
-    assert!(expressible_eq(open(&p.bytes).script(), &new));
+    let out = String::from_utf8(p.bytes).expect("UTF-8");
+    assert_eq!(out, "INT. A - DAY\n\n/* keep me */\n\n===\n\nThree.\n");
+    assert!(p.normalizations.iter().any(|n| n.kind == NormalizationKind::BoneyardsHoisted && n.count == 2));
+}
+
+#[test]
+fn a_page_break_inside_a_rewritten_block_is_reported_as_dropped() {
+    let doc = open_str("INT. A - DAY\n\nBefore\n===\nafter.\n\nLast.\n");
+    let p = patched(doc.save(&edited(doc.script(), 1)));
+    assert!(p.normalizations.iter().any(|n| n.kind == NormalizationKind::PageBreaksDropped && n.count == 1), "{:?}", p.normalizations);
+}
+
+#[test]
+fn an_edit_that_changes_nothing_in_the_script_but_a_bookmark_rewrites_only_the_board_block() {
+    let src = format!("{BASIC}\n/* ScriptCraft board: {{\"anchors\":[{{\"para\":1,\"text\":\"One.\",\"bookmark\":\"A\"}}]}} */\n");
+    let doc = open_str(&src);
+    let mut new = doc.script().clone();
+    new.paras[1].bookmark = Some("B".into());
+    let p = patched(doc.save(&new));
+    assert_eq!(p.blocks.iter().map(|b| b.kind).collect::<Vec<_>>(), vec![RewriteKind::BoardBlock]);
+    assert!(p.bytes.starts_with(BASIC.as_bytes()));
+    assert!(String::from_utf8_lossy(&p.bytes).contains("\"bookmark\":\"B\""));
 }

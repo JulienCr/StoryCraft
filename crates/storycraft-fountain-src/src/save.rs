@@ -7,7 +7,7 @@ use scriptcraft_doc::{BeatBoard, Para, Script, Settings, TitlePage};
 use scriptcraft_fountain::{parse, write};
 
 use crate::SourceDoc;
-use crate::equal::{droppable, effective, para_eq, script_eq};
+use crate::equal::{droppable, effective, para_eq_body, script_eq};
 use crate::loss::{self, LossReport, joined_in_block, native_fields};
 use crate::regions::{self, RegionKind, overlaps};
 use crate::text::{self, Encoding};
@@ -58,6 +58,8 @@ pub enum NormalizationKind {
     HardLinesJoined,
     /// Notes written inside a line, now on their own lines before the paragraph.
     InlineNotesMoved,
+    /// `===` lines inside a rewritten block, which the model does not keep.
+    PageBreaksDropped,
 }
 
 /// A change of text (not of spacing) that rewriting a block brought along.
@@ -258,15 +260,17 @@ impl SourceDoc {
         let new_eff = effective(edited);
         let old_eff: Vec<&Para> = om.idx.iter().map(|&i| &old.paras[i]).collect();
         let limit = old_eff.len().min(new_eff.len());
-        let a = (0..limit).take_while(|&i| para_eq(old_eff[i], new_eff[i])).count();
-        let b = (0..limit - a).take_while(|&i| para_eq(old_eff[old_eff.len() - 1 - i], new_eff[new_eff.len() - 1 - i])).count();
+        let a = (0..limit).take_while(|&i| para_eq_body(old_eff[i], new_eff[i])).count();
+        let b = (0..limit - a).take_while(|&i| para_eq_body(old_eff[old_eff.len() - 1 - i], new_eff[new_eff.len() - 1 - i])).count();
         let (end_old, end_new) = (old_eff.len() - b, new_eff.len() - b);
         let paras_changed = end_old > a || end_new > a;
         let board = BoardPlan::new(old, edited).map_err(FallbackReason::PatchNotVerified)?;
 
         if !paras_changed {
             let mut cand = Candidate { text: self.text.clone(), blocks: Vec::new(), normalizations: Vec::new() };
-            self.write_board(&mut cand, &board, self.eol);
+            if board.dirty {
+                self.write_board(&mut cand, &board, self.eol);
+            }
             return self.verify(cand, edited).map_err(PatchError::into_reason);
         }
         if idx.units.is_empty() {
@@ -315,11 +319,19 @@ impl SourceDoc {
     }
 
     fn verify(&self, cand: Candidate, edited: &Script) -> Result<Candidate, PatchError> {
-        script_eq(&parse(&cand.text), edited).map_err(|e| PatchError::Unverified(format!("the patched text does not read back as the edited script: {e}")))?;
+        script_eq(&parse(&cand.text), edited)
+            .map_err(|e| PatchError::Unverified(format!("the patched text does not read back as the edited script: {e}")))?;
         Ok(cand)
     }
 
-    fn patch_units(&self, edited: &Script, new_paras: &[&Para], units: Range<usize>, board: &BoardPlan, inject: bool) -> Result<Candidate, PatchError> {
+    fn patch_units(
+        &self,
+        edited: &Script,
+        new_paras: &[&Para],
+        units: Range<usize>,
+        board: &BoardPlan,
+        inject: bool,
+    ) -> Result<Candidate, PatchError> {
         let (idx, body) = (&self.index, self.text.as_str());
         let (first, last) = (&idx.units[units.start], &idx.units[units.end - 1]);
         let span = idx.segs[first.segs.start].range.start..idx.segs[last.segs.end - 1].range.end;
@@ -336,7 +348,9 @@ impl SourceDoc {
             let u = &idx.units[k];
             for si in u.segs.clone().filter(|&si| !idx.segs[si].blank) {
                 let seg = &idx.segs[si].range;
-                for r in idx.regions.iter().filter(|r| r.kind == RegionKind::Boneyard && r.terminated && overlaps(&r.range, seg) && !is_board(&r.range)) {
+                for r in
+                    idx.regions.iter().filter(|r| r.kind == RegionKind::Boneyard && r.terminated && overlaps(&r.range, seg) && !is_board(&r.range))
+                {
                     let t = &body[r.range.clone()];
                     if !gen_raw.contains(t) {
                         kept.push((r.range.start, text::to_lf(t)));
@@ -344,8 +358,7 @@ impl SourceDoc {
                 }
             }
             if let Some(next) = idx.units.get(k + 1).filter(|_| k + 1 < units.end) {
-                for si in u.segs.end..next.segs.start {
-                    let seg = &idx.segs[si];
+                for seg in &idx.segs[u.segs.end..next.segs.start] {
                     if !seg.blank && !is_board(&seg.range) {
                         kept.push((seg.range.start, text::to_lf(body[seg.range.clone()].trim_end_matches(['\r', '\n']))));
                     }
@@ -389,12 +402,14 @@ impl SourceDoc {
         if board.dirty || board_range.as_ref().is_some_and(|b| overlaps(b, &span)) {
             self.write_board(&mut cand, board, eol);
         }
-        let (mut joined, mut inline) = (0, 0);
+        let (mut joined, mut inline, mut breaks) = (0, 0, 0);
         for k in units.clone() {
             for si in idx.units[k].segs.clone() {
                 let seg = &idx.segs[si];
                 if seg.paras > 0 {
                     joined += joined_in_block(&body[seg.range.clone()], seg.range.start == 0);
+                    let block = &body[seg.range.clone()];
+                    breaks += loss::page_breaks(block, &regions::scan(block));
                 }
                 inline += idx
                     .regions
@@ -407,6 +422,7 @@ impl SourceDoc {
             (NormalizationKind::BoneyardsHoisted, hoisted),
             (NormalizationKind::HardLinesJoined, joined),
             (NormalizationKind::InlineNotesMoved, inline),
+            (NormalizationKind::PageBreaksDropped, breaks),
         ] {
             if count > 0 {
                 cand.normalizations.push(Normalization { kind, count });
