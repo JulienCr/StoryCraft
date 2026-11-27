@@ -120,7 +120,11 @@ impl Bible {
     pub fn effective_character(&self, id: &str, scope: Option<&str>) -> Option<&Character> {
         let shared = self.characters.get(id).filter(|c| c.retired_at_revision.is_none())?;
         scope
-            .and_then(|s| self.characters.values().find(|c| c.retired_at_revision.is_none() && c.overrides.as_deref() == Some(id) && c.scope.as_deref() == Some(s)))
+            .and_then(|s| {
+                self.characters
+                    .values()
+                    .find(|c| c.retired_at_revision.is_none() && c.overrides.as_deref() == Some(id) && c.scope.as_deref() == Some(s))
+            })
             .or(Some(shared))
     }
 
@@ -144,7 +148,11 @@ impl Bible {
     /// Canonical facts of one subject and predicate that disagree on the value while their time windows
     /// overlap. Both facts come back whole, sources included, for the author to arbitrate (DATA-041).
     pub fn contradictions(&self, scope: Option<&str>) -> Vec<Contradiction<'_>> {
-        let canon: Vec<&Fact> = self.effective_facts(scope).into_iter().filter(|f| f.standing.status == CanonStatus::Canonical && f.standing.validate().is_ok()).collect();
+        let canon: Vec<&Fact> = self
+            .effective_facts(scope)
+            .into_iter()
+            .filter(|f| f.standing.status == CanonStatus::Canonical && f.standing.validate().is_ok())
+            .collect();
         let mut out = Vec::new();
         for (i, a) in canon.iter().enumerate() {
             for b in &canon[i + 1..] {
@@ -164,7 +172,8 @@ impl Bible {
     pub fn dangling_scene_refs(&self, script: &Script) -> Vec<DanglingSceneRef> {
         let gone = |s: &Source| s.scene.clone().filter(|r| scene_index_of(script, r).is_none());
         let facts = self.facts().filter_map(|f| gone(&f.source).map(|scene| DanglingSceneRef { table: T_FACT, entry_id: f.id.clone(), scene }));
-        let relations = self.relations().filter_map(|r| gone(&r.source).map(|scene| DanglingSceneRef { table: T_RELATION, entry_id: r.id.clone(), scene }));
+        let relations =
+            self.relations().filter_map(|r| gone(&r.source).map(|scene| DanglingSceneRef { table: T_RELATION, entry_id: r.id.clone(), scene }));
         facts.chain(relations).collect()
     }
 

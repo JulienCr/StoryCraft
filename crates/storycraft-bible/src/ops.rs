@@ -322,7 +322,11 @@ impl Bible {
         c.retired_at_revision = None;
         c.merged_into = None;
         c.merge_record = None;
-        self.reject_second_override(self.characters.values().map(|o| (o.id.as_str(), &o.scope, &o.overrides, o.retired_at_revision)), base_id, episode)?;
+        self.reject_second_override(
+            self.characters.values().map(|o| (o.id.as_str(), &o.scope, &o.overrides, o.retired_at_revision)),
+            base_id,
+            episode,
+        )?;
         self.create_override(c)
     }
 

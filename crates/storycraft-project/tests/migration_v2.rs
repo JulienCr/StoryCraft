@@ -96,7 +96,7 @@ fn an_oversized_or_control_character_signature_is_refused_before_anything_is_wri
     for bad in ["x".repeat(5000), "s1:\n".to_string()] {
         let mut rows = old_rows();
         rows.blocks[0].signature = Some(bad);
-        let err = p.save(DOC, 1, &SaveRequest::new(old_text(), rows), &SaveOptions::default()).err().expect("refused");
+        let err = p.save(DOC, 1, &SaveRequest::new(old_text(), rows), &SaveOptions::default()).expect_err("refused");
         assert!(matches!(err, Error::Invalid(_)), "{err:?}");
     }
     assert_eq!(p.doc_state(DOC).unwrap().revision, 1);

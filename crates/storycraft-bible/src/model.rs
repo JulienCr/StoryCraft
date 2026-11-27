@@ -57,7 +57,10 @@ impl Standing {
 
     pub(crate) fn validate(&self) -> Result<()> {
         if self.status == CanonStatus::Canonical && self.provenance != Provenance::Manual && self.confirmed_by.is_none() {
-            return Err(BibleError::NeedsHumanConfirmation(format!("a {:?} entry cannot be canonical without a human confirmation", self.provenance)));
+            return Err(BibleError::NeedsHumanConfirmation(format!(
+                "a {:?} entry cannot be canonical without a human confirmation",
+                self.provenance
+            )));
         }
         if self.status == CanonStatus::AiProposal && self.provenance != Provenance::AiSuggested {
             return invalid("only an ai_suggested entry can be an AI proposal");

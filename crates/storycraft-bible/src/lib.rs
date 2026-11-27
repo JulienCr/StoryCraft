@@ -20,8 +20,8 @@ pub use alias::{alias_key, clean_display};
 pub use error::{BibleError, Result};
 pub use merge::{MergePlan, MergePreview, UnmergePlan};
 pub use model::{
-    AliasRow, CanonStatus, Character, EntityKind, EntityRef, Fact, Location, MergeRecord, Provenance, Relation, RelationMove, SceneRef, Setting, Source,
-    Standing, Temporality, Window, T_ALIAS, T_CHARACTER, T_FACT, T_LOCATION, T_RELATION, TABLES,
+    AliasRow, CanonStatus, Character, EntityKind, EntityRef, Fact, Location, MergeRecord, Provenance, Relation, RelationMove, SceneRef, Setting,
+    Source, Standing, T_ALIAS, T_CHARACTER, T_FACT, T_LOCATION, T_RELATION, TABLES, Temporality, Window,
 };
 pub use ops::{EntryKind, HumanConfirmation};
 pub use query::{CastMember, Contradiction, DanglingSceneRef, SceneAppearance, SceneCast};

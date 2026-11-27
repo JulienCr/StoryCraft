@@ -32,6 +32,13 @@ MonProjet.storycraft/
   l'avant ni l'après est un conflit : rien ne bouge.
 - Plafonds (`Limits`) vérifiés avant d'écrire le journal. Valeurs initiales non mesurées.
 
+## Schéma v2 (SC-013a, SC-005b)
+
+Migration additive : `block_map.signature` (texte opaque, `NULL` pour les lignes d'avant), cinq tables de bible
+déclarées `Author` (`bible_*`, lignes JSON dans `side_rows`, voir le crate `storycraft-bible`) et quatre index
+d'expression sur les champs JSON relationnels. `Project::side_rows_by` lit par ces index. Un binaire qui ne connaît
+que v1 ouvre un paquet v2 en lecture seule.
+
 ## Tests
 
 ```sh
