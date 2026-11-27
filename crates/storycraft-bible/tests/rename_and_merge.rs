@@ -293,6 +293,39 @@ fn an_unmerge_refuses_when_the_reference_name_of_the_absorbed_sheet_is_gone() {
     assert!(matches!(&err, BibleError::NameMissing { .. }), "{err}");
 }
 
+#[test]
+fn an_unmerge_does_not_take_back_a_name_the_survivor_was_renamed_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clarisse_world(&mut p);
+    let plan = bible.plan_merge("c-clara", "c-clarisse", 1, None).unwrap();
+    commit(&mut p, &mut bible, plan.patches);
+    let rename = |name: &str| RenameRequest { new_name: name.into(), ..Default::default() };
+    let renamed = bible.plan_rename("c-clara", &script(&[]), &rename("Cla")).unwrap();
+    commit(&mut p, &mut bible, renamed.patches);
+
+    let undo_plan = bible.plan_unmerge("c-clarisse").unwrap();
+    assert_eq!(undo_plan.skipped.len(), 1, "{:?}", undo_plan.skipped);
+    commit(&mut p, &mut bible, undo_plan.patches);
+    assert_eq!(bible.resolve_cue("CLA").unwrap().id, "c-clara", "the survivor keeps its new reference name");
+    assert!(bible.problems().is_empty(), "{:?}", bible.problems());
+}
+
+#[test]
+fn an_unmerge_refuses_when_the_survivor_took_the_absorbed_reference_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clarisse_world(&mut p);
+    let plan = bible.plan_merge("c-clara", "c-clarisse", 1, None).unwrap();
+    commit(&mut p, &mut bible, plan.patches);
+    let req = RenameRequest { new_name: "Clarisse".into(), ..Default::default() };
+    let renamed = bible.plan_rename("c-clara", &script(&[]), &req).unwrap();
+    commit(&mut p, &mut bible, renamed.patches);
+
+    let err = bible.plan_unmerge("c-clarisse").unwrap_err();
+    assert!(matches!(&err, BibleError::AliasTaken { owner, .. } if owner == "c-clara"), "{err}");
+}
+
 /// Change a row behind the bible's back, the way another session or a collaborator would.
 fn rewrite_row(p: &mut storycraft_project::Project, bible: &mut Bible, table: &str, id: &str, edit: impl FnOnce(&mut serde_json::Value)) {
     let current = p.side_row(table, id).unwrap().unwrap();

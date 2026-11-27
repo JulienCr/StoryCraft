@@ -108,10 +108,10 @@ impl Bible {
         Ok(edit.finish())
     }
 
-    /// Delete a shared character logically: its names are released, the row stays so that undo and
-    /// [`Bible::restore_character`] work after a save. References to it are left, visible as dangling.
+    /// Delete a character or an episode sheet logically: its names are released, the row stays so that undo
+    /// and [`Bible::restore_character`] work after a save. References to it are left, visible as dangling.
     pub fn delete_character(&self, id: &str, at_revision: i64) -> Result<Vec<SidePatch>> {
-        let mut c = self.shared_character(id)?.clone();
+        let mut c = self.live_character(id)?.clone();
         if self.characters.values().any(|o| o.overrides.as_deref() == Some(id) && o.retired_at_revision.is_none()) {
             return invalid(format!("episode sheets still override {id}: delete them first"));
         }
@@ -135,8 +135,17 @@ impl Bible {
         }
         c.retired_at_revision = None;
         let mut edit = Edit::new(self);
-        for (key, row) in self.alias_rows_for(&c)? {
-            edit.put(T_ALIAS, &key, &row)?;
+        if let (Some(base), Some(episode)) = (&c.overrides, &c.scope) {
+            self.live_character(base)?;
+            self.reject_second_override(
+                self.characters.values().map(|o| (o.id.as_str(), &o.scope, &o.overrides, o.retired_at_revision)),
+                base,
+                episode,
+            )?;
+        } else {
+            for (key, row) in self.alias_rows_for(&c)? {
+                edit.put(T_ALIAS, &key, &row)?;
+            }
         }
         edit.put(T_CHARACTER, id, &c)?;
         Ok(edit.finish())
@@ -241,7 +250,13 @@ impl Bible {
             EntryKind::Character => invalid("use restore_character"),
             EntryKind::Location => self.set_retired::<Location>(id, None),
             EntryKind::Relation => self.set_retired::<Relation>(id, None),
-            EntryKind::Fact => self.set_retired::<Fact>(id, None),
+            EntryKind::Fact => {
+                if let Some(Fact { overrides: Some(base), scope: Some(episode), .. }) = self.facts.get(id) {
+                    let rows = self.facts.values().map(|o| (o.id.as_str(), &o.scope, &o.overrides, o.retired_at_revision));
+                    self.reject_second_override(rows, base, episode)?;
+                }
+                self.set_retired::<Fact>(id, None)
+            }
         }
     }
 

@@ -252,3 +252,43 @@ fn no_update_closure_can_change_status_provenance_or_confirmation() {
         assert!(bible.update_character("c-clara", |c| change(&mut c.standing)).is_err());
     }
 }
+
+#[test]
+fn an_episode_sheet_can_be_deleted_and_restored_but_never_twice_for_one_episode() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.override_character("c-clara", "ep2", "c-clara-ep2", |_| {}).unwrap();
+    commit(&mut p, &mut bible, patches);
+
+    let patches = bible.delete_character("c-clara-ep2", 1).unwrap();
+    commit(&mut p, &mut bible, patches);
+    assert_eq!(bible.resolve_cue("CLARA").unwrap().id, "c-clara", "the shared sheet keeps its names");
+    let patches = bible.delete_character("c-clara", 2).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let patches = bible.restore_character("c-clara").unwrap();
+    commit(&mut p, &mut bible, patches);
+
+    let patches = bible.override_character("c-clara", "ep2", "c-clara-ep2b", |_| {}).unwrap();
+    commit(&mut p, &mut bible, patches);
+    assert!(bible.restore_character("c-clara-ep2").is_err(), "the episode already has a live sheet");
+    assert_eq!(bible.resolve_cue("CLARA").unwrap().id, "c-clara");
+}
+
+#[test]
+fn restoring_an_episode_fact_cannot_make_a_second_override_for_the_episode() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.create_fact(windowed("f-a", "green", None, None, "a")).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let patches = bible.override_fact("f-a", "ep2", "f-a-ep2", |f| f.value = "blue".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let patches = bible.retire(EntryKind::Fact, "f-a-ep2", 1).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let patches = bible.override_fact("f-a", "ep2", "f-a-ep2b", |f| f.value = "red".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+
+    assert!(bible.restore(EntryKind::Fact, "f-a-ep2").is_err());
+    assert_eq!(bible.effective_facts(Some("ep2")).iter().filter(|f| f.id.starts_with("f-a-ep2")).count(), 1);
+}

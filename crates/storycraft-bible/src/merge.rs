@@ -125,7 +125,16 @@ impl Bible {
 
         let (mut edit, mut skipped) = (Edit::new(self), Vec::new());
         let own_key = alias_key(&gone.name)?;
+        let survivor_key = alias_key(&survivor.name)?;
         for key in &record.alias_keys {
+            if *key == survivor_key {
+                if *key == own_key {
+                    return Err(BibleError::AliasTaken { alias: gone.name.clone(), owner: keep.clone() });
+                }
+                skipped.push(format!("name {key} is now the reference name of {keep}"));
+                restored.aliases.retain(|a| alias_key(a).is_ok_and(|k| k != *key));
+                continue;
+            }
             match self.alias_row(key).filter(|r| r.character_id == *keep) {
                 Some(row) => edit.put(T_ALIAS, key, &AliasRow { character_id: absorb.into(), alias: row.alias.clone(), primary: *key == own_key })?,
                 None if *key == own_key => {
