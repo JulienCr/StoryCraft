@@ -73,3 +73,14 @@ the window icon in `apps/scriptcraft/src/main.rs`).
 | `docs/references/screenshots/scriptcraft-cards.png` | The ScriptCraft contributors | Copy of https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/cards.png | MIT OR Apache-2.0 |
 | `docs/references/screenshots/scriptcraft-editor.png` | The ScriptCraft contributors | Copy of https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/hero.png | MIT OR Apache-2.0 |
 | `docs/references/screenshots/scriptcraft-reports.png` | The ScriptCraft contributors | Copy of https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/reports.png | MIT OR Apache-2.0 |
+
+## StoryCraft design mock-ups
+
+| File | Author | Source | Licence |
+|---|---|---|---|
+| `docs/design/direction-a/A-01-ecriture.jpg` | Généré pour StoryCraft (fal.ai, `openai/gpt-image-2.6/sunburst/edit`) | Maquette de direction UI A, à partir de captures de l'application | Maquette de travail du projet, non distribuée avec l'application |
+| `docs/design/direction-a/A-02-bible.jpg` | Généré pour StoryCraft (fal.ai, `openai/gpt-image-2.6/sunburst/edit`) | Maquette de direction UI A, à partir de captures de l'application | Maquette de travail du projet, non distribuée avec l'application |
+| `docs/design/direction-a/A-03-cartes.jpg` | Généré pour StoryCraft (fal.ai, `openai/gpt-image-2.6/sunburst/edit`) | Maquette de direction UI A, à partir de captures de l'application | Maquette de travail du projet, non distribuée avec l'application |
+| `docs/design/direction-a/A-04-ia-diff.jpg` | Généré pour StoryCraft (fal.ai, `openai/gpt-image-2.6/sunburst/edit`) | Maquette de direction UI A, à partir de captures de l'application | Maquette de travail du projet, non distribuée avec l'application |
+| `docs/design/direction-a/A-05-liens-a-verifier.jpg` | Généré pour StoryCraft (fal.ai, `openai/gpt-image-2.6/sunburst/edit`) | Maquette de direction UI A, à partir de captures de l'application | Maquette de travail du projet, non distribuée avec l'application |
+| `docs/design/direction-a/A-06-ecriture-sombre.jpg` | Généré pour StoryCraft (fal.ai, `openai/gpt-image-2.6/sunburst/edit`) | Maquette de direction UI A, à partir de captures de l'application | Maquette de travail du projet, non distribuée avec l'application |
