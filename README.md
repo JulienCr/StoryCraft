@@ -19,7 +19,13 @@ L’objectif n’est **pas** un chatbot qui écrit à la place de l’auteur : l
 | **WordCraft / craft-libs** | Rust + egui, UI native, composants de pages/révisions, architecture par commandes pilotables par agents |
 | **theatre-reader** | Compatibilité Fountain, lecture comédien, TTS multi-rôles, répétitions et annotations |
 
-➡️ **[Pré-cadrage et schémas Mermaid](docs/PRE-CADRAGE.md)** · **[Galerie de captures commentées](docs/references/README.md)** · **[Inventaire des fonctionnalités](docs/FEATURES.md)**
+➡️ **[Études techniques (ScriptCraft, craft-libs, WordCraft)](docs/studies/README.md)** · **[Pré-cadrage Mermaid](docs/PRE-CADRAGE.md)** · **[Galerie de captures](docs/references/README.md)** · **[Inventaire des fonctionnalités](docs/FEATURES.md)**
+
+### Orientation technique actualisée (27/11/2026)
+
+**ScriptCraft** ([projet Rust tiers](https://github.com/NoJuanNobody/scriptcraft), MIT / Apache-2.0) fournit déjà un éditeur scénaristique avec Fountain, FDX, PDF, pagination, Navigator, index cards, notes et MCP. Nous **privilégions un POC de fork/import de ScriptCraft**, en conservant `craft-libs` comme boîte à outils complémentaire. **WordCraft devient une référence d'implémentation / solution de repli**. Les zones de développement StoryCraft : **bible structurée, identités stables, IA dramaturgique, notes visuelles et répétition**.
+
+La décision de dériver le code reste **conditionnelle à des tests**, notamment sur les pertes de métadonnées lors de l'export Fountain et les IDs de scènes. Aucun import de code ni fork n'a encore été réalisé. Lire [l'analyse de ScriptCraft](docs/studies/03-SCRIPTCRAFT.md) et [le protocole de POC](docs/studies/04-STRATEGIE-POC.md).
 
 ## Principes produit
 
