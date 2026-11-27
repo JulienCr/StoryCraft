@@ -238,8 +238,15 @@ impl Project {
         }
         // SQLite's NOCASE folds ASCII only: compare the full Unicode lowercase form here as well.
         let folded = rel_path.to_lowercase();
-        if self.documents()?.iter().any(|d| d.rel_path.to_lowercase() == folded) {
-            return invalid(format!("document path {rel_path} is already used (paths compare without case)"));
+        for d in self.documents()? {
+            let other = d.rel_path.to_lowercase();
+            if other == folded {
+                return invalid(format!("document path {rel_path} is already used (paths compare without case)"));
+            }
+            // A file cannot also be a directory: saving the nested document would break the other one.
+            if other.starts_with(&format!("{folded}/")) || folded.starts_with(&format!("{other}/")) {
+                return invalid(format!("document path {rel_path} overlaps {} as a file and a directory", d.rel_path));
+            }
         }
         self.conn.execute("INSERT INTO documents(doc_id, rel_path) VALUES (?1, ?2)", [doc_id, rel_path]).map_err(|e| match e {
             rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::ConstraintViolation => {

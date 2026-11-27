@@ -71,6 +71,17 @@ fn a_truncated_autosave_is_reported_not_trusted() {
         let err = p.read_autosave(DOC).unwrap_err();
         assert!(matches!(err, Error::Corrupt(_)), "cut at {cut}: {err:?}");
     }
+    // Cuts inside the text, down to the header boundary, and a flipped text byte: the text is never trusted short or altered.
+    let text_start = whole.len() - unsaved_edit().text.len();
+    for cut in (text_start..whole.len()).step_by(7).chain([text_start, whole.len() - 1]) {
+        fs::write(&file, &whole[..cut]).unwrap();
+        let err = p.read_autosave(DOC).unwrap_err();
+        assert!(matches!(err, Error::Corrupt(_)), "text cut at {cut}: {err:?}");
+    }
+    let mut flipped = whole.clone();
+    *flipped.last_mut().unwrap() ^= 1;
+    fs::write(&file, &flipped).unwrap();
+    assert!(matches!(p.read_autosave(DOC).unwrap_err(), Error::Corrupt(_)), "a flipped byte");
     assert!(p.discard_autosave(DOC).unwrap());
     assert!(!p.discard_autosave(DOC).unwrap());
 }

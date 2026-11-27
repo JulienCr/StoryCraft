@@ -1,11 +1,11 @@
 //! Autosave outside the package (ADR-003 section 13): the payload of a save plus the revision it was built on.
 //!
-//! File layout: magic line, 8-byte big-endian header length, JSON header, then the raw text bytes.
+//! File layout: magic line, 8-byte big-endian header length, JSON header (with the text's length and SHA-256), then the raw text bytes.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use storycraft_fs::atomic_write;
+use storycraft_fs::{atomic_write, sha256_hex};
 
 use crate::error::{Error, Result, invalid};
 use crate::identity::IdentityRows;
@@ -42,6 +42,8 @@ struct Header {
     base_sha256: Option<String>,
     identity: IdentityRows,
     side: SideEffects,
+    text_len: u64,
+    text_sha256: String,
 }
 
 /// `<data_dir>/recovery/<project_id>/<doc_id>.autosave`
@@ -59,6 +61,8 @@ pub fn write(data_dir: &Path, rec: &AutosaveRecord) -> Result<()> {
         base_sha256: rec.base_sha256.clone(),
         identity: rec.request.identity.clone(),
         side: rec.request.side.clone(),
+        text_len: rec.request.text.len() as u64,
+        text_sha256: sha256_hex(&rec.request.text),
     })?;
     let mut bytes = Vec::with_capacity(MAGIC.len() + 8 + header.len() + rec.request.text.len());
     bytes.extend_from_slice(MAGIC);
@@ -89,6 +93,9 @@ pub fn read(data_dir: &Path, project_id: &str, doc_id: &str) -> Result<Option<Au
     let len = usize::try_from(len).map_err(|_| corrupt())?;
     let (header, text) = rest.split_at_checked(len).ok_or_else(corrupt)?;
     let h: Header = serde_json::from_slice(header).map_err(|_| corrupt())?;
+    if u64::try_from(text.len()).ok() != Some(h.text_len) || sha256_hex(text) != h.text_sha256 {
+        return Err(corrupt());
+    }
     if h.project_id != project_id || h.doc_id != doc_id {
         return invalid("autosave belongs to another project or document");
     }
