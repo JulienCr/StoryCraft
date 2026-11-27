@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Statut** | Proposé |
+| **Statut** | Accepté (2026-11-27, orchestrateur) |
 | **Date** | 2026-11-27 |
 | **Tâche** | SC-006 (E03) |
 | **Décide** | Q-002 (édition source lossless) |
@@ -15,9 +15,9 @@ StoryCraft garde ScriptCraft comme moteur d'écriture (D-002, D-012) et veut que
 
 État actuel, mesuré sur le code importé :
 
-- **Chaque sauvegarde est une réécriture totale.** `file.save` appelle `io::write` (`crates/engine/src/cmd/file.rs:89`), qui appelle `scriptcraft_fountain::write(script)` (`crates/engine/src/io.rs:102,128`). La session ne garde que le `Script` et le chemin : le texte source n'est pas conservé (`Session::replace_script`, `crates/engine/src/session.rs:119`).
+- **Chaque sauvegarde est une réécriture totale.** `file.save` appelle `io::write` (`crates/engine/src/cmd/file.rs:91`), qui appelle `scriptcraft_fountain::write(script)` (`crates/engine/src/io.rs:102,128`). La session ne garde que le `Script` et le chemin : le texte source n'est pas conservé (`Session::replace_script`, `crates/engine/src/session.rs:119`).
 - **Écriture** : fichier `.tmp` puis `rename`, sans `fsync` ni validation (`io.rs:139`). Aucune détection de changement externe avant écrasement (DATA-032).
-- **Seul filet** : `before_save` copie l'ancien fichier dans le dossier de données, rotation à 5 copies (`crates/ui-egui/src/lib.rs:451`, `persist.rs:99,267`). Il n'est appelé que par l'UI (`lib.rs:525`) : le CLI et le serveur MCP n'ont aucune copie. Après 5 sauvegardes l'original a disparu.
+- **Seul filet** : `before_save` copie l'ancien fichier dans le dossier de données, rotation à 5 copies (`crates/ui-egui/src/lib.rs:454`, `persist.rs:99,267`). Il n'est appelé que par l'UI (`lib.rs:525`) : le CLI et le serveur MCP n'ont aucune copie. Après 5 sauvegardes l'original a disparu.
 - **Champs natifs sans forme Fountain** : seul FDX les porte (attributs `ScriptCraft*`, `crates/fdx/src/lib.rs:32,258,686-710`). `recovery.json` (JSON complet du `Script`) ne sert qu'au crash et disparaît à la sauvegarde (`persist.rs:247`, `lib.rs:after_file`).
 - **Lecture** : `io::decode` retire le BOM et retombe sur Latin-1 si le fichier n'est pas UTF-8 valide (`io.rs:74`).
 - **Autres appelants de `parse`/`write`** : presse-papiers (`cmd/edit.rs:72,142`), `document.setFountain` du MCP, qui remplace tout le script (`cmd/report.rs:120`). Ils ne sauvegardent pas de fichier et ne sont pas concernés ici.
@@ -132,7 +132,7 @@ Ajouter un champ de position source à `Para` et le faire porter par chaque éta
 | Propriété | Résultat | Test |
 | --- | --- | --- |
 | Fixture réaliste (page de titre avec clé inconnue, sections, synopsis, notes, 3 boneyards dont un à cheval sur une ligne vide, double dialogue, centré, saut de page) alignée sur les paragraphes amont | oui | `realistic_file_blocks_align_with_upstream_paragraphs` |
-| Document non modifié ré-émis à l'octet près en LF, CRLF, BOM+LF, BOM+CRLF, sans saut de ligne final | oui | `unmodified_document_re_emits_byte_identical_in_every_encoding_variant` |
+| Document non modifié : non réécrit (source conservée, script inchangé détecté), donc identique à l'octet près en LF, CRLF, BOM+LF, BOM+CRLF, sans saut de ligne final. L'identité d'octets vient de la conservation du source, pas d'un émetteur | oui | `unmodified_document_re_emits_byte_identical_in_every_encoding_variant` |
 | Contraste : `write(parse(x))` de la même fixture perd les 3 boneyards et `Revision: 3` | oui | `full_write_of_the_realistic_file_is_not_byte_identical` |
 | Éditer une réplique ne change que les octets de son bloc ; fins de ligne CRLF et BOM conservés ; les 3 boneyards et la clé inconnue survivent | oui | `editing_one_dialogue_line_changes_only_its_block_and_keeps_the_line_endings` |
 | Éditer un paragraphe contenant un boneyard en ligne : le commentaire est remonté devant le paragraphe | oui | `editing_a_paragraph_with_an_inline_boneyard_hoists_the_comment_in_front_of_it` |
@@ -244,20 +244,22 @@ Tests à écrire, dans la caisse `storycraft-fountain-src` (sauf mention) et sur
 - Points d'appel à toucher, tous dans des fichiers de plomberie :
   - `crates/engine/src/io.rs:74-136` : `decode` (BOM, encodage, style de fin de ligne conservés), `read_noted` (retourne aussi le texte source), `write` (écriture par patch avec repli) ;
   - `crates/engine/src/session.rs:119` : un champ `source` (texte et index), vidé par `replace_script` ;
-  - `crates/engine/src/cmd/file.rs:49-98` : `open` et `write_to` branchés sur ce qui précède ;
-  - `crates/ui-egui/src/lib.rs:451` : `before_save` remplacé par la copie pristine, et appel équivalent côté CLI et MCP.
+  - `crates/engine/src/cmd/file.rs:47-98` : `open` et `write_to` branchés sur ce qui précède ;
+  - `crates/ui-egui/src/lib.rs:454` : `before_save` remplacé par la copie pristine, et appel équivalent côté CLI et MCP.
 - Estimation : 40 à 80 lignes upstream, hors nouvelle caisse. Risque de fusion : faible à moyen (fichiers de glue). Chaque changement upstream du parseur dégrade vers le repli au pire, jamais vers la corruption ; le test de tripwire de corpus rend cette dégradation visible.
 - Les décisions de modèle (saut de ligne dur dans `Para`, ancres de notes) ne sont pas traitées ici.
 
-## 12. Questions ouvertes
+## 12. Questions ouvertes et résolutions
 
-1. **Granularité.** Le bloc est l'unité de réécriture. Faut-il descendre à la ligne ou au caractère (sous-patch quand le texte d'un paragraphe change à l'intérieur d'une ligne source) pour préserver les sauts de ligne durs et les notes en ligne du bloc édité ? Gain réel pour la poésie et le théâtre en vers, coût en heuristiques à mesurer.
-2. **Sauts de ligne durs.** `Para` ne les représente pas (`sanitize`). Les accepter dans le modèle est un changement amont ; produit à arbitrer.
-3. **Page de titre.** Édition par clé avec conservation des clés inconnues : à réaliser dans la caisse, pas dans le spike.
-4. **Board privé.** Que faire du boneyard `ScriptCraft board` dans un document enrichi (les données iront dans SQLite) : le conserver pour l'interopérabilité ou le retirer ?
-5. **Blocs libres et `move_scene`** (A5), et suivi des blocs libres lors d'une suppression de scène (DATA-025).
-6. **Vérification par relecture sur un très gros document.** Elle domine le coût (0,12 s debug à 7 600 paragraphes) ; à mesurer en release et sur le corpus SC-002 avant de décider d'un chemin incrémental.
-7. **Comportement du repli.** Bloquer l'enregistrement ou avertir et confirmer ? Proposition : avertir et confirmer avec copie pristine, à valider en UX.
-8. **Corpus réel.** Le taux d'alignement mesuré (110 sur 112) vient de cas construits à la main : il faut le recalculer sur le corpus SC-002 avant de passer le statut à « Accepté ».
-9. **Limites 64 Kio et 200 000 paragraphes** : le texte au-delà est préservé s'il n'est pas édité ; faut-il rendre ces blocs en lecture seule ?
-10. **Impact collab** (`crates/collab`) : la synchronisation travaille sur le `Script`, hors du texte source ; à vérifier.
+Acceptation du 2026-11-27 (orchestrateur). Les questions non résolues sont assignées à SC-007 sauf mention contraire.
+
+1. **Granularité.** Le bloc est l'unité de réécriture. Faut-il descendre à la ligne ou au caractère (sous-patch quand le texte d'un paragraphe change à l'intérieur d'une ligne source) pour préserver les sauts de ligne durs et les notes en ligne du bloc édité ? Gain réel pour la poésie et le théâtre en vers, coût en heuristiques à mesurer. *Ouverte (SC-007).*
+2. **Sauts de ligne durs.** `Para` ne les représente pas (`sanitize`). Les accepter dans le modèle est un changement amont. *Reportée à une décision produit, ne bloque pas SC-007 : SC-007 les préserve dans les blocs non touchés uniquement (7.6).*
+3. **Page de titre.** Édition par clé avec conservation des clés inconnues : à réaliser dans la caisse, pas dans le spike. *Ouverte (SC-007).*
+4. **Board privé.** *Résolue : le boneyard `ScriptCraft board` reste dans le `.fountain` pour l'interopérabilité. À revoir quand le board passera dans le sidecar du projet (SC-008, SC-009).*
+5. **Blocs libres et `move_scene`** (A5), et suivi des blocs libres lors d'une suppression de scène (DATA-025). *Ouverte, à trancher avec ADR-001.*
+6. **Vérification par relecture sur un très gros document.** Elle domine le coût (0,12 s debug à 7 600 paragraphes) ; à mesurer en release avant de décider d'un chemin incrémental. *Ouverte (SC-007).*
+7. **Comportement du repli.** *Résolue : avertir et confirmer, avec copie pristine.*
+8. **Corpus réel.** *Résolue : mesuré par la revue interne sur les 10 fixtures du corpus SC-002 x 4 variantes (brut, CRLF, BOM, BOM+CRLF) : 40 sur 40 alignées, 40 sur 40 identiques à l'octet près sans modification, 40 sur 40 éditions de milieu de paragraphe patchées avec octets hors unité strictement identiques. Réserve : le corpus ne contient ni région non fermée ni fichier réduit à une page de titre ; SC-007 doit ajouter les deux.*
+9. **Limites 64 Kio et 200 000 paragraphes** : le texte au-delà est préservé s'il n'est pas édité ; faut-il rendre ces blocs en lecture seule ? *Ouverte (SC-007).*
+10. **Impact collab** (`crates/collab`) : la synchronisation travaille sur le `Script`, hors du texte source ; à vérifier. *Ouverte (SC-007).*
