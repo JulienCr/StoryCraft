@@ -772,6 +772,12 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             for k in &kept {
                 s.status.push_str(&format!("; their version is kept in {}", k.display()));
             }
+            // `Project::save` removed the autosave file; an offer nobody answered is still the only copy of the crashed work.
+            if let (Some(offer), Some(dir)) = (&g.offer, &s.autosave_dir)
+                && let Err(e) = storycraft_project::autosave::write(dir, &offer.found.record)
+            {
+                s.status.push_str(&format!("; the pending autosave could not be kept: {e}"));
+            }
             Ok(json!({
                 "path": script_path.display().to_string(), "revision": out.revision, "written": was_written, "outcome": kind,
                 "rewrittenBlocks": blocks, "pristine": g.pristine.as_ref().map(|c| c.display().to_string()),
@@ -822,11 +828,10 @@ pub(crate) fn restore_autosave(s: &mut Session) -> CmdResult {
     let Some(offer) = g.offer.take() else { return Err(CmdError::Failed("there is no autosave to restore".into())) };
     let rec = &offer.found.record.request;
     let encoding = s.source.as_ref().map(|x| x.doc.encoding());
-    let opened = match encoding {
-        Some(e) => SourceDoc::open_with_encoding(&rec.text, e),
-        None => SourceDoc::open(&rec.text),
-    };
-    let doc = opened.map_err(|e| CmdError::Failed(format!("the autosaved text cannot be read: {e:?}")))?;
+    // Same order as `autosave` read it back to derive the identity rows: an export is UTF-8, a patch keeps the document's encoding.
+    let doc = SourceDoc::open_with_encoding(&rec.text, Encoding::Utf8)
+        .or_else(|e| encoding.map_or(Err(e), |x| SourceDoc::open_with_encoding(&rec.text, x)))
+        .map_err(|e| CmdError::Failed(format!("the autosaved text cannot be read: {e:?}")))?;
     let mut script = doc.script().clone();
     let stamp = stamp_ids(&mut script, &rec.identity.blocks);
     let source = s.source.take();

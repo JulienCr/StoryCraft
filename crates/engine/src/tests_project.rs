@@ -293,6 +293,57 @@ fn an_autosave_survives_a_crash_and_is_offered_with_its_text() {
     assert_eq!(leftovers, 0, "a successful save removes the autosave");
 }
 
+fn autosave_files(dir: &Path) -> usize {
+    std::fs::read_dir(dir.join("data/recovery")).map_or(0, |r| r.flatten().map(|e| e.path().read_dir().map_or(0, Iterator::count)).sum::<usize>())
+}
+
+#[test]
+fn a_manual_save_keeps_an_autosave_nobody_has_answered() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    type_at(&mut s, 1, " CRASHED");
+    run(&mut s, "project.autosave", json!({}));
+    drop(s);
+
+    let mut s = reopen(d.path(), &root);
+    assert!(link(&s).autosave_offer().is_some());
+    // "Decide later", then a manual save of the document as it opened.
+    type_at(&mut s, 1, " NEW");
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(autosave_files(d.path()), 1, "the crashed work is still on disk: nobody answered the offer");
+    drop(s);
+
+    let mut s = reopen(d.path(), &root);
+    let offer = link(&s).autosave_offer().expect("still offered after the next start");
+    assert!(offer.stale, "the document moved on since, and the offer says so");
+    run(&mut s, "project.restoreAutosave", json!({}));
+    assert!(s.script.paras[1].text.contains("CRASHED"));
+}
+
+#[test]
+fn an_autosave_of_a_latin1_project_restores_text_the_file_cannot_hold() {
+    let d = dir();
+    let src = "INT. CAFE - JOUR\n\nLe caf\u{e9} est ferm\u{e9}.\n\nMARTA\nBonjour.\n";
+    let file = d.path().join("cafe.fountain");
+    std::fs::write(&file, src.chars().map(|c| c as u8).collect::<Vec<u8>>()).unwrap();
+    let mut s = Session::new(Script::new());
+    s.autosave_dir = Some(d.path().join("data"));
+    run(&mut s, "file.open", json!({"path": file.to_str().unwrap(), "encoding": "latin1"}));
+    let root = d.path().join("Cafe.storycraft");
+    run(&mut s, "project.create", json!({"path": root.to_str().unwrap()}));
+    let last = s.script.paras.len() - 1;
+    type_at(&mut s, last, " \u{20ac}");
+    assert_eq!(run(&mut s, "project.autosave", json!({}))["written"], true);
+    drop(s);
+
+    let mut s = open_project(d.path(), &root, json!({"encoding": "latin1"})).unwrap_or_else(|b| panic!("open: {}", b.1));
+    run(&mut s, "project.restoreAutosave", json!({}));
+    let texts: Vec<&str> = s.script.paras.iter().map(|p| p.text.as_str()).collect();
+    assert!(texts.iter().any(|t| t.ends_with("Bonjour. \u{20ac}")), "the recovered text is what was typed: {texts:?}");
+    assert!(texts.iter().any(|t| t.contains("caf\u{e9} est ferm\u{e9}")));
+}
+
 fn note(id: &str, expect: Value, value: Value) -> Value {
     json!({"patches": [{"table": "notes", "id": id, "expect": expect, "value": value}]})
 }
