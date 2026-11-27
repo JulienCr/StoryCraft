@@ -26,6 +26,15 @@
 
 Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abord ; sauts de ligne durs → SC-012 ; `/*`/`[[` non fermé : avertir + préserver ; captures WordCraft retirées ; correcteur FR avec SC-011. Décisions orchestrateur : repli lossy = avertir et confirmer ; écriture atomique `std::fs::rename` sans `unsafe` ; bible durable au checkpoint ; patch des groupes d'undo = 1re PR de SC-009.
 
+## 3b. Autorisations humaines pour l'exécution autonome (2026-11-27 au soir)
+
+- **S1 autorisé** avant la validation manuelle de S0 : après SC-005b et la revue SC-010 (laissée `REVIEW` en attente de la validation Windows), enchaîner SC-013 (bible) et SC-011 (UI FR) — en parallèle seulement si les fichiers sont disjoints.
+- **Rebranding SC-011** : nom affiché « StoryCraft » + exécutable `storycraft` ; crates `scriptcraft-*` inchangées (D-012) ; dossier de données migré par **copie**, jamais déplacement.
+- **Dictionnaire FR** : Hunspell/Dicollecte sous MPL-2.0 autorisé, livré comme fichier séparé sous sa propre licence, provenance dans `ATTRIBUTION.md` ; le code reste MIT/Apache.
+- **ADR-005 IA** : étude autorisée, sans appel payant. Priorité humaine : **`claude -p` par défaut et en premier**, puis compatibilité API OpenAI (compatible Ollama), puis API Claude. Statut « Proposé » ; la décision finale revient à l'humain.
+- **Blocage** : passer la tâche en `BLOCKED` dans la roadmap avec la cause, préparer une feuille de décision, passer à la tâche suivante. Ne jamais improviser une décision structurante.
+- Toujours interdit sans l'humain : dépense payante (fal, API), publication, changement de licence du code, migration destructive.
+
 ## 4. En vol au moment de la passation (mise à jour)
 
 | Travail | Branche / PR | Prochaine étape |
