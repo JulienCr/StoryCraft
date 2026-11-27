@@ -27,6 +27,14 @@ pub use regions::RegionKind;
 pub use save::{FallbackReason, Normalization, NormalizationKind, RewriteKind, RewrittenBlock, SaveOutcome};
 pub use text::{Encoding, EolStyle, OpenError};
 
+/// Whether two scripts read the same on everything a Fountain file can express. Production tags,
+/// alternates, revision marks, locked pages, omission, tracked changes and note anchors are
+/// ignored; so are empty paragraphs, which `write` drops. Use it to tell if a save would change
+/// the file.
+pub fn expressible_eq(a: &Script, b: &Script) -> bool {
+    equal::script_eq(a, b).is_ok()
+}
+
 /// Something about a freshly opened file that the author should know (ADR-002 section 7.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenWarning {
