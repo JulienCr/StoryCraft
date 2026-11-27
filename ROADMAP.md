@@ -1,8 +1,8 @@
 # StoryCraft — ROADMAP de développement
 
 > **Document opérationnel vivant — dernière mise à jour : 2026-11-27.**  
-> **Statut global : S0 / implémentation démarrée (vague 1 : SC-001, SC-002, SC-003, SC-006).**  
-> **Prochaine tâche à prendre : SC-004, dès qu'ADR-001 (SC-003) est accepté.**  
+> **Statut global : S0 / implémentation en cours — corpus SC-002 et ADR-002 fusionnés ; SC-007a (crate Fountain sans perte) démarré.**  
+> **Prochaine tâche à prendre : SC-004, dès qu'ADR-001 (SC-003, arbitrage humain en attente) est accepté.**  
 > Cette page est destinée aux agents de développement et aux humains. **Mettez-la à jour dans la même PR que le travail effectué.**
 >
 > **Produit de référence :** [spécification v1.0](docs/spec/README.md) · [critères de qualité](docs/spec/06-DELIVERY-QUALITY.md) · [décisions](docs/spec/07-DECISIONS.md) · [guide upstream](docs/UPSTREAM.md).  
@@ -60,9 +60,9 @@ Le champ `Owner` représente un responsable actuel, **pas** une promesse d'agent
 | Slot | Tâche | Responsable | Branche / PR | Prochaine action |
 | --- | --- | --- | --- | --- |
 | **ACTIVE** | **SC-001 — Qualification desktop Windows + CI multi-OS** | agent `fleet-implementer` (orchestré) | `sc-001/desktop-qualification` | Driver de qualification par protocole de contrôle, rapport Windows, CI Linux/Windows/macOS ; validation manuelle IME/macOS restera humaine |
-| **ACTIVE** | SC-002 — Corpus de non-régression | agent `fleet-implementer` (orchestré) | `sc-002/regression-corpus` | Crate `storycraft-corpus` : fixtures, golden sémantiques/fidélité, Unicode, FDX/PDF, mesures de départ |
-| **ACTIVE** | SC-003 — ADR-001 identité des scènes/blocs | agent `fleet-implementer-high` (orchestré) | `sc-003/adr-001-identity` | ADR + spike de transfert d'identités (undo, split/join/move/duplicate) |
-| **ACTIVE** | SC-006 — ADR-002 Fountain sans perte (analyse) | agent `fleet-implementer-high` (orchestré) | `sc-006/adr-002-lossless-fountain` | Inventaire mesuré des pertes parse/write + ADR ; implémentation = SC-007 |
+| **REVIEW** | SC-003 — ADR-001 identité des scènes/blocs | orchestrateur + **arbitrage humain** | [PR #6](https://github.com/JulienCr/StoryCraft/pull/6) | L'ADR propose un champ `id` sur `Para` amont (écart à Q-001) : revue interne en cours, puis décision humaine |
+| **ACTIVE** | SC-007a — Crate `storycraft-fountain-src` (patch minimal vérifié) | agent `fleet-implementer-high` (orchestré) | `sc-007/fountain-src-crate` | Implémente ADR-002 §6–§10 hors moteur ; le branchement moteur (SC-007b) attend SC-004 |
+| **ACTIVE** | SC-008a — ADR-003 format de projet | agent `fleet-implementer-high` (orchestré) | [PR #12](https://github.com/JulienCr/StoryCraft/pull/12) | Corrections après revue interne (primitive de renommage, test WAL, copie pristine hors rotation) |
 | **THEN** | SC-004 — Registry d'IDs stables | — | — | Démarre après acceptation d'ADR-001 |
 
 **Coordination de la vague 1 :** les agents ne modifient pas ce fichier ; l'orchestrateur le met à jour à chaque transition (ouverture de PR, fusion) pour éviter les conflits sur le journal.
@@ -132,13 +132,13 @@ Colonnes : **Depends** = tâches/epics nécessaires pour démarrer sans créer d
 | Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
 | --- | --- | --- | --- | --- | --- | --- |
 | **SC-001** | E01 | Lancer l'app importée sur macOS et Windows ; tester saisie FR, IME, copier-coller, undo, export ; journal des anomalies | Baseline importée | `IN_PROGRESS` | agent (orchestré) | branche `sc-001/desktop-qualification` |
-| **SC-002** | E01 | Corpus FR/en, théâtre/film, scènes similaires, accents, Boneyard, FDX, pages longues ; tests/snapshots et performances initiales | SC-001 *(peut commencer en parallèle)* | `IN_PROGRESS` | agent (orchestré) | branche `sc-002/regression-corpus` |
-| **SC-003** | E02 | ADR-001 : SceneId/BlockId, événements de commandes, règles split/move/merge/duplication et réconciliation | SC-001, SC-002 | `IN_PROGRESS` | agent (orchestré) | branche `sc-003/adr-001-identity` |
+| **SC-002** | E01 | Corpus FR/en, théâtre/film, scènes similaires, accents, Boneyard, FDX, pages longues ; tests/snapshots et performances initiales | SC-001 *(peut commencer en parallèle)* | `REVIEW` | — | [PR #7 fusionnée](https://github.com/JulienCr/StoryCraft/pull/7) ; 309 tests OK sous Windows ; `DONE` dès que la CI multi-OS (PR #5) exécute la crate |
+| **SC-003** | E02 | ADR-001 : SceneId/BlockId, événements de commandes, règles split/move/merge/duplication et réconciliation | SC-001, SC-002 | `REVIEW` | orchestrateur | [PR #6](https://github.com/JulienCr/StoryCraft/pull/6) — arbitrage humain requis (écart à Q-001) |
 | **SC-004** | E02 | Registry d'IDs stables branché aux commandes d'édition ; undo/redo et déplacement n'échangent jamais les liens | SC-003 | `TODO` | — | — |
 | **SC-005** | E02 | Réconciliation après édition externe + panneau/état orphelin/ambigu ; aucune annotation réattribuée au mauvais passage | SC-004 | `TODO` | — | — |
-| **SC-006** | E03 | ADR-002 + corpus de fidélité source/sémantique, investigation des pertes du parse/write Fountain | SC-003 *(analyse en parallèle possible)* | `IN_PROGRESS` | agent (orchestré) | branche `sc-006/adr-002-lossless-fountain` |
-| **SC-007** | E03 | Écriture non destructive ou alerte/recovery explicite ; Boneyard, commentaires et éléments inconnus non perdus silencieusement | SC-005, SC-006 | `TODO` | — | — |
-| **SC-008** | E04 | ADR-003/004 : dossier projet, manifest, schéma SQLite, stratégie multi-fichiers et undo transversal | SC-003, SC-006 | `TODO` | — | — |
+| **SC-006** | E03 | ADR-002 + corpus de fidélité source/sémantique, investigation des pertes du parse/write Fountain | SC-003 *(analyse en parallèle possible)* | `DONE` | — | [PR #8](https://github.com/JulienCr/StoryCraft/pull/8) ; [ADR-002 accepté](docs/adr/ADR-002-lossless-fountain.md) ; 90 tests sonde ; [CI](https://github.com/JulienCr/StoryCraft/actions/runs/45983573451) |
+| **SC-007** | E03 | Écriture non destructive ou alerte/recovery explicite ; Boneyard, commentaires et éléments inconnus non perdus silencieusement | SC-005, SC-006 | `IN_PROGRESS` | agent (orchestré) | SC-007a : branche `sc-007/fountain-src-crate` ; SC-007b (moteur) après SC-004 ; issues #9 #10 #11 |
+| **SC-008** | E04 | ADR-003/004 : dossier projet, manifest, schéma SQLite, stratégie multi-fichiers et undo transversal | SC-003, SC-006 | `IN_PROGRESS` | agent (orchestré) | ADR-003 : [PR #12](https://github.com/JulienCr/StoryCraft/pull/12) ; ADR-004 après ADR-001 |
 | **SC-009** | E04 | Persistance, migration, autosave/checkpoint, sauvegarde atomique, crash recovery et conflit d'édition externe testés | SC-004, SC-007, SC-008 | `TODO` | — | — |
 | **SC-010** | E04 | **Gate S0** : revue des critères de la spec + tests CI, crash, formats, UX native ; blocages explicités | SC-001–009 | `TODO` | — | — |
 
@@ -278,6 +278,11 @@ Ajouter **une ligne par changement significatif de statut**, sans réécrire les
 | **2026-11-27** | ROADMAP | Nouvelle roadmap créée | Remplace l'ancienne roadmap amont ; copie dans [upstream/scriptcraft/ROADMAP.md](upstream/scriptcraft/ROADMAP.md). Aucune tâche `SC-xxx` annoncée comme commencée. |
 | **2026-11-27** | BASELINE | Vérification locale Windows | Windows 11, Rust 1.100 : `cargo build --locked --workspace --all-targets` OK (1 min 22), `cargo test --locked --workspace` **293 tests OK**. Ne vaut pas qualification UX (SC-001). |
 | **2026-11-27** | SC-001, SC-002, SC-003, SC-006 | `TODO` → `IN_PROGRESS` | Vague 1 lancée par l'orchestrateur, branches dédiées ci-dessus ; fichiers disjoints par agent. |
+| **2026-11-27** | SC-008 | `TODO` → `IN_PROGRESS` | Étude ADR-003 (format de projet) lancée en parallèle sur hypothèses explicites d'ADR-001/002. |
+| **2026-11-27** | SC-002 | `IN_PROGRESS` → `REVIEW` | [PR #7](https://github.com/JulienCr/StoryCraft/pull/7) fusionnée (revue interne PASS + Codex, 1 correction). Corpus : 10 fixtures + FDX + document long généré (131 p.), golden sémantiques/fidélité/layout/FDX, édition Unicode avec undo/redo exacts. Pertes découvertes → issues [#9](https://github.com/JulienCr/StoryCraft/issues/9), [#10](https://github.com/JulienCr/StoryCraft/issues/10), [#11](https://github.com/JulienCr/StoryCraft/issues/11). Reste `REVIEW` tant que la CI n'exécute pas la crate (PR #5). |
+| **2026-11-27** | SC-006 | `IN_PROGRESS` → `DONE` | [PR #8](https://github.com/JulienCr/StoryCraft/pull/8) fusionnée ; ADR-002 accepté (patch minimal vérifié par relecture + repli avec copie pristine) ; alignement mesuré 40/40 sur le corpus SC-002 × 4 variantes. Conforme à la décision provisoire Q-002, donc sans arbitrage humain. |
+| **2026-11-27** | SC-003 | `IN_PROGRESS` → `REVIEW` | [PR #6](https://github.com/JulienCr/StoryCraft/pull/6) : ADR-001 propose `id: Option<BlockId>` sur `Para` amont + registre StoryCraft pour tombstones/ambiguïtés. **Écart à Q-001 → arbitrage humain.** |
+| **2026-11-27** | SC-007 | `TODO` → `IN_PROGRESS` | SC-007a (crate hors moteur) démarré : ne dépend pas des identités (ADR-002 §9 A1–A3). |
 
 ## 9. Points de vigilance permanents
 
