@@ -77,3 +77,20 @@ fn line_terminator_style_is_detected() {
     assert_eq!(style("A"), EolStyle::None);
     assert!(open_str("A\n").has_final_newline() && !open_str("A").has_final_newline());
 }
+
+#[test]
+fn a_legacy_encoded_file_falls_back_in_its_own_encoding_and_keeps_the_pristine_bytes() {
+    let bytes = b"Title: Caf\xE9\n\nINT. A - DAY\n\nOne.\n";
+    let doc = SourceDoc::open_with_encoding(bytes, Encoding::Latin1).expect("Latin-1 always decodes");
+    let mut new = doc.script().clone();
+    new.title.title = "Caf\u{e9} 2".into();
+    match doc.save(&new) {
+        SaveOutcome::Fallback { bytes: out, reason, .. } => {
+            assert_eq!(reason, storycraft_fountain_src::FallbackReason::TitlePageEdited);
+            assert!(out.starts_with(b"Title: Caf\xE9 2\n"), "{out:?}");
+            assert!(std::str::from_utf8(&out).is_err(), "still Latin-1, not silently converted");
+        }
+        other => panic!("{}", describe(&other)),
+    }
+    assert_eq!(doc.original_bytes(), bytes);
+}

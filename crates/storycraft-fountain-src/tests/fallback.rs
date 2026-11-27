@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use scriptcraft_doc::{Alternate, Change, ChangeKind, Element, Para, RevMark, StructureKind, StructurePoint, Tagged};
-use storycraft_fountain_src::{FallbackReason, OpenWarning, RegionKind, SaveOutcome, native_fields};
+use storycraft_fountain_src::{FallbackReason, OpenWarning, PatchFault, RegionKind, SaveOutcome, expressible_eq, native_fields};
 
 const UNCLOSED_BONEYARD: &str = "INT. A - DAY\n\nOne.\n\nTwo /* oops\n\nThree.\n\nFour.\n";
 const UNCLOSED_NOTE: &str = "INT. A - DAY\n\nOne.\n\nTwo [[oops\n\nThree.\n\nFour.\n";
@@ -161,7 +161,7 @@ fn patch_verification_rejects_an_injected_wrong_patch() {
     let doc = open_str(BASIC);
     let new = edited(doc.script(), find_para(doc.script(), "Hello"));
     assert!(matches!(doc.save(&new), SaveOutcome::Patched { .. }), "the clean patch verifies");
-    match doc.save_with_injected_fault(&new) {
+    match doc.save_with_injected_fault(&new, PatchFault::ReplaceBlock) {
         SaveOutcome::Fallback { reason: FallbackReason::PatchNotVerified(why), bytes, .. } => {
             assert!(why.contains("does not read back"), "{why}");
             assert!(!String::from_utf8_lossy(&bytes).contains("INJECTED PATCH"), "the corrupted patch must never reach the output");
@@ -185,4 +185,28 @@ fn a_change_the_blocks_cannot_hold_falls_back_instead_of_corrupting() {
         }
         other => panic!("two dialogue paragraphs in a row cannot be written, got {}", describe(&other)),
     }
+}
+
+#[test]
+fn a_patch_that_drops_a_boneyard_is_rejected_even_when_the_script_still_reads_back() {
+    let doc = open_str("INT. A - DAY\n\nHello /* hidden */ world.\n\nTail.\n");
+    let new = edited(doc.script(), 1);
+    assert!(matches!(doc.save(&new), SaveOutcome::Patched { .. }), "the clean patch keeps the comment");
+    match doc.save_with_injected_fault(&new, PatchFault::DropBoneyard) {
+        SaveOutcome::Fallback { reason: FallbackReason::PatchNotVerified(why), .. } => assert!(why.contains("boneyard"), "{why}"),
+        other => panic!("a patch that loses a boneyard must be rejected, got {}", describe(&other)),
+    }
+}
+
+#[test]
+fn widening_to_a_neighbouring_unit_rescues_a_patch_the_edited_unit_alone_cannot_carry() {
+    // The synopsis belongs to the heading but sits after the next paragraph's block.
+    let doc = open_str("INT. A - DAY\n\nOne.\n\n= Late synopsis.\n\nTwo.\n");
+    assert_eq!(doc.script().paras[0].summary, "Late synopsis.");
+    let new = edited(doc.script(), 1);
+    let p = patched(doc.save(&new));
+    assert_eq!(p.blocks[0].units, 0..3, "the heading's unit had to be rewritten with the edited one: {:?}", p.blocks);
+    let again = open(&p.bytes);
+    assert!(expressible_eq(again.script(), &new));
+    assert_eq!(again.script().paras[0].summary, "Late synopsis.");
 }

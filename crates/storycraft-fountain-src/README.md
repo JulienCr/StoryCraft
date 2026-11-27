@@ -44,8 +44,8 @@ des identités (A3). Le crate ne produit que des données : les libellés (fran�
 | --- | --- | --- | --- |
 | 7.1 | Document sans modification exprimable : fichier non touché | `Unchanged`, comparaison `expressible_eq` (ignore les champs natifs et les paragraphes vides) | `unmodified_fountain_is_not_rewritten`, `unmodified_fountain_is_not_rewritten_across_the_corpus` |
 | 7.1 | Blocs non touchés identiques à l'octet, BOM, fins de ligne (LF, CRLF, CR, mixtes), saut final | patch par plage d'octets, fin de ligne du bloc remplacé | `unmodified_blocks_stay_byte_identical_after_one_edit` (corpus x 5 variantes), `crlf_file_stays_crlf_after_an_edit`, `bom_is_kept_after_an_edit`, `final_newline_and_mixed_line_endings_are_kept` |
-| 7.1 | Boneyards et notes jamais supprimés ; région non fermée signalée à l'ouverture, queue intacte | `verify` compare les boneyards avant/après ; région non fermée dans un bloc édité = repli | `boneyard_spanning_blank_lines_survives_edit_of_a_neighbour`, `unclosed_boneyard_warns_on_open_and_tail_survives_save`, `unclosed_note_warns_on_open_and_tail_survives_save` |
-| 7.1 | Paragraphe ou fichier tronqué par une limite : intact tant qu'on n'y touche pas | la queue non lue n'appartient à aucune unité | `paragraph_cap_tail_is_preserved_verbatim_when_not_edited`, `hard_line_breaks_are_preserved_in_untouched_blocks` |
+| 7.1 | Boneyards et notes jamais supprimés ; région non fermée signalée à l'ouverture, queue intacte | `verify` compare les boneyards avant/après ; région non fermée dans un bloc édité = repli | `boneyard_spanning_blank_lines_survives_edit_of_a_neighbour`, `unclosed_boneyard_warns_on_open_and_tail_survives_save`, `unclosed_note_warns_on_open_and_tail_survives_save`, `a_patch_that_drops_a_boneyard_is_rejected_even_when_the_script_still_reads_back` |
+| 7.1 | Paragraphe ou fichier tronqué par une limite : intact tant qu'on n'y touche pas | la queue non lue n'appartient à aucune unité | `paragraph_cap_tail_is_preserved_verbatim_when_not_edited`, `a_paragraph_past_the_byte_limit_is_flagged_and_survives_edits_around_it` (64 Kio : avertissement `ParagraphAtByteLimit`, paragraphe voisin édité ou inséré), `hard_line_breaks_are_preserved_in_untouched_blocks` |
 | 7.2 | Bloc modifié réécrit par `write`, boneyards remontés, normalisations résumées | `Patched.normalizations` : `BoneyardsHoisted`, `HardLinesJoined`, `InlineNotesMoved`, `PageBreaksDropped` | `inline_boneyard_survives_edit_of_its_paragraph`, `inline_notes_of_an_edited_block_are_reported_as_moved` |
 | 7.3 | Repli : bloc non aligné, patch non vérifié après élargissement, région non fermée éditée, page de titre éditée | `Fallback { reason }` ; l'appelant garde `original_bytes()` comme copie pristine et demande confirmation | `edit_inside_unclosed_region_triggers_fallback`, `misaligned_document_falls_back_with_loss_report`, `patch_verification_rejects_an_injected_wrong_patch`, `title_page_edit_falls_back_and_names_the_keys_it_would_lose` |
 | 7.4 | Champs natifs jamais écrits en silence | `native_fields` + `LossReport.native` ; une modification purement native donne `Unchanged` | `native_fields_are_reported_in_loss_report`, `pending_tracked_changes_are_counted_never_accepted_silently` |
@@ -67,6 +67,7 @@ liens aux beats), et la liste des boneyards doit être inchangée. Sinon la plag
 - Édition de la page de titre et des sections après la dernière scène : repli (ADR 12 Q3, patch par clé non fait).
 - Un paragraphe dont le texte ne survit pas à `write` puis `parse` (par exemple une parenthétique qui ne finit plus par
   `)`) ne peut pas être vérifié : repli.
+- Un paragraphe de plus de 64 Kio est signalé à l'ouverture (`ParagraphAtByteLimit`) et reste intact tant qu'on ne l'édite pas ; l'éditer le réécrit tronqué, sans avertissement supplémentaire.
 - Au-delà de 200 000 paragraphes ou 64 Mio, la queue est conservée mais non éditable ; supprimer un paragraphe de la
   partie lue fait lire un paragraphe de la queue, donc repli avec `truncated_tail` dans le rapport.
 - Un `/*` ou `[[` non fermé est conservé tant qu'on n'édite pas son bloc ; l'éditer provoque un repli qui supprime la queue.
@@ -103,5 +104,5 @@ cargo test --locked -p storycraft-fountain-src
 
 Les tests lisent les fixtures de `../storycraft-corpus/fixtures/*.fountain` (LF, CRLF, BOM, BOM+CRLF, sans saut final
 construits dans le code). `patch_verification_rejects_an_injected_wrong_patch` utilise la fonctionnalité
-`fault-injection` (activée par une dev-dépendance sur la caisse elle-même) qui remplace le patch candidat par du
-texte faux avant vérification : le résultat ne doit jamais être `Patched`.
+`fault-injection` (activée par une dev-dépendance sur la caisse elle-même ; `PatchFault::ReplaceBlock`, `PatchFault::DropBoneyard`) qui corrompt le patch candidat
+(bloc remplacé par du texte faux, ou boneyard supprimé) avant vérification : le résultat ne doit jamais être `Patched`.

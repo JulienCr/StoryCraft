@@ -24,6 +24,8 @@ pub use export::{ExportOptions, ExportReport, export_fountain, export_fountain_w
 pub use index::TruncationCause;
 pub use loss::{LossReport, NativeFields, TruncatedTail, UnclosedRegion, native_fields};
 pub use regions::RegionKind;
+#[cfg(feature = "fault-injection")]
+pub use save::PatchFault;
 pub use save::{FallbackReason, Normalization, NormalizationKind, RewriteKind, RewrittenBlock, SaveOutcome};
 pub use text::{Encoding, EolStyle, OpenError};
 
@@ -156,20 +158,20 @@ impl SourceDoc {
 
     /// Bytes for `edited`, in the encoding the file was opened with. See [`SaveOutcome`].
     pub fn save(&self, edited: &Script) -> SaveOutcome {
-        self.save_impl(edited, self.encoding, false)
+        self.save_impl(edited, self.encoding, None)
     }
 
     /// Like [`SourceDoc::save`] in another encoding. Unedited blocks are converted, so this is
     /// the author's explicit choice (ADR-002 section 7.5).
     pub fn save_as(&self, edited: &Script, encoding: Encoding) -> SaveOutcome {
-        self.save_impl(edited, encoding, false)
+        self.save_impl(edited, encoding, None)
     }
 
-    /// [`SourceDoc::save`] with the candidate patch replaced by garbage before verification: the
-    /// outcome must never be `Patched`.
+    /// [`SourceDoc::save`] with `fault` applied to the candidate patch before verification: when
+    /// a patch is attempted, the outcome must never be `Patched`.
     #[cfg(feature = "fault-injection")]
-    pub fn save_with_injected_fault(&self, edited: &Script) -> SaveOutcome {
-        self.save_impl(edited, self.encoding, true)
+    pub fn save_with_injected_fault(&self, edited: &Script, fault: PatchFault) -> SaveOutcome {
+        self.save_impl(edited, self.encoding, Some(fault))
     }
 }
 

@@ -86,6 +86,21 @@ pub enum FallbackReason {
     PatchNotVerified(String),
 }
 
+/// A deliberate defect for the verifier to catch (test seam, `fault-injection` feature).
+#[cfg(feature = "fault-injection")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PatchFault {
+    /// The rewritten block is replaced by garbage: the script no longer reads back.
+    ReplaceBlock,
+    /// A boneyard is deleted from the patched text; the script still reads back as edited.
+    DropBoneyard,
+}
+
+/// Without the feature no fault exists.
+#[cfg(not(feature = "fault-injection"))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PatchFault {}
+
 enum PatchError {
     Unclosed { kind: RegionKind, line: usize },
     Unverified(String),
@@ -238,7 +253,7 @@ impl SourceDoc {
         }
     }
 
-    pub(crate) fn save_impl(&self, edited: &Script, target: Encoding, inject: bool) -> SaveOutcome {
+    pub(crate) fn save_impl(&self, edited: &Script, target: Encoding, fault: Option<PatchFault>) -> SaveOutcome {
         let old = &self.script;
         if script_eq(old, edited).is_ok() {
             if target == self.encoding {
@@ -258,7 +273,7 @@ impl SourceDoc {
         if old.structure_tail != edited.structure_tail {
             return self.fallback(edited, target, FallbackReason::OutlineTailEdited);
         }
-        match self.patch(edited, inject) {
+        match self.patch(edited, fault) {
             Ok(c) => match text::encode(&c.text, target, self.bom) {
                 Ok(bytes) => SaveOutcome::Patched { bytes, rewritten_blocks: c.blocks, normalizations: c.normalizations },
                 Err(unrepresentable) => SaveOutcome::NeedsEncodingChoice { unrepresentable },
@@ -267,7 +282,7 @@ impl SourceDoc {
         }
     }
 
-    fn patch(&self, edited: &Script, inject: bool) -> Result<Candidate, FallbackReason> {
+    fn patch(&self, edited: &Script, fault: Option<PatchFault>) -> Result<Candidate, FallbackReason> {
         let (old, idx) = (&self.script, &self.index);
         let om = eff_map(old);
         let new_eff = effective(edited);
@@ -314,7 +329,7 @@ impl SourceDoc {
             if end < start || end > new_eff.len() {
                 continue;
             }
-            match self.patch_units(edited, &new_eff[start..end], w0..w1, &board, inject) {
+            match self.patch_units(edited, &new_eff[start..end], w0..w1, &board, fault) {
                 Ok(c) => return Ok(c),
                 Err(PatchError::Unclosed { kind, line }) if widen == 0 => return Err(FallbackReason::UnclosedRegionInEditedBlock { kind, line }),
                 Err(PatchError::Unclosed { .. }) => break,
@@ -341,13 +356,14 @@ impl SourceDoc {
         Ok(cand)
     }
 
+    #[cfg_attr(not(feature = "fault-injection"), allow(unused_variables, unused_mut))]
     fn patch_units(
         &self,
         edited: &Script,
         new_paras: &[&Para],
         units: Range<usize>,
         board: &BoardPlan,
-        inject: bool,
+        fault: Option<PatchFault>,
     ) -> Result<Candidate, PatchError> {
         let (idx, body) = (&self.index, self.text.as_str());
         let (first, last) = (&idx.units[units.start], &idx.units[units.end - 1]);
@@ -407,10 +423,20 @@ impl SourceDoc {
         } else {
             repl.push_str(last_terminator(old_text));
         }
-        if inject {
+        #[cfg(feature = "fault-injection")]
+        if fault == Some(PatchFault::ReplaceBlock) {
             repl = format!("INJECTED PATCH{eol}");
         }
         let mut text = format!("{}{}{}", &body[..from], repl, &body[to..]);
+        #[cfg(feature = "fault-injection")]
+        if fault == Some(PatchFault::DropBoneyard) {
+            let board = regions::board_range(&text);
+            let gone =
+                regions::scan(&text).into_iter().find(|r| r.kind == RegionKind::Boneyard && board.as_ref().is_none_or(|b| b.start != r.range.start));
+            if let Some(r) = gone {
+                text.replace_range(r.range, "");
+            }
+        }
         if repl.is_empty() && to == body.len() && !self.final_newline && text.ends_with(eol) {
             text.truncate(text.len() - eol.len());
         }

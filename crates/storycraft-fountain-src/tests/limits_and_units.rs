@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use scriptcraft_doc::MAX_PARAS;
+use scriptcraft_doc::{Element, MAX_PARA_BYTES, MAX_PARAS, Para};
 use storycraft_fountain_src::{FallbackReason, OpenWarning, SaveOutcome, TruncationCause};
 
 fn hex(h: &[u8; 32]) -> String {
@@ -88,5 +88,25 @@ fn units_are_contiguous_and_cover_every_paragraph_of_an_aligned_file() {
         assert_eq!(units[0].paragraphs.start, 0, "{name}");
         assert!(units.windows(2).all(|w| w[0].paragraphs.end == w[1].paragraphs.start && w[0].text_range.end <= w[1].text_range.start), "{name}");
         assert_eq!(units.last().map(|u| u.paragraphs.end), Some(doc.script().paras.len()), "{name}");
+    }
+}
+
+#[test]
+fn a_paragraph_past_the_byte_limit_is_flagged_and_survives_edits_around_it() {
+    let long = "word ".repeat(MAX_PARA_BYTES / 5 + 2000).trim_end().to_string();
+    assert!(long.len() > MAX_PARA_BYTES + 1000);
+    let src = format!("INT. A - DAY\n\nBefore.\n\n{long}\n\nAfter.\n");
+    let doc = open_str(&src);
+    assert_eq!(doc.alignment(), Ok(()));
+    assert!(doc.script().paras[2].text.len() <= MAX_PARA_BYTES, "the parser cuts the paragraph it reads");
+    assert!(doc.warnings().contains(&OpenWarning::ParagraphAtByteLimit { paragraph: 2 }), "{:?}", doc.warnings());
+    assert_eq!(doc.save(doc.script()), SaveOutcome::Unchanged);
+
+    let mut inserted = doc.script().clone();
+    inserted.paras.insert(2, Para::new(Element::Action, "Next to it."));
+    for (what, new) in [("before", edited(doc.script(), 1)), ("after", edited(doc.script(), 3)), ("insert", inserted)] {
+        let out = String::from_utf8(patched(doc.save(&new)).bytes).expect("UTF-8");
+        assert!(out.contains(&format!("\n\n{long}\n\n")), "{what}: the long paragraph changed");
+        assert!(out.len() > src.len(), "{what}");
     }
 }
