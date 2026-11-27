@@ -784,19 +784,21 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
                 "kept": kept.iter().map(|k| k.display().to_string()).collect::<Vec<_>>(),
             }))
         }
-        Err(StoreError::TargetBusy { path }) => {
-            g.journaled = Some(Journaled {
-                bytes,
-                encoding,
-                new_revision: base + 1,
-                patches,
-                session_rev: s.revision(),
-                keep_pristine,
-                events_upto: built.events_upto,
-            });
-            Err(busy(s, path))
+        Err(e) => {
+            // A journal that committed will be finished by the next recovery, whatever stopped this save.
+            if matches!(e, StoreError::TargetBusy { .. }) || g.project.pending_save(&doc_id).ok().flatten().is_some() {
+                g.journaled = Some(Journaled {
+                    bytes,
+                    encoding,
+                    new_revision: base + 1,
+                    patches,
+                    session_rev: s.revision(),
+                    keep_pristine,
+                    events_upto: built.events_upto,
+                });
+            }
+            Err(store_error(s, e, &script_path, &doc_id))
         }
-        Err(e) => Err(store_error(s, e, &script_path, &doc_id)),
     }
 }
 

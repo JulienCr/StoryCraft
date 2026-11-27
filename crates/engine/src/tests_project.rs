@@ -174,6 +174,26 @@ fn an_interrupted_save_is_replayed_before_the_session_sees_the_text() {
 }
 
 #[test]
+fn a_save_that_failed_after_its_journal_is_finished_by_the_retry_and_later_saves_still_work() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    let script_path = root.join("scripts/story.fountain");
+    type_at(&mut s, 1, " FIRST");
+    link(&s).with_project(|p| p.inject_fault(Some(Fault { at: Step::JournalCommitted, mode: FaultMode::Error })));
+    assert!(s.run("file.save", &json!({})).is_err(), "the save died after the journal committed");
+    assert!(s.dirty);
+
+    run(&mut s, "file.save", json!({}));
+    assert!(std::fs::read_to_string(&script_path).unwrap().contains("FIRST"), "the retry finished the interrupted save");
+    assert!(!s.dirty);
+    type_at(&mut s, 1, " SECOND");
+    run(&mut s, "file.save", json!({}));
+    assert!(std::fs::read_to_string(&script_path).unwrap().contains("FIRST SECOND"));
+    assert_eq!(store(&root).doc_state(&link(&s).doc_id()).unwrap().revision, 3);
+}
+
+#[test]
 fn undo_past_a_save_then_save_makes_a_new_revision_and_the_store_accepts_the_revival() {
     let d = dir();
     let file = write_story(d.path());
