@@ -66,9 +66,37 @@ Source : [storytold/wordcraft — docs/images/hero.png](https://github.com/story
 
 Source : [storytold/wordcraft — docs/images/review.png](https://github.com/storytold/wordcraft/blob/main/docs/images/review.png). Copie locale de référence : [`screenshots/wordcraft-review.png`](screenshots/wordcraft-review.png).
 
+## ScriptCraft — notre candidat principal pour le moteur scénaristique
+
+### 8. Éditeur natif et Navigator
+
+![ScriptCraft — page scénaristique et Navigator](screenshots/scriptcraft-editor.png)
+
+**À retenir :** éditeur réellement scénaristique en Rust/egui, mise en forme des dialogues, pagination, navigation par scène. **À tester :** confort de frappe en français, ancres persistantes et insertion de panneaux de bible/IA.
+
+Source : [NoJuanNobody/scriptcraft — docs/images/hero.png](https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/hero.png) · [capture versionnée](screenshots/scriptcraft-editor.png).
+
+### 9. Cartes de scènes
+
+![ScriptCraft — index cards](screenshots/scriptcraft-cards.png)
+
+**À retenir :** résumés, couleurs, durée et personnages par scène ; réorganisation de la structure. **À adapter :** identifiants stables et relations avec la bible.
+
+Source : [NoJuanNobody/scriptcraft — docs/images/cards.png](https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/cards.png) · [capture versionnée](screenshots/scriptcraft-cards.png).
+
+### 10. Rapports
+
+![ScriptCraft — rapports personnages, scènes, décors](screenshots/scriptcraft-reports.png)
+
+**À retenir :** données de personnages et scènes calculées depuis le scénario. **À enrichir :** continuité narrative, tags et éléments de production.
+
+Source : [NoJuanNobody/scriptcraft — docs/images/reports.png](https://github.com/NoJuanNobody/scriptcraft/blob/main/docs/images/reports.png) · [capture versionnée](screenshots/scriptcraft-reports.png).
+
+**Droits :** captures originales de ScriptCraft, créditées dans son [ATTRIBUTION.md](https://github.com/NoJuanNobody/scriptcraft/blob/main/ATTRIBUTION.md) sous MIT ou Apache-2.0. Copies conservées à titre de documentation en maintenant leur attribution.
+
 ## Droits, attribution et maintenance
 
-- **WordCraft** : les deux images sous `screenshots/` sont des copies de captures présentes dans le dépôt source [storytold/wordcraft](https://github.com/storytold/wordcraft), citées pour comparaison. Les conditions d'utilisation et notices du dépôt source s'appliquent ; elles ne deviennent pas des assets StoryCraft.
+- **ScriptCraft** : captures originales identifiées comme MIT ou Apache-2.0, source et auteurs indiqués ci-dessus.\n- **WordCraft** : les deux images sous `screenshots/` sont des copies de captures présentes dans le dépôt source [storytold/wordcraft](https://github.com/storytold/wordcraft), citées pour comparaison. Les conditions d'utilisation et notices du dépôt source s'appliquent ; elles ne deviennent pas des assets StoryCraft.
 - **Fade In et Adobe Story** : images **hébergées par leurs sources** et intégrées ici par liens externes, **sans copie binaire dans le dépôt**. Les propriétaires conservent leurs droits ; l'affichage dépend de la disponibilité des URL d'origine.
 - Ne pas reproduire l'interface à l'identique ni utiliser ces images dans le produit final. Pour une distribution publique, revoir la politique d'usage des captures et éventuellement remplacer les images par des captures autorisées ou des maquettes originales.
 - Les liens de référence peuvent devenir indisponibles ; leur provenance est conservée pour faciliter le remplacement.
