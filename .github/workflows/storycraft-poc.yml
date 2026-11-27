@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      # The workspace and three standalone spikes fill the runner's disk (ld dies with SIGBUS).
+      # The workspace and four standalone spikes fill the runner's disk (ld dies with SIGBUS).
       - name: Free disk space
         if: runner.os == 'Linux'
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -71,6 +71,7 @@ jobs:
             poc/scriptcraft-probe
             poc/project-spike
             poc/undo-spike
+            poc/ai-spike
       # --workspace picks up every crate added later (e.g. crates/storycraft-corpus).
       - name: Build everything (apps, tests, examples)
         run: cargo build --locked --workspace --all-targets
@@ -84,3 +85,5 @@ jobs:
         run: cargo test --locked --manifest-path poc/project-spike/Cargo.toml
       - name: Test the cross-store undo spike (ADR-004)
         run: cargo test --locked --manifest-path poc/undo-spike/Cargo.toml
+      - name: Test the AI provider spike (ADR-005)
+        run: cargo test --locked --manifest-path poc/ai-spike/Cargo.toml
