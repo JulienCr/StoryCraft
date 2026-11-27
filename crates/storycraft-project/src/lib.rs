@@ -1,0 +1,39 @@
+//! StoryCraft project package: the `<Name>.storycraft/` folder, its SQLite sidecar and the save
+//! protocol that keeps text, identity and side stores consistent (ADR-003, storage half of ADR-004).
+//!
+//! Open a package, call [`Project::recover`], then [`Project::save`]. Writes before recovery are refused.
+
+pub mod assets;
+pub mod autosave;
+pub mod backup;
+mod error;
+mod fault;
+#[cfg(feature = "fault-injection")]
+mod fault_fs;
+pub mod identity;
+pub mod ids;
+mod manifest;
+mod project;
+mod save;
+pub mod schema;
+pub mod side;
+
+pub use assets::{AssetInfo, AssetMeta, AssetProblem};
+pub use autosave::{AutosaveRecord, FoundAutosave};
+pub use backup::BackupPolicy;
+pub use error::{Error, Result};
+pub use fault::Step;
+#[cfg(feature = "fault-injection")]
+pub use fault::{Fault, FaultMode, MigrationFault};
+pub use identity::{AmbiguityRow, BlockRow, IdentityEvent, IdentityRows, RetireReason, StoredEvent, StoredTombstone, TombstoneRow};
+pub use ids::validate_rel_path;
+pub use manifest::{AppStamp, FORMAT_VERSION, Manifest, ManifestDoc};
+pub use project::{DB_FILE, DocInfo, DocState, Limits, MANIFEST_FILE, OpenOptions, Project};
+pub use save::{ExternalState, PendingSave, RecoveryAction, RecoveryReport, RevisionRecord, SaveOptions, SaveOutcome, SaveRequest, pristine_rel};
+pub use side::{DerivedRow, SideClass, SideEffects, SidePatch};
+pub use storycraft_fs::sha256_hex;
+
+/// Milliseconds since the Unix epoch.
+pub(crate) fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}

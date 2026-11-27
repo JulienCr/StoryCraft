@@ -116,8 +116,8 @@ fn is_busy(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(5 | 32 | 33) if cfg!(windows))
 }
 
-/// Flush a directory entry (the rename) to stable storage.
-fn sync_dir(dir: &Path) -> io::Result<()> {
+/// Flush a directory entry (a rename or a new file) to stable storage.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         File::open(dir)?.sync_all()
@@ -167,6 +167,13 @@ fn stage(tmp: &Path, path: &Path, bytes: &[u8], old: Option<&fs::Metadata>) -> R
 /// Write `bytes` to `path`: temporary sibling, flush, atomic replace, directory flush. The target
 /// is never truncated in place; creating missing parent directories is the caller's business.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), WriteError> {
+    atomic_write_with(path, bytes, || Ok(()))
+}
+
+/// [`atomic_write`] with a last check: `before_replace` runs once the temporary file is flushed and
+/// right before it replaces the target. If it fails, the temporary is deleted, the target is
+/// untouched and its error is returned. Use it to re-verify that the target is still what the caller saw.
+pub fn atomic_write_with(path: &Path, bytes: &[u8], before_replace: impl FnOnce() -> Result<(), WriteError>) -> Result<(), WriteError> {
     let io_err = |source: io::Error| WriteError::Io { path: path.to_path_buf(), source };
     let old = fs::metadata(path).ok();
     if old.as_ref().is_some_and(|m| m.permissions().readonly()) {
@@ -178,6 +185,10 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), WriteError> {
         if !keep_tmp {
             let _ = fs::remove_file(&tmp);
         }
+        return Err(e);
+    }
+    if let Err(e) = before_replace() {
+        let _ = fs::remove_file(&tmp);
         return Err(e);
     }
     if let Err(e) = replace(&tmp, path) {
