@@ -1,0 +1,90 @@
+# 07 — Décisions, hypothèses ouvertes et gestion de la spec
+
+> [Index](README.md) · [Architecture](05-ARCHITECTURE.md) · [Jalons](06-DELIVERY-QUALITY.md)
+
+## 1. Décisions déjà prises
+
+| ID | Décision | Justification | État |
+| --- | --- | --- | --- |
+| **D-001** | StoryCraft = studio auteur natif Rust/egui, **sans Electron** | Performance, faible empreinte, contrôle local | Retenue |
+| **D-002** | Partir du **code ScriptCraft importé dans `main` avec historique Git** | L'éditeur/pagination existent déjà et sont testés en CI | **Implémentée pour le socle** |
+| **D-003** | Fountain = format ouvert du **texte** ; métadonnées riches séparées | Interopérabilité, pas de verrou propriétaire | Retenue |
+| **D-004** | SQLite + assets + manifest pour le **projet enrichi** | Liens durables, recherche, notes, versions | Orientation à valider par POC |
+| **D-005** | Identité persistante de scènes et blocs séparée de leur position | Réordonnancement, bible, notes et IA fiables | Invariant retenu |
+| **D-006** | IA **facultative** et toujours revue via diff | Confiance auteur, confidentialité et undo | Retenue |
+| **D-007** | **Bibliothèque dramaturgique originale** inspirée de différentes écoles | Souplesse d'analyse et respect des droits | Retenue |
+| **D-008** | Théâtre, cinéma, séries = profils sur cœur commun | Éviter des produits et modèles incohérents | Retenue |
+| **D-009** | Distinction texte / éditorial / mise en scène / production | Plusieurs interprétations de la même œuvre | Retenue |
+| **D-010** | `theatre-reader` reste indépendant et interopérable | Réutiliser son moteur TTS et son lecteur | Retenue |
+| **D-011** | `craft-libs` s'intègre de façon **sélective** | Décalage egui, risques de duplication | Retenue |
+| **D-012** | Pas de rebranding massif des crates `scriptcraft-*` pour l'instant | Simplifier les mises à jour upstream | Retenue |
+| **D-013** | Synchronisation amont via Git merge sur branche dédiée | Historique préservé, revue et tests | Retenue |
+
+Aucune des décisions ci-dessus ne signifie que chaque fonction mentionnée est déjà implémentée. **« Retenue » est une décision d'architecture/produit**, pas un statut de livraison.
+
+## 2. Hypothèses à valider avant leur réalisation
+
+| Question | Options raisonnables | Décision provisoire / expérience requise | Deadline logique |
+| --- | --- | --- | --- |
+| **Q-001 Identifiants** | Champs `Para`, registre annexe, hybride événementiel | Registre hors `Para` + commandes traçables en premier ; tests undo/collab | Avant E02 |
+| **Q-002 Édition source lossless** | CST lossless, patch minimal, double représentation | Tester patch minimal et parser lossless auxiliaire sans casser ScriptCraft | Avant E03 |
+| **Q-003 Projet** | Dossier `.storycraft/`, archive, document + sidecar | Dossier lisible et portable avec manifest + SQLite ; tester migrations | Avant E04 |
+| **Q-004 Undo transversal** | Snapshot entier, événements, transaction composite | Commandes avec patch compensatoire; tester scénario + bible dans même action | Avant E04 |
+| **Q-005 Bibliothèque de faits** | SQL relationnel strict, JSON structuré, graphe | Noyau SQL relations + JSON extensible, requêtes indexées | Avant E06 |
+| **Q-006 UI FR** | Catalogue i18n ScriptCraft, framework externe | Étendre le registre i18n amont, conserver architecture existante | Avant E05 |
+| **Q-007 Méthodes IA** | Fiches statiques, RAG, plugins | Fiches structurées originales en local ; RAG seulement si besoin réel | Avant E11 |
+| **Q-008 Providers IA** | OpenAI-compatible, `craft-ai`, API directes, local | Couche `AiProvider` isolée ; comparer latence/tool calling/coûts | Avant E09 |
+| **Q-009 Contrat theatre-reader** | Fichiers, CLI, service HTTP local, MCP | Export versionné Fountain + rôles ; choisir transport après POC | Avant E13 |
+| **Q-010 Séries** | Un dossier par épisode, base commune ou sous-projets | Projet = série et épisodes comme documents distincts | Avant E12 |
+| **Q-011 Collaboration** | Sync ScriptCraft existante, CRDT, serveur, révisions manuelles | Hors S1 ; attendre identité/sidecars stables | Avant E15 |
+| **Q-012 Dépendances Craft** | Eg ui 0.36, migration 0.37, widgets intégrés | Rester 0.36 à court terme ; comparaison après moteur stable | Après E04 |
+| **Q-013 Licence StoryCraft** | MIT/Apache comme amont, distribution propriétaire, autre | Conserver notices tierces ; choisir licence du code nouveau séparément | Avant publication |
+| **Q-014 Compatibilité théâtre** | Extensions Fountain, syntaxe spécifique, sidecars | Préserver Fountain standard autant que possible ; extensions documentées | Avant E05 |
+
+## 3. ADR à créer à l'implémentation
+
+Un ADR doit identifier le **problème**, les **options**, le **choix**, les **compromis**, les **tests probants** et les conséquences sur la compatibilité upstream. Liste initiale :
+
+- `ADR-001-document-identity.md` : IDs stables, historique et réparation d'ancres.
+- `ADR-002-lossless-fountain.md` : garanties de préservation du source et politique d'export.
+- `ADR-003-project-package.md` : structure locale, SQLite, assets et migrations.
+- `ADR-004-command-undo.md` : transaction entre texte et métadonnées.
+- `ADR-005-ai-providers-permissions.md` : consentement, clés et séparation des actions IA.
+- `ADR-006-theatre-reader-contract.md` : échanges de scènes/voix/notes.
+- `ADR-007-scriptcraft-upstream-policy.md` : modifications amont, merge et compatibilité.
+- `ADR-008-egui-craft-libs.md` : stratégie de migration et bénéfices mesurés.
+
+Ces fichiers sont des **travaux futurs** : ils ne sont pas prétendus présents.
+
+## 4. Règle de changement d'une exigence
+
+1. Proposer un changement avec IDs concernés (`UX-...`, `DATA-...` etc.).
+2. Vérifier impacts sur stockage, export, undo, sécurité, couches, compatibilité upstream et jalons.
+3. Renseigner tests et migrations exigés par le changement.
+4. Modifier la spec et, si architecture significative, produire un ADR.
+5. Lier PR GitHub, issue et test. **Ne pas modifier un contrat non compatible sans migration ou version de schéma**.
+
+## 5. Arbitrages explicitement exclus de cette spec
+
+- Un choix définitif de modèle IA, de fournisseur et de tarification : ces données sont volatiles et parfois contractuelles.
+- Un design UI pixel-perfect et ses assets ; les inspirations Fade In/Adobe Story ne sont pas des licences de reproduction d'interface.
+- Un algorithme définitif d'ancre/réassociation avant test du comportement ScriptCraft réel.
+- Une implémentation de serveur collaboratif ou de planification de production dès S1.
+- Des engagements commerciaux, calendaires ou budgétaires fictifs.
+- Une garantie de compatibilité bidirectionnelle FDX sur toutes les fonctions de Final Draft non vérifiées.
+
+## 6. Questions produit à confirmer ultérieurement
+
+- Préférence d'une interface à trois colonnes ou d'un inspecteur contextuel unique, et déclinaisons petits écrans.
+- Niveau exact de priorité entre analyse des dialogues, construction dramaturgique, répétition et storyboard après S1.
+- Si une série doit gérer plusieurs auteurs dès S2 (vs auteur solo d'abord).
+- Templates français officiels de théâtre à viser (lecture, édition, dépôt) et leurs modèles de droits.
+- Niveau d'intégration souhaitable avec ArtCraft, outils de storyboarding ou logiciels de régie externes.
+
+L'absence de réponse à ces questions **ne bloque pas** le développement S0/S1.
+
+## 7. Gouvernance de la version de référence
+
+La **spec v1.0** est la cible initiale de développement. Tout ajout non trivial doit créer une révision (v1.1, v2.0...) via PR. La validité technique d'une hypothèse est indiquée par une preuve de code/test/mesure, et non par la seule formulation d'une recommandation.
+
+**État factuel au 27/11/2026 :** PR #2 fusionnée, socle Rust intégré et CI de base positive. Les modules IA, bible et production restent des exigences futures.

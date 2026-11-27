@@ -88,3 +88,10 @@ Une commande `scriptdoctor.propose` sur une réplique renvoie une **proposition 
 - Code importé dans **une branche** ; pas encore fusionné avec la branche principale.
 
 Voir [étude ScriptCraft](03-SCRIPTCRAFT.md) et [stratégie de POC](04-STRATEGIE-POC.md).
+
+
+## Addendum — fusion dans `main`
+
+La [PR #2](https://github.com/JulienCr/StoryCraft/pull/2) a été **fusionnée le 27 novembre 2026** par commit `f6043f76147d88b28f3cd03847b2b295fdd87400`. Les vérifications GitHub Actions de la branche importée étaient vertes. Le texte historique de cette étude parle de la branche avant fusion : **l'état courant est celui de `main`**.
+
+La [spécification StoryCraft v1.0](../spec/README.md) est désormais la référence fonctionnelle et technique ; les notes de cette étude restent des constats d'import, pas un plan produit mis à jour.
