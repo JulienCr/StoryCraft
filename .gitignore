@@ -9,3 +9,6 @@
 
 /.target/
 /poc/scriptcraft-probe/target/
+
+# Agent worktrees (nested git repos)
+/.claude/worktrees/
