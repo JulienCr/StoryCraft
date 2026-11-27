@@ -1,0 +1,4 @@
+byte_identical: true
+source_lines: 20
+written_lines: 20
+--- diff (-source +written)

@@ -1,0 +1,26 @@
+byte_identical: false
+source_lines: 44
+written_lines: 28
+--- diff (-source +written)
+-3 /* Single-line boneyard before the first scene. */
+-4 
+-17 Léa lit [[note inline : vérifier le prénom]] la lettre.
++15 [[note inline : vérifier le prénom]]
++16 Léa lit la lettre.
+-20 
+-22 Ce n'est pas possible. /* boneyard inline dans une réplique */ Pas lui.
+-23 
+-24 /*
+-25 Boneyard multi-ligne :
+-26 une scène entière écartée.
+-27 
+-28 INT. CAVE - NUIT
+-29 
+-30 LÉA
+-31 Ceci ne doit pas apparaître.
+-32 */
++20 Ce n'est pas possible.  Pas lui.
+-38 ===
+-39 
+-44 /* Dernier boneyard, en fin de fichier. */
+-45 

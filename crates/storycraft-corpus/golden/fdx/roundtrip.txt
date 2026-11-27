@@ -1,0 +1,10 @@
+== film-en: semantic_equal=true
+== film-fr: semantic_equal=true
+== theatre-fr: semantic_equal=true
+== duplicates: semantic_equal=true
+== unicode: semantic_equal=true
+== boneyard-notes: semantic_equal=true
+== forced-elements: semantic_equal=true
+== whitespace: semantic_equal=true
+== poc-theatre-fr: semantic_equal=true
+== poc-reordered-fr: semantic_equal=true

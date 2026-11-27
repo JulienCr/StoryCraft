@@ -1,0 +1,18 @@
+== unclosed-boneyard
+title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
+paras: 2 | scenes: 1
+000 s0 SceneHeading INT. A - DAY
+001 s0 Action Avant.
+--- written
+INT. A - DAY
+
+Avant.
+== unclosed-note
+title: "" | credit: "" | author: "" | draftDate: "" | contact: ""
+paras: 2 | scenes: 1
+000 s0 SceneHeading INT. A - DAY
+001 s0 Action Avant
+--- written
+INT. A - DAY
+
+Avant

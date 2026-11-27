@@ -1,0 +1,44 @@
+Title: Annotations
+
+/* Single-line boneyard before the first scene. */
+
+# ACTE I
+
+= Synopsis de l'acte.
+
+## Séquence 1
+
+### Beat A
+
+INT. BUREAU - JOUR
+
+= Résumé de la scène : Léa découvre la lettre.
+
+Léa lit [[note inline : vérifier le prénom]] la lettre.
+
+[[Note sur sa propre ligne, avant le paragraphe suivant.]]
+
+LÉA
+Ce n'est pas possible. /* boneyard inline dans une réplique */ Pas lui.
+
+/*
+Boneyard multi-ligne :
+une scène entière écartée.
+
+INT. CAVE - NUIT
+
+LÉA
+Ceci ne doit pas apparaître.
+*/
+
+EXT. RUE - NUIT
+
+Léa court.
+
+===
+
+INT. GARE - AUBE
+
+Un train part.
+
+/* Dernier boneyard, en fin de fichier. */

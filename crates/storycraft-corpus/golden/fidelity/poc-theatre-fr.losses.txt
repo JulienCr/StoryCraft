@@ -1,0 +1,6 @@
+byte_identical: false
+source_lines: 22
+written_lines: 20
+--- diff (-source +written)
+-14 /* BONEYARD_SENTINEL: private research note, must not be silently lost. */
+-15 

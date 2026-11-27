@@ -1,0 +1,16 @@
+title: "Unicode œuvre" | credit: "" | author: "" | draftDate: "" | contact: ""
+paras: 14 | scenes: 2
+000 s0 SceneHeading INT. CAFÉ DES ÆTHERS - JOUR
+001 s0 Action Cœur, œuvre, Æsop, ﬁn, ﬂeur : ligatures et accents (à é è ê ë î ï ô ù û ç).
+002 s0 Character ÉLÉONORE
+003 s0 Dialogue «\u{00A0}Bonjour, ça va ?\u{202F}» demande-t-elle.
+004 s0 Character RENÉ
+005 s0 Dialogue «\u{00A0}Très bien\u{00A0}» — dit-il — «\u{202F}et vous ?\u{202F}»
+006 s0 Character ÉLÉONORE
+007 s0 Dialogue L’apostrophe typographique ’ et les guillemets «\u{00A0}simples\u{202F}» avec espaces insécables.
+008 s1 SceneHeading INT. RUE - NUIT
+009 s1 Action Émoji simple : 😀 et drapeau 🇫🇷 et famille 👨\u{200D}👩\u{200D}👧 (séquence ZWJ).
+010 s1 Character RENÉ
+011 s1 Dialogue Lettre décomposée : e\u{0301} et n\u{0303} et a\u{030A}.
+012 s1 Character ÉLÉONORE
+013 s1 Dialogue Tout va bien 👍🏽 maintenant.

@@ -1,0 +1,22 @@
+[package]
+name = "storycraft-corpus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "StoryCraft non-regression corpus: fixtures, golden tests and performance baseline over the ScriptCraft engine"
+
+[lints]
+workspace = true
+
+[dependencies]
+scriptcraft-doc = { workspace = true }
+
+[dev-dependencies]
+scriptcraft-fountain = { workspace = true }
+scriptcraft-fdx = { workspace = true }
+scriptcraft-layout = { workspace = true }
+scriptcraft-pdf = { workspace = true }
+scriptcraft-engine = { workspace = true }
+serde_json = { workspace = true }

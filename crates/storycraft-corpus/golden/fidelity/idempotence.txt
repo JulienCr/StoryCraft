@@ -1,0 +1,10 @@
+== film-en: idempotent=true
+== film-fr: idempotent=true
+== theatre-fr: idempotent=true
+== duplicates: idempotent=true
+== unicode: idempotent=true
+== boneyard-notes: idempotent=true
+== forced-elements: idempotent=true
+== whitespace: idempotent=true
+== poc-theatre-fr: idempotent=true
+== poc-reordered-fr: idempotent=true

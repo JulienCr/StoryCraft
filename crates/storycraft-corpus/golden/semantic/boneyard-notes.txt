@@ -1,0 +1,16 @@
+title: "Annotations" | credit: "" | author: "" | draftDate: "" | contact: ""
+paras: 8 | scenes: 3
+000 s0 SceneHeading INT. BUREAU - JOUR
+      structure Act ACTE I | summary Synopsis de l'acte.
+      structure Sequence Séquence 1 | summary 
+      structure Section Beat A | summary 
+      summary Résumé de la scène : Léa découvre la lettre.
+001 s0 Action Léa lit la lettre.
+      note 9..9 note inline : vérifier le prénom
+002 s0 Character LÉA
+      note 0..0 Note sur sa propre ligne, avant le paragraphe suivant.
+003 s0 Dialogue Ce n'est pas possible.  Pas lui.
+004 s1 SceneHeading EXT. RUE - NUIT
+005 s1 Action Léa court.
+006 s2 SceneHeading INT. GARE - AUBE
+007 s2 Action Un train part.
