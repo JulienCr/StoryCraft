@@ -68,11 +68,13 @@ Variante sombre de A-01 : surfaces graphite, accent indigo éclairci, page en pa
 - Notes, sources et scores sont fictifs ; « Le Bal des masques » est un contenu de démonstration.
 - Textes parfois approximatifs, alignements non garantis, aucun comportement : rien ne vaut contrat d'implémentation.
 
-## Pistes non retenues mais réutilisables, à décider plus tard
+## Greffes retenues (arbitrage du 2026-11-27)
 
-Rien ci-dessous n'est décidé.
-- **Depuis B** : diff IA en ligne dans la page, et palette de commandes Ctrl+K.
-- **Depuis C, profil théâtre uniquement** : ruban actes/scènes, colonne Distribution, matrice « Qui est en scène ? ».
+Quatre greffes sur la direction A. Les maquettes B et C restent hors dépôt (`D:\StoryCraft-captures\ui-pistes-2026-11-27\`).
+- **Diff IA dans la page** (greffe de B, maquette `D:\StoryCraft-captures\ui-pistes-2026-11-27\B-04-ia-diff.png`) : la proposition s'affiche sous la réplique concernée avec Accepter / Refuser / Variante suivante. Les sources restent citées dans l'inspecteur ; l'onglet IA garde l'historique. Pour SC-020.
+- **Palette de commandes Ctrl+K dès SC-011** (maquette B-06) : recherche floue sur le catalogue de commandes existant (`engine.commands`), libellés français.
+- **Vues théâtre de C, profil Théâtre uniquement, masquables** : ruban actes/scènes avec rôles présents, colonne Distribution, matrice « Qui est en scène ? ». Pour SC-012.
+- **Panneau « Liens à vérifier »** : n'afficher que les ambiguïtés qui portent un lien (notes, ancres, fiches liées), avec un compteur des autres blocs ambigus qui reçoivent simplement un nouvel identifiant. Pour SC-005b.
 
 ## Provenance
 
