@@ -1,6 +1,7 @@
 //! Autosave outside the package (ADR-003 section 13): the payload of a save plus the revision it was built on.
 //!
-//! File layout: magic line, 8-byte big-endian header length, JSON header (with the text's length and SHA-256), then the raw text bytes.
+//! File layout: magic line, 8-byte big-endian header length, JSON header (with the length and SHA-256 of the
+//! text and of the optional extra payload), the raw text bytes, then the extra bytes.
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,8 @@ use crate::save::SaveRequest;
 use crate::side::SideEffects;
 
 const MAGIC: &[u8] = b"STORYCRAFT-AUTOSAVE-1\n";
+/// A file with an extra payload: a reader that predates the payload refuses it instead of misreading the text.
+const MAGIC_EXTRA: &[u8] = b"STORYCRAFT-AUTOSAVE-2\n";
 
 /// What an autosave holds: exactly the payload of `save`, plus where it was built from.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +27,8 @@ pub struct AutosaveRecord {
     pub base_revision: i64,
     pub base_sha256: Option<String>,
     pub request: SaveRequest,
+    /// Opaque bytes the caller keeps beside the text (empty: none). The package never reads them.
+    pub extra: Vec<u8>,
 }
 
 /// An autosave read back, with whether the document moved on since it was written.
@@ -44,6 +49,10 @@ struct Header {
     side: SideEffects,
     text_len: u64,
     text_sha256: String,
+    #[serde(default)]
+    extra_len: u64,
+    #[serde(default)]
+    extra_sha256: Option<String>,
 }
 
 /// `<data_dir>/recovery/<project_id>/<doc_id>.autosave`
@@ -63,12 +72,15 @@ pub fn write(data_dir: &Path, rec: &AutosaveRecord) -> Result<()> {
         side: rec.request.side.clone(),
         text_len: rec.request.text.len() as u64,
         text_sha256: sha256_hex(&rec.request.text),
+        extra_len: rec.extra.len() as u64,
+        extra_sha256: (!rec.extra.is_empty()).then(|| sha256_hex(&rec.extra)),
     })?;
-    let mut bytes = Vec::with_capacity(MAGIC.len() + 8 + header.len() + rec.request.text.len());
-    bytes.extend_from_slice(MAGIC);
+    let mut bytes = Vec::with_capacity(MAGIC_EXTRA.len() + 8 + header.len() + rec.request.text.len() + rec.extra.len());
+    bytes.extend_from_slice(if rec.extra.is_empty() { MAGIC } else { MAGIC_EXTRA });
     bytes.extend_from_slice(&(header.len() as u64).to_be_bytes());
     bytes.extend_from_slice(&header);
     bytes.extend_from_slice(&rec.request.text);
+    bytes.extend_from_slice(&rec.extra);
     let dest = path(data_dir, &rec.project_id, &rec.doc_id);
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir)?;
@@ -87,13 +99,23 @@ pub fn read(data_dir: &Path, project_id: &str, doc_id: &str) -> Result<Option<Au
         Err(e) => return Err(e.into()),
     };
     let corrupt = || Error::Corrupt("autosave file is truncated or not an autosave".into());
-    let rest = bytes.strip_prefix(MAGIC).ok_or_else(corrupt)?;
+    let (rest, has_extra) = match bytes.strip_prefix(MAGIC_EXTRA) {
+        Some(r) => (r, true),
+        None => (bytes.strip_prefix(MAGIC).ok_or_else(corrupt)?, false),
+    };
     let (len, rest) = rest.split_at_checked(8).ok_or_else(corrupt)?;
     let len = u64::from_be_bytes(len.try_into().map_err(|_| corrupt())?);
     let len = usize::try_from(len).map_err(|_| corrupt())?;
-    let (header, text) = rest.split_at_checked(len).ok_or_else(corrupt)?;
+    let (header, body) = rest.split_at_checked(len).ok_or_else(corrupt)?;
     let h: Header = serde_json::from_slice(header).map_err(|_| corrupt())?;
-    if u64::try_from(text.len()).ok() != Some(h.text_len) || sha256_hex(text) != h.text_sha256 {
+    let text_len = usize::try_from(h.text_len).map_err(|_| corrupt())?;
+    let (text, extra) = body.split_at_checked(text_len).ok_or_else(corrupt)?;
+    let extra_ok = if has_extra {
+        u64::try_from(extra.len()).ok() == Some(h.extra_len) && h.extra_sha256.as_deref() == Some(sha256_hex(extra).as_str())
+    } else {
+        extra.is_empty() && h.extra_len == 0
+    };
+    if sha256_hex(text) != h.text_sha256 || !extra_ok {
         return Err(corrupt());
     }
     if h.project_id != project_id || h.doc_id != doc_id {
@@ -105,6 +127,7 @@ pub fn read(data_dir: &Path, project_id: &str, doc_id: &str) -> Result<Option<Au
         base_revision: h.base_revision,
         base_sha256: h.base_sha256,
         request: SaveRequest { text: text.to_vec(), identity: h.identity, side: h.side },
+        extra: extra.to_vec(),
     }))
 }
 
@@ -126,7 +149,16 @@ impl Project {
 
     /// Write the autosave of `doc_id`, built on the document's current revision.
     pub fn write_autosave(&self, doc_id: &str, req: &SaveRequest) -> Result<()> {
+        self.write_autosave_with(doc_id, req, &[])
+    }
+
+    /// [`Project::write_autosave`] with `extra` bytes kept beside the text and read back as `AutosaveRecord::extra`.
+    /// Refused above the document text cap (`Limits::max_text_bytes`).
+    pub fn write_autosave_with(&self, doc_id: &str, req: &SaveRequest, extra: &[u8]) -> Result<()> {
         self.ensure_writable()?;
+        if extra.len() > self.limits.max_text_bytes {
+            return Err(Error::TooLarge { what: "autosave payload", size: extra.len() as u64, max: self.limits.max_text_bytes as u64 });
+        }
         let state = self.doc_state(doc_id)?;
         let rec = AutosaveRecord {
             project_id: self.project_id().to_string(),
@@ -134,6 +166,7 @@ impl Project {
             base_revision: state.revision,
             base_sha256: state.text_sha256,
             request: req.clone(),
+            extra: extra.to_vec(),
         };
         write(self.autosave_root()?, &rec)
     }

@@ -52,6 +52,7 @@ fn an_autosave_built_on_an_older_revision_is_flagged_stale() {
         base_revision: 1,
         base_sha256: Some(storycraft_project::sha256_hex(&old_text())),
         request: unsaved_edit(),
+        extra: Vec::new(),
     };
     autosave::write(data.path(), &record).unwrap();
     assert!(p.read_autosave(DOC).unwrap().unwrap().stale, "revision 1 was the base, the document is at 2");
@@ -84,6 +85,40 @@ fn a_truncated_autosave_is_reported_not_trusted() {
     assert!(matches!(p.read_autosave(DOC).unwrap_err(), Error::Corrupt(_)), "a flipped byte");
     assert!(p.discard_autosave(DOC).unwrap());
     assert!(!p.discard_autosave(DOC).unwrap());
+}
+
+#[test]
+fn an_extra_payload_travels_with_the_text_and_is_never_trusted_short_or_altered() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let mut p = seeded(dir.path());
+    p.set_autosave_dir(data.path());
+    p.write_autosave_with(DOC, &unsaved_edit(), b"{\"native\":true}").unwrap();
+    let found = p.read_autosave(DOC).unwrap().unwrap();
+    assert_eq!(found.record.extra, b"{\"native\":true}");
+    assert_eq!(found.record.request.text, unsaved_edit().text, "the text is the same with or without a payload");
+
+    let file = autosave::path(data.path(), "proj-1", DOC);
+    let whole = fs::read(&file).unwrap();
+    let extra_start = whole.len() - found.record.extra.len();
+    for cut in [extra_start, extra_start + 1, whole.len() - 1] {
+        fs::write(&file, &whole[..cut]).unwrap();
+        assert!(matches!(p.read_autosave(DOC).unwrap_err(), Error::Corrupt(_)), "cut at {cut}");
+    }
+    let mut flipped = whole.clone();
+    *flipped.last_mut().unwrap() ^= 1;
+    fs::write(&file, &flipped).unwrap();
+    assert!(matches!(p.read_autosave(DOC).unwrap_err(), Error::Corrupt(_)), "a flipped payload byte");
+    fs::write(&file, &whole).unwrap();
+    assert!(p.read_autosave(DOC).unwrap().is_some());
+
+    p.write_autosave(DOC, &unsaved_edit()).unwrap();
+    assert!(p.read_autosave(DOC).unwrap().unwrap().record.extra.is_empty(), "a plain autosave carries no payload");
+
+    let mut limits = p.limits();
+    limits.max_text_bytes = 8;
+    p.set_limits(limits);
+    assert!(matches!(p.write_autosave_with(DOC, &unsaved_edit(), &[0u8; 9]), Err(Error::TooLarge { .. })), "the payload is capped like the text");
 }
 
 #[test]

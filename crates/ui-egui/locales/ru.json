@@ -134,6 +134,8 @@
   "Keep it": "Keep it",
   "Keep the file on disk": "Keep the file on disk",
   "Keeping the file as it is on disk first puts the text of the interrupted save in the project's backups folder.": "Keeping the file as it is on disk first puts the text of the interrupted save in the project's backups folder.",
+  "The window then shows the file as it is on disk. The edits you made since are kept in the same folder.": "The window then shows the file as it is on disk. The edits you made since are kept in the same folder.",
+  "They include {list}, which a .fountain file cannot keep. Saving will ask before dropping them.": "They include {list}, which a .fountain file cannot keep. Saving will ask before dropping them.",
   "LOCATIONS": "ЛОКАЦИИ",
   "Language": "Язык",
   "Latin-1 (ISO 8859-1)": "Latin-1 (ISO 8859-1)",

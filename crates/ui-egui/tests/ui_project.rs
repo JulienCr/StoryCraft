@@ -109,6 +109,31 @@ fn an_autosave_left_by_a_crash_is_offered_and_restored_with_a_click() {
 }
 
 #[test]
+fn an_autosave_with_native_only_data_is_offered_and_says_a_fountain_file_cannot_keep_it() {
+    let dir = scratch("native");
+    let (mut h, root) = project_window(&dir);
+    let app = h.state_mut();
+    let dialogue = app.session.script.paras.iter().position(|p| p.element == scriptcraft_doc::Element::Dialogue).unwrap();
+    app.session.sel = scriptcraft_engine::Selection::caret(scriptcraft_doc::Pos::new(dialogue, 0));
+    app.execute("alt.add", json!({"text": "Is it still night?"})).unwrap();
+    let text_on_disk = std::fs::read(root.join("scripts/night.fountain")).unwrap();
+    h.state_mut().execute("project.autosave", json!({})).unwrap();
+    drop(h);
+
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    assert_eq!(std::fs::read(root.join("scripts/night.fountain")).unwrap(), text_on_disk);
+    assert_eq!(buttons(&h), ["Restore them", "Discard them", "Decide later"]);
+    h.get_by_label_contains("1 alternate line, which a .fountain file cannot keep");
+    h.get_by_label("Restore them").click();
+    step(&mut h, 3);
+    assert!(h.state().session.script.paras.iter().any(|p| p.alternates.iter().any(|a| a.text == "Is it still night?")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn deciding_later_keeps_the_autosave_and_never_overwrites_it() {
     let dir = scratch("later");
     let (mut h, root) = project_window(&dir);
@@ -168,6 +193,34 @@ fn a_busy_script_asks_to_try_again() {
     fountain_dialogs::answer(h.state_mut(), 0);
     assert!(!h.state().session.dirty);
     assert!(std::fs::read_to_string(&script).unwrap().contains("BUSY"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(windows)]
+#[test]
+fn keeping_the_file_on_disk_after_a_diverged_save_reloads_it_and_lets_the_next_save_through() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = scratch("diverged");
+    let (mut h, root) = project_window(&dir);
+    type_end(h.state_mut(), " OURS");
+    let script = root.join("scripts/night.fountain");
+    let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&script).unwrap();
+    assert!(h.state_mut().execute("ui.save", json!({})).is_err());
+    drop(held);
+    std::fs::write(&script, "Written by someone else.\n").unwrap();
+    assert!(h.state_mut().execute("ui.save", json!({})).is_err());
+    step(&mut h, 3);
+    assert_eq!(buttons(&h), ["Keep the file on disk", "Cancel"]);
+    h.get_by_label("Keep the file on disk").click();
+    step(&mut h, 3);
+    assert!(buttons(&h).is_empty(), "the dialog is gone: the choice took effect");
+    assert_eq!(h.state().session.script.paras[0].text, "Written by someone else.");
+    assert!(!h.state().session.dirty);
+    assert!(h.state().status_message().unwrap_or("").contains("backups"), "{:?}", h.state().status_message());
+
+    type_end(h.state_mut(), " Then us.");
+    h.state_mut().execute("ui.save", json!({})).unwrap();
+    assert!(std::fs::read_to_string(&script).unwrap().contains("Then us."));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

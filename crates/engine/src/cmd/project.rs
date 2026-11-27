@@ -17,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"path": "<folder>/<Name>.storycraft", "name": string, "allowLossy": bool, "allowNative": bool, "convertTo": "utf-8"} copies the open script into the new project (the original file is not touched)"#)
             .pure(),
         CommandSpec::new("project.save", "Save Project", "File", pf::save)
-            .params(r#"{"allowLossy": bool, "allowNative": bool, "convertTo": "utf-8", "overwriteExternal": bool, "retry": bool}"#)
+            .params(r#"{"allowLossy": bool, "allowNative": bool, "convertTo": "utf-8", "overwriteExternal": bool, "retry": bool, "keepDiskFile": bool (after a diverged interrupted save: keep and reload the disk file)}"#)
             .pure(),
         CommandSpec::new("project.close", "Close Project", "File", pf::close)
             .params(r#"{"discardAutosave": bool} (unsaved changes are given up when true)"#)

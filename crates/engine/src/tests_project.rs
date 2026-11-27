@@ -504,6 +504,46 @@ fn a_diverged_journal_is_reported_and_resolved_only_by_keeping_the_disk_file() {
     assert!(std::fs::read_to_string(kept).unwrap().contains("OURS"), "{copy}");
 }
 
+#[test]
+fn keeping_the_file_on_disk_resolves_a_diverged_save_inside_the_same_session() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    let (script_path, doc) = (root.join("scripts/story.fountain"), link(&s).doc_id());
+    type_at(&mut s, 1, " OURS");
+    link(&s).with_project(|p| p.inject_fault(Some(Fault { at: Step::JournalCommitted, mode: FaultMode::Error })));
+    assert!(s.run("file.save", &json!({})).is_err());
+    type_at(&mut s, 1, " LATER");
+    let theirs = "Written by someone else.\n\nAnd a second block.\n";
+    std::fs::write(&script_path, theirs).unwrap();
+
+    assert!(s.run("file.save", &json!({})).is_err());
+    assert!(matches!(pending(&s), Pending::ProjectDiverged { .. }));
+    assert_eq!(std::fs::read_to_string(&script_path).unwrap(), theirs, "nothing is written until the author chooses");
+
+    let kept = run(&mut s, "file.save", json!({"keepDiskFile": true}));
+    assert_eq!(std::fs::read_to_string(&script_path).unwrap(), theirs, "the disk version stays");
+    assert_eq!(s.script.paras.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["Written by someone else.", "And a second block."]);
+    assert!(!s.dirty && s.pending.is_none());
+    let copy = PathBuf::from(kept["interruptedSave"].as_str().expect("the copy of the journaled text is reported"));
+    assert!(copy.starts_with(root.join("backups/diverged")) && std::fs::read_to_string(&copy).unwrap().contains("OURS"));
+    let later = PathBuf::from(kept["sessionText"].as_str().expect("edits typed after the interrupted save are kept too"));
+    assert!(later.starts_with(root.join("backups/diverged")) && std::fs::read_to_string(&later).unwrap().contains("OURS LATER"));
+    assert!(s.status.contains("backups"), "{}", s.status);
+
+    type_at(&mut s, 0, " Then us.");
+    let saved = run(&mut s, "file.save", json!({}));
+    assert_eq!(saved["written"], true, "the next save is built on the revision the disk version was adopted at");
+    assert!(std::fs::read_to_string(&script_path).unwrap().starts_with("Written by someone else. Then us."));
+    assert_eq!(store(&root).doc_state(&doc).unwrap().revision, 2);
+    let want = ids(&s.script);
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+    let again = reopen(d.path(), &root);
+    assert_eq!(ids(&again.script), want);
+    assert!(link(&again).take_notes().is_empty());
+}
+
 #[cfg(windows)]
 #[test]
 fn a_script_held_by_another_program_asks_to_retry_and_loses_nothing() {
@@ -653,4 +693,58 @@ fn ids_are_never_mapped_by_position_when_the_content_differs() {
             assert_eq!(owner.text.trim(), read.paras[j].text.trim(), "id {id:?} landed on a block with other content");
         }
     }
+}
+
+/// An alternate line on the first dialogue and a production tag on the first words; the text is untouched.
+fn add_native_only_data(s: &mut Session) {
+    s.sel = Selection::caret(Pos::new(4, 0));
+    run(s, "alt.add", json!({"text": "Good morning."}));
+    run(s, "tag.add", json!({"category": "Props", "anchor": {"para": 1, "off": 0}, "focus": {"para": 1, "off": 4}}));
+}
+
+#[test]
+fn an_autosave_restores_native_only_data_that_a_crash_would_have_lost() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    add_native_only_data(&mut s);
+    let text_on_disk = std::fs::read(root.join("scripts/story.fountain")).unwrap();
+    assert_eq!(run(&mut s, "project.autosave", json!({}))["written"], true);
+    let before = s.script.clone();
+    let native = storycraft_fountain_src::native_fields(&before);
+    assert!((native.alternates, native.production_tags) == (1, 1), "{native:?}");
+    drop(s);
+    assert_eq!(std::fs::read(root.join("scripts/story.fountain")).unwrap(), text_on_disk);
+
+    let mut s = reopen(d.path(), &root);
+    let offer = link(&s).autosave_offer().expect("a native-only change is still offered after a crash");
+    assert_eq!(offer.native, native, "the offer says what a .fountain save cannot keep");
+    run(&mut s, "project.restoreAutosave", json!({}));
+    assert_eq!(s.script, before, "content and ids are those of the session that crashed");
+    assert_eq!(ids(&s.script), ids(&before));
+    assert!(s.dirty);
+    let e = s.run("file.save", &json!({})).unwrap_err();
+    assert!(matches!(pending(&s), Pending::NativeFields { native: n, .. } if n == native), "saving still asks before dropping them: {e}");
+}
+
+#[test]
+fn an_autosave_restores_revision_marks_and_every_id_after_edits_too() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    run(&mut s, "revision.mode", json!({"on": true}));
+    type_at(&mut s, 1, " Again.");
+    add_native_only_data(&mut s);
+    s.sel = Selection::caret(Pos::new(7, 3));
+    run(&mut s, "text.enter", json!({}));
+    let native = storycraft_fountain_src::native_fields(&s.script);
+    assert!(native.revision_marks > 0 && native.alternates == 1 && native.production_tags == 1, "{native:?}");
+    run(&mut s, "project.autosave", json!({}));
+    let before = s.script.clone();
+    drop(s);
+
+    let mut s = reopen(d.path(), &root);
+    run(&mut s, "project.restoreAutosave", json!({}));
+    assert_eq!(s.script, before);
+    assert_eq!(ids(&s.script), ids(&before));
 }
