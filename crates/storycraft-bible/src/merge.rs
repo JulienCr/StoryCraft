@@ -129,8 +129,10 @@ impl Bible {
             match self.alias_row(key).filter(|r| r.character_id == *keep) {
                 Some(row) => edit.put(T_ALIAS, key, &AliasRow { character_id: absorb.into(), alias: row.alias.clone(), primary: *key == own_key })?,
                 None if *key == own_key => {
-                    let owner = self.alias_row(key).map_or_else(|| "nobody".to_string(), |r| r.character_id.clone());
-                    return Err(BibleError::AliasTaken { alias: gone.name.clone(), owner });
+                    return Err(match self.alias_row(key) {
+                        Some(r) => BibleError::AliasTaken { alias: gone.name.clone(), owner: r.character_id.clone() },
+                        None => BibleError::NameMissing { alias: gone.name.clone() },
+                    });
                 }
                 None => {
                     skipped.push(format!("name {key} no longer points at {keep}"));

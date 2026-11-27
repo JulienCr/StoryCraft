@@ -279,6 +279,20 @@ fn an_unmerge_refuses_when_the_reference_name_of_the_absorbed_sheet_was_taken() 
     assert!(matches!(&err, BibleError::AliasTaken { owner, .. } if owner == "c-marc"), "{err}");
 }
 
+#[test]
+fn an_unmerge_refuses_when_the_reference_name_of_the_absorbed_sheet_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clarisse_world(&mut p);
+    let plan = bible.plan_merge("c-clara", "c-clarisse", 1, None).unwrap();
+    commit(&mut p, &mut bible, plan.patches);
+    let patches = bible.remove_alias("c-clara", "Clarisse").unwrap();
+    commit(&mut p, &mut bible, patches);
+
+    let err = bible.plan_unmerge("c-clarisse").unwrap_err();
+    assert!(matches!(&err, BibleError::NameMissing { .. }), "{err}");
+}
+
 /// Change a row behind the bible's back, the way another session or a collaborator would.
 fn rewrite_row(p: &mut storycraft_project::Project, bible: &mut Bible, table: &str, id: &str, edit: impl FnOnce(&mut serde_json::Value)) {
     let current = p.side_row(table, id).unwrap().unwrap();
@@ -293,6 +307,8 @@ fn an_unmerge_leaves_a_name_that_was_given_to_someone_else_in_the_meantime() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = new_project(dir.path());
     let mut bible = clarisse_world(&mut p);
+    let patches = bible.add_alias("c-clarisse", "Clarie").unwrap();
+    commit(&mut p, &mut bible, patches);
     let plan = bible.plan_merge("c-clara", "c-clarisse", 1, None).unwrap();
     commit(&mut p, &mut bible, plan.patches);
     let patches = bible.remove_alias("c-clara", "Cla").unwrap();
@@ -307,6 +323,8 @@ fn an_unmerge_leaves_a_name_that_was_given_to_someone_else_in_the_meantime() {
     commit(&mut p, &mut later, undo_plan.patches);
     assert_eq!(later.resolve_cue("CLA").unwrap().id, "c-marc", "Marc keeps the name he was given");
     assert_eq!(later.resolve_cue("CLARISSE").unwrap().id, "c-clarisse");
+    assert_eq!(later.resolve_cue("CLARIE").unwrap().id, "c-clarisse", "the other alias comes back");
+    assert!(later.characters().any(|c| c.id == "c-clarisse" && c.aliases == ["Clarie"]), "only the untaken alias is kept");
     assert!(later.problems().is_empty(), "{:?}", later.problems());
 }
 

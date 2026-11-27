@@ -14,6 +14,9 @@ pub enum BibleError {
     /// The name or alias is already held, in the work, by another character.
     #[error("the name {alias:?} already belongs to character {owner}")]
     AliasTaken { alias: String, owner: String },
+    /// The name no longer belongs to anyone, where an operation needed it to still be held.
+    #[error("the name {alias:?} is no longer held by anyone")]
+    NameMissing { alias: String },
     #[error("{kind} {id} is deleted or merged: restore it first")]
     Retired { kind: &'static str, id: String },
     #[error("cannot go from {from:?} to {to:?}")]
