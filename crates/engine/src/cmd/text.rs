@@ -1,6 +1,6 @@
 //! Typing: insert, Enter, Tab, Backspace, Delete, with Final Draft-style element flow.
 
-use scriptcraft_doc::{Element, Para, Pos, next_boundary, prev_boundary};
+use scriptcraft_doc::{Element, Para, Pos, next_grapheme, prev_grapheme};
 use serde_json::Value;
 
 use super::{delete_selection, sel_result, set_caret};
@@ -162,7 +162,7 @@ fn backspace(s: &mut Session, _: &Value) -> CmdResult {
         s.script.para_mut(at.para)?.text.clear();
         set_caret(s, Pos::new(at.para, 0));
     } else if at.off > 0 {
-        let from = prev_boundary(&p.text, at.off);
+        let from = prev_grapheme(&p.text, at.off);
         let a = s.script.delete_range(Pos::new(at.para, from), at);
         set_caret(s, a);
     } else if at.para > 0 {
@@ -190,7 +190,7 @@ fn delete(s: &mut Session, _: &Value) -> CmdResult {
     let at = s.script.clamp(s.sel.focus);
     let Some(p) = s.script.para(at.para).cloned() else { return sel_result(s) };
     if at.off < p.text.len() {
-        let to = next_boundary(&p.text, at.off);
+        let to = next_grapheme(&p.text, at.off);
         let a = s.script.delete_range(at, Pos::new(at.para, to));
         set_caret(s, a);
     } else if at.para + 1 < s.script.paras.len() {

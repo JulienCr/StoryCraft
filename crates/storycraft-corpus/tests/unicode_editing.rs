@@ -105,9 +105,9 @@ fn offsets_inside_a_character_never_panic() {
     check("unicode/offsets-inside-chars.txt", &report);
 }
 
-/// Backspace removes one scalar value, not one grapheme cluster (characterization).
+/// Backspace removes one extended grapheme cluster, never a lone scalar of one.
 #[test]
-fn backspace_granularity_is_per_scalar() {
+fn backspace_granularity_is_per_grapheme() {
     let base = Session::new(unicode_script()).script;
     let mut report = String::new();
     for (para, p) in base.paras.iter().enumerate() {

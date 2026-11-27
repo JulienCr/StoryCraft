@@ -89,6 +89,23 @@ fn words() {
 }
 
 #[test]
+fn grapheme_boundaries() {
+    let fam = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    let t = format!("a{fam}e\u{301}\u{1F1EB}\u{1F1F7}");
+    let end = t.len();
+    assert_eq!(next_grapheme(&t, 0), 1);
+    assert_eq!(next_grapheme(&t, 1), 1 + fam.len());
+    assert_eq!(next_grapheme(&t, 1 + fam.len()), 1 + fam.len() + 3);
+    assert_eq!(next_grapheme(&t, end), end);
+    assert_eq!(prev_grapheme(&t, end), end - 8);
+    assert_eq!(prev_grapheme(&t, 1 + fam.len()), 1);
+    assert_eq!(prev_grapheme(&t, 1), 0);
+    assert_eq!(prev_grapheme(&t, 0), 0);
+    assert_eq!(prev_grapheme("", 0), 0);
+    assert_eq!(next_grapheme("", 0), 0);
+}
+
+#[test]
 fn json_round_trip() {
     let mut s = script();
     s.paras[0].summary = "Margo waits.".into();
