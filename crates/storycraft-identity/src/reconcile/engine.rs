@@ -14,7 +14,7 @@ use super::{
 use crate::ids::Fingerprint;
 
 /// Pairs below this content similarity are not even scored (a scene heading is the exception).
-const PAIR_FLOOR: f32 = 0.35;
+const PAIR_FLOOR: f32 = 0.25;
 /// Scoring rounds: each accepted pair gives its neighbours a better structure score.
 const MAX_ROUNDS: usize = 8;
 /// A block is a cut or a merge of at most this many parts.
@@ -25,6 +25,14 @@ const SEPARATOR_CHARS: u32 = 2;
 const CUT_SIMILARITY: f32 = 0.85;
 /// Two candidates whose content differs by less than this are told apart by structure only.
 const NEAR_CONTENT: f32 = 0.15;
+/// Verbatim twins are told apart by scene only when their scenes differ by this much of the
+/// saved scene's matched blocks and the loser's scene is explained by another saved scene:
+/// neighbours alone never decide between identical texts.
+const SCENE_SETTLES: f32 = 0.5;
+/// How far apart the parts of a cut block may land.
+const CUT_REACH: usize = 3;
+/// How much of a block two edited paragraphs side by side must cover to be its pieces.
+const CUT_RIVAL_SIMILARITY: f32 = 0.70;
 const EPS: f32 = 1e-6;
 
 const LEFT: u8 = 1;
@@ -55,6 +63,8 @@ struct Engine<'a> {
     candidates: Vec<Vec<usize>>,
     /// Texts that occur more than once on one side: never matched by elimination alone.
     repeated: HashSet<Key>,
+    /// Saved blocks that some edited paragraphs, side by side, look like the pieces of.
+    cut_rivals: HashSet<usize>,
 }
 
 pub(super) fn run(saved: &SavedMapping, explicit: &[Correspondence], new: &Script) -> Reconciliation {
@@ -72,6 +82,7 @@ pub(super) fn run(saved: &SavedMapping, explicit: &[Correspondence], new: &Scrip
         merges: Vec::new(),
         candidates: vec![Vec::new(); m],
         repeated: HashSet::new(),
+        cut_rivals: HashSet::new(),
     };
     e.explicit(explicit);
     e.exact();
@@ -169,6 +180,7 @@ impl Engine<'_> {
             *seen.entry(self.nkey(j)).or_default() += 1;
         }
         self.repeated.extend(seen.iter().filter(|(_, c)| **c > 1).map(|(k, _)| *k));
+        self.cut_rivals = self.find_cut_rivals();
         loop {
             let unique = self.unique_exact();
             if !self.anchored() && !unique {
@@ -190,16 +202,80 @@ impl Engine<'_> {
         let mut pairs: Vec<(usize, usize)> =
             groups.values().filter_map(|(os, ns)| if let ([i], [j]) = (os.as_slice(), ns.as_slice()) { Some((*i, *j)) } else { None }).collect();
         pairs.sort_unstable();
+        let old_keys: HashSet<Key> = groups.iter().filter(|(_, g)| !g.0.is_empty()).map(|(k, _)| *k).collect();
+        let edited: Vec<usize> = groups.iter().filter(|(k, _)| !old_keys.contains(*k)).flat_map(|(_, g)| g.1.iter().copied()).collect();
         let mut found = false;
         for (i, j) in pairs {
             let side = |step| self.corresponds(i, j, step);
             if self.repeated.contains(&self.okey(i)) && !(side(-1) || side(1)) {
                 continue;
             }
+            if self.cut_rivals.contains(&i) || self.outflanked(i, j, &edited) {
+                continue;
+            }
             self.assign(i, j, How::Exact);
             found = true;
         }
         found
+    }
+
+    /// The free saved blocks that two edited paragraphs within reach of each other could be the
+    /// two pieces of: together about as long, each shorter, and covering its bigrams.
+    fn find_cut_rivals(&self) -> HashSet<usize> {
+        let old_keys: HashSet<Key> = (0..self.n()).filter(|&i| self.free_o(i)).map(|i| self.okey(i)).collect();
+        let edited: Vec<usize> =
+            (0..self.m()).filter(|&j| self.free_n(j) && !self.new_sig[j].is_empty() && !old_keys.contains(&self.nkey(j))).collect();
+        let long = |i: usize| self.old[i].signature.chars() >= 2 * AFFIX_CHARS as u32;
+        let (mut by_prefix, mut by_suffix): (HashMap<u32, Vec<usize>>, HashMap<u32, Vec<usize>>) = (HashMap::new(), HashMap::new());
+        for i in (0..self.n()).filter(|&i| self.free_o(i) && long(i)) {
+            by_prefix.entry(self.old[i].signature.prefix()).or_default().push(i);
+            by_suffix.entry(self.old[i].signature.suffix()).or_default().push(i);
+        }
+        let mut out = HashSet::new();
+        for (a, &k1) in edited.iter().enumerate() {
+            for &k2 in edited[a + 1..].iter().take_while(|&&k| k <= k1 + CUT_REACH) {
+                let (s1, s2) = (&self.new_sig[k1], &self.new_sig[k2]);
+                let heads = by_prefix.get(&s1.prefix()).into_iter().flatten();
+                let tails = by_suffix.get(&s2.suffix()).into_iter().flatten();
+                for &i in heads.chain(tails) {
+                    let o = &self.old[i];
+                    let (long_chars, a_chars, b_chars) = (o.signature.chars(), s1.chars(), s2.chars());
+                    let pieces = a_chars * 20 < long_chars * 17 && b_chars * 20 < long_chars * 17 && (a_chars + b_chars) * 5 >= long_chars * 4;
+                    if pieces
+                        && o.kind == self.new_kind[k1]
+                        && o.kind == self.new_kind[k2]
+                        && o.signature.similarity_to_union(&[s1, s2]) + EPS >= CUT_RIVAL_SIMILARITY
+                    {
+                        out.insert(i);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether an edited paragraph resembling saved block `i` sits at least as well in its
+    /// place as the verbatim `j`: then `j` is a copy, or the edit is the block, and neither is
+    /// settled here. A paragraph whose own text no saved block has is `edited`.
+    fn outflanked(&self, i: usize, j: usize, edited: &[usize]) -> bool {
+        let here = self.anchoring(i, j);
+        let o = &self.old[i];
+        edited
+            .iter()
+            .filter(|&&k| k != j && self.new_kind[k] == o.kind && self.anchoring(i, k) >= here)
+            .any(|&k| o.signature.similarity(&self.new_sig[k]) + EPS >= MIN_CONTENT)
+    }
+
+    /// How many of the two outside neighbours of `j` read like those of `i`.
+    fn anchoring(&self, i: usize, j: usize) -> usize {
+        [-1isize, 1]
+            .into_iter()
+            .filter(|&step| match (i.checked_add_signed(step).filter(|&k| k < self.n()), j.checked_add_signed(step).filter(|&k| k < self.m())) {
+                (None, None) => true,
+                (Some(a), Some(b)) => self.o2n[a] == Some(b) || self.okey(a) == self.nkey(b),
+                _ => false,
+            })
+            .count()
     }
 
     /// Whether the neighbours of `i` and `j` on one side are matched to each other (or both
@@ -342,20 +418,34 @@ impl Engine<'_> {
             os.iter().for_each(|i| *used_o.entry(*i).or_default() += 1);
             ns.iter().for_each(|j| *used_n.entry(*j).or_default() += 1);
         }
-        for c in found {
+        let clear: Vec<Cut> = found
+            .into_iter()
+            .filter(|c| match c {
+                Cut::Split(i, js) => used_o[i] == 1 && js.iter().all(|j| used_n[j] == 1) && !self.has_rival(&[*i], js),
+                Cut::Merge(is, j) => used_n[j] == 1 && is.iter().all(|i| used_o[i] == 1) && !self.has_rival(is, &[*j]),
+            })
+            .collect();
+        for c in clear {
             match c {
-                Cut::Split(i, js) if used_o[&i] == 1 && js.iter().all(|j| used_n[j] == 1) => {
+                Cut::Split(i, js) => {
                     self.assign(i, js[0], How::Split);
                     self.splits.push((i, js));
                 }
-                Cut::Merge(is, j) if used_n[&j] == 1 && is.iter().all(|i| used_o[i] == 1) => {
+                Cut::Merge(is, j) => {
                     self.assign(is[0], j, How::Merged);
                     is[1..].iter().for_each(|&i| self.absorbed[i] = true);
                     self.merges.push((is, j));
                 }
-                _ => {}
             }
         }
+    }
+
+    /// Whether a free paragraph outside `js` also resembles one of the blocks `is`: a cut or a
+    /// join with a rival is a guess, left to scoring.
+    fn has_rival(&self, is: &[usize], js: &[usize]) -> bool {
+        (0..self.m()).filter(|k| self.free_n(*k) && !js.contains(k)).any(|k| {
+            is.iter().any(|&i| self.old[i].kind == self.new_kind[k] && self.old[i].signature.similarity(&self.new_sig[k]) + EPS >= PAIR_FLOOR)
+        })
     }
 
     /// Scene ordinals: 0 before the first heading, then 1, 2... from each heading on.
@@ -388,7 +478,7 @@ impl Engine<'_> {
         for _ in 0..MAX_ROUNDS {
             pairs.retain(|p| self.free_o(p.i) && self.free_n(p.j));
             let scored = self.score_pairs(&pairs, &o_scene, &n_scene);
-            let accepted = Self::clear_winners(&scored);
+            let accepted = self.clear_winners(&scored);
             if accepted.is_empty() {
                 break;
             }
@@ -440,20 +530,25 @@ impl Engine<'_> {
     /// The pairs that clear the threshold and beat every rival of either block. A rival whose
     /// content is nearly as good (a copy, an edit of a copy) is beaten on structure alone, and
     /// a neighbouring block that also resembles the other one (a cut, a join) is never beaten.
-    fn clear_winners(scored: &[Scored]) -> Vec<Scored> {
+    fn clear_winners(&self, scored: &[Scored]) -> Vec<Scored> {
         let (mut per_i, mut per_j): (HashMap<usize, Vec<usize>>, HashMap<usize, Vec<usize>>) = (HashMap::new(), HashMap::new());
         for (k, s) in scored.iter().enumerate() {
             per_i.entry(s.i).or_default().push(k);
             per_j.entry(s.j).or_default().push(k);
         }
+        let verbatim = |s: &Scored| s.content + EPS >= 1.0;
         let beats = |s: &Scored, r: &Scored| {
-            let beside = (r.i == s.i && r.j.abs_diff(s.j) == 1) || (r.j == s.j && r.i.abs_diff(s.i) == 1);
-            if beside && r.content + EPS >= PAIR_FLOOR {
-                false
-            } else if r.content + EPS < REVIEW_CONTENT {
+            let settled_in_place = || s.in_place() && !r.in_place() && s.structure - r.structure + EPS >= MARGIN;
+            let near = (s.content - r.content).abs() <= NEAR_CONTENT;
+            let twin_texts = (verbatim(s) || verbatim(r)) && s.content.min(r.content) + EPS >= REVIEW_CONTENT;
+            if r.content + EPS < PAIR_FLOOR {
                 true
-            } else if (s.content - r.content).abs() <= NEAR_CONTENT {
-                s.structure - r.structure + EPS >= MARGIN
+            } else if self.parts_of_one(s, r) {
+                settled_in_place()
+            } else if verbatim(s) && verbatim(r) {
+                r.elsewhere && s.share - r.share + EPS >= SCENE_SETTLES
+            } else if twin_texts || near {
+                settled_in_place()
             } else {
                 s.score - r.score + EPS >= MARGIN
             }
@@ -463,12 +558,19 @@ impl Engine<'_> {
             .enumerate()
             .filter(|&(k, s)| {
                 s.score + EPS >= MATCH_THRESHOLD
+                    && !self.cut_rivals.contains(&s.i)
                     && s.structure + EPS >= MIN_STRUCTURE
                     && s.content + EPS >= MIN_CONTENT
                     && per_i[&s.i].iter().chain(&per_j[&s.j]).filter(|&&o| o != k).all(|&o| beats(s, &scored[o]))
             })
             .map(|(_, s)| *s)
             .collect()
+    }
+
+    /// Whether the two pairs share a block and the paragraphs (or blocks) on the other side
+    /// are close: possibly the two pieces of a cut, or of a join.
+    fn parts_of_one(&self, s: &Scored, r: &Scored) -> bool {
+        (r.i == s.i && r.j != s.j && r.j.abs_diff(s.j) <= CUT_REACH) || (r.j == s.j && r.i != s.i && r.i.abs_diff(s.i) <= CUT_REACH)
     }
 
     /// Same-kind pairs worth scoring. All of them while that is cheap, else those near the
@@ -513,6 +615,10 @@ impl Engine<'_> {
             matched[o_scene[i]] += 1;
             *landed.entry((o_scene[i], n_scene[j])).or_default() += 1;
         }
+        let mut arrived: HashMap<usize, u32> = HashMap::new();
+        for (&(_, t), c) in &landed {
+            *arrived.entry(t).or_default() += c;
+        }
         let (n, m) = (self.n(), self.m());
         pairs
             .iter()
@@ -526,8 +632,12 @@ impl Engine<'_> {
                 let heading_follows =
                     p.content < MIN_CONTENT && self.new_kind[j] == Element::SceneHeading && total >= 2 && share + EPS >= HEADING_BODY_SHARE;
                 let content = if heading_follows { MIN_CONTENT } else { p.content };
+                // Most of the paragraph's scene came from another saved scene.
+                let from_here = landed.get(&(o_scene[i], n_scene[j])).copied().unwrap_or(0);
+                let arrivals = arrived.get(&n_scene[j]).copied().unwrap_or(0);
+                let elsewhere = arrivals > 0 && (arrivals - from_here) as f32 / arrivals as f32 >= 0.5;
                 let structure = WEIGHT_SCENE * share + WEIGHT_NEIGHBOURS * neighbours;
-                Scored { i, j, content, structure, score: WEIGHT_CONTENT * content + structure }
+                Scored { i, j, content, structure, full_neighbours: prev && next, share, elsewhere, score: WEIGHT_CONTENT * content + structure }
             })
             .collect()
     }
@@ -624,6 +734,12 @@ struct Pair {
     content: f32,
 }
 
+impl Scored {
+    fn in_place(&self) -> bool {
+        self.full_neighbours
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Scored {
     i: usize,
@@ -631,5 +747,10 @@ struct Scored {
     content: f32,
     /// The part of the score that does not come from the text.
     structure: f32,
+    /// Both outside neighbours of the block were matched to those of the paragraph.
+    full_neighbours: bool,
+    /// Share of the saved scene's matched blocks that landed in the paragraph's scene.
+    share: f32,
+    elsewhere: bool,
     score: f32,
 }

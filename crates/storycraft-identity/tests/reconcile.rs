@@ -246,3 +246,136 @@ fn a_stored_fingerprint_and_signature_come_back_as_they_were_saved() {
     assert_eq!(Fingerprint::parse("v1:xyz"), None);
     assert_eq!(Fingerprint::parse(&format!("v2:{}", "0".repeat(64))), None);
 }
+
+const A1: &str = "Clara coupe des oignons sous la lumière crue du néon, sans lever les yeux.";
+const A1_EDITED: &str = "Clara coupe des oignons sous la lumière crue du néon blafard, sans lever les yeux.";
+const A2: &str = "Marc range les assiettes une par une, en comptant les fêlures de la faïence.";
+const A3: &str = "Un chien aboie quelque part dehors pendant que la pluie tombe sur les toits.";
+
+/// Three scenes of one cue and one line each: CUISINE (A1), SALON (A2), CAVE (A3).
+fn probe_scenes() -> [String; 3] {
+    [
+        scene("CUISINE", A1, &[("CLARA", "Tu viens ? On t'attend depuis une heure déjà.")]),
+        scene("SALON", A2, &[("MARC", "Tu as vu l'heure qu'il est ?")]),
+        scene("CAVE", A3, &[("CLARA", "Personne ne répond ici.")]),
+    ]
+}
+
+fn ids_of(r: &storycraft_identity::Reconciliation, range: std::ops::Range<usize>) -> Vec<Option<BlockId>> {
+    r.blocks[range].iter().map(|b| b.id).collect()
+}
+
+#[test]
+fn a_verbatim_copy_elsewhere_never_takes_the_id_of_an_original_edited_in_place() {
+    let [a, b, c] = probe_scenes();
+    let (_, saved) = saved(&format!("{a}{b}{c}"));
+    let edited = a.replace(A1, A1_EDITED);
+    let salon_with_copy = format!("INT. SALON - JOUR\n\n{A1}\n\n{A2}\n\nMARC\nTu as vu l'heure qu'il est ?\n\n");
+    let r = reconcile(&saved, &[], &parse(&format!("{edited}{salon_with_copy}{c}")));
+    assert!(matches!(r.blocks[1].resolution, Resolution::Scored { .. }), "{:?}", r.blocks[1]);
+    assert_eq!(r.blocks[1].id, Some(id(1)));
+    assert_eq!((r.blocks[5].id, &r.blocks[5].resolution), (None, &Resolution::New), "the copy is a new paragraph");
+    assert!(r.review.is_empty());
+}
+
+#[test]
+fn a_verbatim_copy_beside_an_edited_original_leaves_both_ambiguous() {
+    let [a, b, c] = probe_scenes();
+    let (_, saved) = saved(&format!("{a}{b}{c}"));
+    let (head, tail) = a.split_once(&format!("{A1}\n\n")).expect("action");
+    for (label, pair) in [("after", [A1_EDITED, A1]), ("before", [A1, A1_EDITED])] {
+        let new = format!("{head}{}\n\n{}\n\n{tail}{b}{c}", pair[0], pair[1]);
+        let r = reconcile(&saved, &[], &parse(&new));
+        assert!(is_ambiguous(&r, 1) && is_ambiguous(&r, 2), "copy {label}: {:?}", &r.blocks[1..3]);
+        assert_eq!(r.review.iter().map(|x| (x.old, x.candidates.clone())).collect::<Vec<_>>(), vec![(id(1), vec![1, 2])], "copy {label}");
+        assert!(r.orphaned.is_empty());
+    }
+}
+
+#[test]
+fn an_original_edited_and_moved_while_its_verbatim_copy_stays_is_settled_by_placement() {
+    let [a, b, c] = probe_scenes();
+    let (_, saved) = saved(&format!("{a}{b}{c}"));
+    let moved = b.replacen("\n\n", &format!("\n\n{A1_EDITED}\n\n"), 1);
+    let r = reconcile(&saved, &[], &parse(&format!("{a}{moved}{c}")));
+    assert_eq!((r.blocks[1].id, &r.blocks[1].resolution), (Some(id(1)), &Resolution::Exact));
+    assert_eq!((r.blocks[5].id, &r.blocks[5].resolution), (None, &Resolution::New));
+}
+
+#[test]
+fn a_scene_pasted_above_itself_is_flagged_and_pasted_at_the_end_is_new() {
+    let [a, b, c] = probe_scenes();
+    let (_, saved) = saved(&format!("{a}{b}{c}"));
+    let n = parse(&a).paras.len();
+    let above = reconcile(&saved, &[], &parse(&format!("{a}{a}{b}{c}")));
+    assert!((0..2 * n).all(|j| is_ambiguous(&above, j)), "{:?}", &above.blocks[..2 * n]);
+    assert!(above.blocks[2 * n..].iter().all(|b| b.resolution == Resolution::Exact));
+    let end = reconcile(&saved, &[], &parse(&format!("{a}{b}{c}{a}")));
+    let total = end.blocks.len();
+    assert!(end.blocks[..total - n].iter().all(|b| b.resolution == Resolution::Exact));
+    assert!(end.blocks[total - n..].iter().all(|b| b.id.is_none() && b.resolution == Resolution::New));
+}
+
+#[test]
+fn identical_twin_scenes_reordered_are_flagged_and_never_swapped() {
+    let twin = scene("CUISINE", "Elle ouvre la fenêtre.", &[("CLARA", "Tu viens ?")]);
+    let tail = scene("CAVE", "Il descend l'escalier.", &[("MARC", "Personne.")]);
+    let n = parse(&twin).paras.len();
+    let m = parse(&tail).paras.len();
+    // T T tail -> T tail T, and T tail T -> T T tail.
+    for (before, after) in
+        [(format!("{twin}{twin}{tail}"), format!("{twin}{tail}{twin}")), (format!("{twin}{tail}{twin}"), format!("{twin}{twin}{tail}"))]
+    {
+        let (_, saved) = saved(&before);
+        let r = reconcile(&saved, &[], &parse(&after));
+        let twins_at: Vec<usize> = (0..r.blocks.len()).filter(|&j| r.blocks[j].resolution != Resolution::Exact).collect();
+        assert_eq!(twins_at.len(), 2 * n, "{:?}", r.blocks);
+        assert!(twins_at.iter().all(|&j| r.blocks[j].id.is_none()), "a twin took an id by position: {:?}", r.blocks);
+        assert!(!r.review.is_empty(), "the twins' ids must wait in review, not vanish");
+        assert!(r.blocks.iter().filter(|b| b.resolution == Resolution::Exact).count() == m);
+    }
+}
+
+#[test]
+fn identical_twin_scenes_with_the_tail_moved_above_them_lose_their_ids_but_never_swap() {
+    // Known recall loss (P3c): nothing links the twins to their old place.
+    let twin = scene("CUISINE", "Elle ouvre la fenêtre.", &[("CLARA", "Tu viens ?")]);
+    let tail = scene("CAVE", "Il descend l'escalier.", &[("MARC", "Personne.")]);
+    let n = parse(&twin).paras.len();
+    let (_, saved) = saved(&format!("{twin}{twin}{tail}"));
+    let r = reconcile(&saved, &[], &parse(&format!("{tail}{twin}{twin}")));
+    let m = parse(&tail).paras.len();
+    assert!(r.blocks[m..].iter().all(|b| b.id.is_none()));
+    assert_eq!(r.orphaned.len(), 2 * n);
+}
+
+#[test]
+fn identical_twin_scenes_left_where_they_are_keep_their_ids() {
+    let twin = scene("CUISINE", "Elle ouvre la fenêtre.", &[("CLARA", "Tu viens ?")]);
+    let tail = scene("CAVE", "Il descend l'escalier.", &[("MARC", "Personne.")]);
+    let src = format!("{twin}{twin}{tail}");
+    let (_, saved) = saved(&src);
+    let r = reconcile(&saved, &[], &parse(&src));
+    assert!(r.blocks.iter().enumerate().all(|(j, b)| b.resolution == Resolution::Exact && b.id == Some(id(j))));
+}
+
+#[test]
+fn a_block_rewritten_to_two_thirds_similarity_is_flagged_not_matched() {
+    let (_, saved) = saved(&two_scenes());
+    let rewritten = two_scenes().replace(ACTION_1, "Marc range les oignons sous la lumière du soir, sans oser lever la tête.");
+    let sim = storycraft_identity::Signature::of(ACTION_1)
+        .similarity(&storycraft_identity::Signature::of("Marc range les oignons sous la lumière du soir, sans oser lever la tête."));
+    assert!((0.66..0.69).contains(&sim), "the fixture sentence drifted: {sim}");
+    let r = reconcile(&saved, &[], &parse(&rewritten));
+    assert!(is_ambiguous(&r, 1), "{:?}", r.blocks[1]);
+    assert_eq!(ids_of(&r, 1..2), vec![None]);
+}
+
+#[test]
+fn a_block_edited_to_three_quarters_similarity_is_matched_in_place() {
+    let (_, saved) = saved(&two_scenes());
+    let edited = two_scenes().replace(ACTION_1, "Clara coupe des oignons sous la lumière du néon, sans plus rien dire.");
+    let r = reconcile(&saved, &[], &parse(&edited));
+    assert!(matches!(r.blocks[1].resolution, Resolution::Scored { .. }), "{:?}", r.blocks[1]);
+    assert_eq!(r.blocks[1].id, Some(id(1)));
+}

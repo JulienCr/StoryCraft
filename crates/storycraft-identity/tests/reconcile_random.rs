@@ -28,8 +28,16 @@ struct Stats {
     new_followed: usize,
     new_correct: usize,
     ambiguous_new: usize,
-    copy_swaps: usize,
-    twin_swaps: usize,
+    /// Ids given to a paragraph while the saved block's own successor, with other text, is still in the file.
+    swap_present: usize,
+    swap_present_identical: usize,
+    /// Of `swap_present`: the paragraph that took the id sits strictly better in the saved block's place.
+    swap_settled: usize,
+    swap_unsettled: usize,
+    /// Ids exchanged between paragraphs with identical text in a file that did not change at all.
+    permuted: usize,
+    /// Ids given to a copy or a twin of a block whose successor is gone from the file.
+    swap_gone: usize,
     exact_or_scored: usize,
 }
 
@@ -45,8 +53,12 @@ impl Stats {
         self.new_followed += o.new_followed;
         self.new_correct += o.new_correct;
         self.ambiguous_new += o.ambiguous_new;
-        self.copy_swaps += o.copy_swaps;
-        self.twin_swaps += o.twin_swaps;
+        self.swap_present += o.swap_present;
+        self.permuted += o.permuted;
+        self.swap_settled += o.swap_settled;
+        self.swap_unsettled += o.swap_unsettled;
+        self.swap_present_identical += o.swap_present_identical;
+        self.swap_gone += o.swap_gone;
         self.exact_or_scored += o.exact_or_scored;
     }
 }
@@ -98,6 +110,8 @@ fn run_one(name: &str, src: &str, seed: u64, copies: bool, stats: &mut Stats) {
         eprintln!("orphaned {:?} review {:?}", r.orphaned.iter().map(|i| i.0 - BASE).collect::<Vec<_>>(), r.review);
     }
     assert_eq!(r.blocks.len(), new.paras.len());
+    let unchanged = new.paras.len() == script.paras.len()
+        && new.paras.iter().zip(&script.paras).all(|(a, b)| a.element == b.element && normalize(&a.text) == normalize(&b.text));
     let assigned: Vec<BlockId> = r.blocks.iter().filter_map(|b| b.id).collect();
     assert_eq!(assigned.iter().collect::<HashSet<_>>().len(), assigned.len(), "{name} seed {seed}: an id was given twice");
     assert!(r.orphaned.iter().all(|o| !assigned.contains(o)), "{name} seed {seed}: an orphan was reassigned");
@@ -133,13 +147,49 @@ fn run_one(name: &str, src: &str, seed: u64, copies: bool, stats: &mut Stats) {
                 stats.exact_or_scored += 1;
                 if Some(got) == it.truth {
                     stats.correct += 1;
-                } else if it.truth.is_none() && it.origin.contains(&got) {
-                    stats.copy_swaps += 1;
-                } else if it.lineage().iter().any(|t| twins(&saved, *t, got)) {
-                    stats.twin_swaps += 1;
                 } else {
-                    stats.wrong += 1;
-                    eprintln!("WRONG {name} seed {seed} block {j}: got {got} truth {:?} {:?} text {:?}", it.truth, b.resolution, new.paras[j].text);
+                    let same = |q: &Item| q.para.element == it.para.element && normalize(&q.para.text) == normalize(&it.para.text);
+                    let present = items.iter().position(|q| q.truth == Some(got));
+                    // How many outside neighbours of paragraph `at` are the saved block's neighbours.
+                    let placed = |at: usize| {
+                        let oi = saved.blocks.iter().position(|x| x.id == got).expect("saved");
+                        let side = |step: isize| match (
+                            oi.checked_add_signed(step).filter(|&k| k < saved.blocks.len()),
+                            at.checked_add_signed(step).filter(|&k| k < r.blocks.len()),
+                        ) {
+                            (None, None) => true,
+                            (Some(a), Some(b)) => r.blocks[b].id == Some(saved.blocks[a].id),
+                            _ => false,
+                        };
+                        usize::from(side(-1)) + usize::from(side(1))
+                    };
+                    match present {
+                        Some(q) if same(&items[q]) && unchanged => stats.permuted += 1,
+                        Some(q) => {
+                            stats.swap_present += 1;
+                            stats.swap_present_identical += usize::from(same(&items[q]));
+                            if placed(j) > placed(q) {
+                                stats.swap_settled += 1;
+                                if std::env::var("RECONCILE_SHOW").is_ok_and(|v| v == "settled") {
+                                    eprintln!("SETTLED {name} seed {seed} copies={copies} block {j}");
+                                }
+                            } else {
+                                stats.swap_unsettled += 1;
+                                eprintln!(
+                                    "SWAP {name} seed {seed} block {j}: got {got} truth {:?} {:?} text {:?}",
+                                    it.truth, b.resolution, new.paras[j].text
+                                );
+                            }
+                        }
+                        None if it.lineage().iter().any(|t| *t == got || twins(&saved, *t, got)) => stats.swap_gone += 1,
+                        None => {
+                            stats.wrong += 1;
+                            eprintln!(
+                                "WRONG {name} seed {seed} block {j}: got {got} truth {:?} {:?} text {:?}",
+                                it.truth, b.resolution, new.paras[j].text
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -153,7 +203,7 @@ fn corpus() -> Vec<(String, String)> {
 }
 
 /// Seeds that once produced a mis-assignment, kept whatever the sample size.
-const REGRESSION_SEEDS: &[u64] = &[42, 47, 50, 56, 63, 88, 168, 179, 278];
+const REGRESSION_SEEDS: &[u64] = &[42, 47, 50, 56, 63, 88, 153, 168, 179, 278, 747, 1021, 1029, 1068, 1144, 1150, 1425, 1532, 1540, 1546, 1559, 1743];
 
 fn pct(a: usize, b: usize) -> f64 {
     if b == 0 { 100.0 } else { 100.0 * a as f64 / b as f64 }
@@ -161,18 +211,22 @@ fn pct(a: usize, b: usize) -> f64 {
 
 fn report(label: &str, t: &Stats) {
     eprintln!(
-        "{label}: runs {} (discarded {}), blocks {}, followed {}: precision {:.3}%, recall {:.3}%, ambiguous while followed {:.3}%, new while followed {:.3}%,          wrong {}, copy swaps {}, twin swaps {}, ambiguous among new content {} of {}",
+        "{label}: runs {} (discarded {}), blocks {}, followed {}: precision {:.3}%, recall {:.3}%, ambiguous while followed {:.3}%, new while followed {:.3}%, wrong {}, swaps with the original present {} (identical text {}, placed better than the original {}, not {}), identical-text exchanges {}, swaps with the original gone {}, ambiguous among new content {} of {}",
         t.runs,
         t.discarded,
         t.blocks,
         t.followed,
-        pct(t.correct, t.correct + t.wrong),
+        pct(t.correct, t.correct + t.wrong + t.swap_present),
         pct(t.correct, t.followed),
         pct(t.ambiguous_followed, t.followed),
         pct(t.new_followed, t.followed),
         t.wrong,
-        t.copy_swaps,
-        t.twin_swaps,
+        t.swap_present,
+        t.swap_present_identical,
+        t.swap_settled,
+        t.swap_unsettled,
+        t.permuted,
+        t.swap_gone,
         t.ambiguous_new,
         t.ambiguous_new + t.new_correct
     );
@@ -195,8 +249,11 @@ fn external_edit_calibration_on_corpus() {
     report("without copies", &plain);
     report("with copies   ", &copies);
     assert_eq!(plain.wrong + copies.wrong, 0, "silent mis-assignments");
+    assert_eq!(
+        plain.swap_unsettled + copies.swap_unsettled,
+        0,
+        "an id went to a paragraph that sits no better than the block's own successor, which is still in the file"
+    );
     assert!(plain.runs > plain.discarded * 2, "too many samples discarded: the generator is broken");
     assert!(pct(plain.correct, plain.followed) > 90.0, "recall without copies");
-    let guesses = copies.copy_swaps + copies.twin_swaps;
-    assert!(pct(guesses, copies.followed) < 2.0, "{guesses} ids went to a copy or a twin the file cannot tell from the original");
 }
