@@ -19,7 +19,7 @@ L’objectif n’est **pas** un chatbot qui écrit à la place de l’auteur : l
 | **WordCraft / craft-libs** | Rust + egui, UI native, composants de pages/révisions, architecture par commandes pilotables par agents |
 | **theatre-reader** | Compatibilité Fountain, lecture comédien, TTS multi-rôles, répétitions et annotations |
 
-➡️ **[Galerie de captures commentées](docs/references/README.md)** · **[Inventaire des fonctionnalités](docs/FEATURES.md)**
+➡️ **[Pré-cadrage et schémas Mermaid](docs/PRE-CADRAGE.md)** · **[Galerie de captures commentées](docs/references/README.md)** · **[Inventaire des fonctionnalités](docs/FEATURES.md)**
 
 ## Principes produit
 
