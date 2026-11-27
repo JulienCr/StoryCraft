@@ -59,9 +59,9 @@ pub fn for_language(code: &str) -> &'static Speller {
     }
 }
 
-/// Normalise a word for lookup: lowercase, curly apostrophes straight.
+/// Normalise a word for lookup: lowercase, curly apostrophes straight, NFC.
 pub fn key(word: &str) -> String {
-    word.replace('’', "'").to_lowercase()
+    word.replace('’', "'").to_lowercase().nfc().collect()
 }
 
 /// Word tokens of `text` as byte ranges: letters with inner apostrophes.
@@ -96,8 +96,12 @@ pub fn words(text: &str) -> Vec<(usize, usize)> {
 impl Speller {
     /// Lookup form of `word`: lowercase, straight apostrophe, and NFC for French (NFD input).
     fn norm(&self, word: &str) -> String {
-        let k = key(word);
-        if self.french { k.nfc().collect() } else { k }
+        key(word)
+    }
+
+    /// Whether suggestion `c` for the misspelled `k` is allowed: known, and no invented elision.
+    fn suggestable(&self, k: &str, c: &str) -> bool {
+        self.known(c) && (!self.french || k.contains('\'') || !c.contains('\'') || c.replace('\'', "") == k)
     }
 
     /// Whether the normalised `k` is a valid form: listed, English `'s`, or French elision.
@@ -137,7 +141,7 @@ impl Speller {
         let mut found: Vec<String> = Vec::new();
         let alpha = if self.french { ALPHA_FR } else { ALPHA_EN };
         let e1 = edits1(&k, alpha);
-        let mut first: Vec<(u8, &String)> = e1.iter().filter(|(_, c)| self.known(c)).map(|(r, c)| (*r, c)).collect();
+        let mut first: Vec<(u8, &String)> = e1.iter().filter(|(_, c)| self.suggestable(&k, c)).map(|(r, c)| (*r, c)).collect();
         first.sort_by_key(|(r, c)| (!self.is_common(c), *r, c.len().abs_diff(k.len()), (*c).clone()));
         for (_, c) in first {
             if !found.contains(c) {
@@ -148,7 +152,7 @@ impl Speller {
             let mut second: Vec<String> = Vec::new();
             for (_, c) in e1.iter().take(2_000) {
                 for (_, d) in edits1(c, alpha) {
-                    if self.known(&d) && !found.contains(&d) && !second.contains(&d) && d != k {
+                    if self.suggestable(&k, &d) && !found.contains(&d) && !second.contains(&d) && d != k {
                         second.push(d);
                     }
                 }
@@ -167,7 +171,8 @@ impl Speller {
 /// The word after an elision prefix (`l'homme` gives `homme`), if `k` starts with one.
 fn elision_rest(k: &str) -> Option<&str> {
     let (head, rest) = k.split_once('\'')?;
-    (ELISIONS.contains(&head) && !rest.is_empty()).then_some(rest)
+    let vowel = |c: char| "aeiouyhàâäéèêëîïôöùûüÿœæ".contains(c);
+    (ELISIONS.contains(&head) && rest.chars().next().is_some_and(vowel)).then_some(rest)
 }
 
 /// Every string one edit from `w`, ranked: transposition 0, replacement 1, deletion or
@@ -185,6 +190,13 @@ fn edits1(w: &str, alpha: &str) -> Vec<(u8, String)> {
             let mut v = cs.clone();
             v.swap(i, i + 1);
             out.push((0, s(&v)));
+        }
+        if alpha == ALPHA_FR {
+            for (pair, lig) in [(['o', 'e'], 'œ'), (['a', 'e'], 'æ')] {
+                if r.starts_with(&pair) {
+                    out.push((1, s(&[l, &[lig], &r[2..]].concat())));
+                }
+            }
         }
         for a in alpha.chars() {
             if let Some((_, rest)) = r.split_first() {
@@ -271,6 +283,29 @@ mod tests {
         let nfd = "e\u{301}cole l'e\u{301}te\u{301} garc\u{327}on";
         assert!(bad_words(sp, nfd).is_empty(), "{nfd}");
         assert!(!sp.check("ECOLE") && sp.check("ÉCOLE"));
+    }
+
+    #[test]
+    fn french_elision_needs_a_vowel_and_never_invents_apostrophes() {
+        let sp = french();
+        assert_eq!(bad_words(sp, "l'chien qu'ill"), ["l'chien", "qu'ill"]);
+        assert!(bad_words(sp, "l'homme l'œuvre l'été d'y").is_empty());
+        let the = sp.suggest("The", 8);
+        assert!(!the.is_empty() && the.iter().all(|s| !s.contains('\'')), "{the:?}");
+        assert!(sp.suggest("qu'ill", 8).iter().all(|s| !s.starts_with("qu'b")));
+    }
+
+    #[test]
+    fn french_ligatures_are_one_edit() {
+        let sp = french();
+        assert_eq!(sp.suggest("coeur", 3).first().map(String::as_str), Some("cœur"));
+        assert_eq!(sp.suggest("oeuvre", 3).first().map(String::as_str), Some("œuvre"));
+        assert!(sp.suggest("Oeuvre", 3).contains(&"Œuvre".to_string()));
+    }
+
+    #[test]
+    fn key_is_nfc() {
+        assert_eq!(key("Zaphe\u{301}ron"), key("Zaphéron"));
     }
 
     #[test]

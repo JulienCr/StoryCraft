@@ -502,7 +502,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
             }
             app.canvas.spell_target = bad.iter().find(|m| m.0 == pos.para && m.1 <= pos.off && pos.off <= m.2).map(|&(pa, a, b)| {
                 let w = app.session.script.para(pa).and_then(|p| p.text.get(a..b)).unwrap_or("").to_string();
-                (pa, a, b, scriptcraft_spell::for_language(scriptcraft_engine::cmd::spell::DEFAULT_LANG).suggest(&w, 6))
+                (pa, a, b, scriptcraft_engine::cmd::spell::default_speller().suggest(&w, 6))
             });
             app.canvas.scroll_to_caret = false;
         }

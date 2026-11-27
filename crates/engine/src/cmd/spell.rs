@@ -14,6 +14,11 @@ use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 /// Spell-check language when a command gets no `lang` param.
 pub const DEFAULT_LANG: &str = "fr";
 
+/// The speller used when no `lang` is given; shared with the canvas suggestions.
+pub fn default_speller() -> &'static Speller {
+    for_language(DEFAULT_LANG)
+}
+
 fn lang(v: &Value) -> &str {
     p::str(v, "lang").unwrap_or(DEFAULT_LANG)
 }
@@ -56,7 +61,7 @@ pub fn script_words(s: &Script) -> HashSet<String> {
 
 /// Misspellings of the script in the default language: (paragraph, start, end).
 pub fn misspellings(s: &Session, only: Option<usize>) -> Vec<(usize, usize, usize)> {
-    misspellings_in(s, only, for_language(DEFAULT_LANG))
+    misspellings_in(s, only, default_speller())
 }
 
 /// Misspellings of the script against `speller`: (paragraph, start, end).

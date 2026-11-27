@@ -349,6 +349,25 @@ fn french_is_the_default_spelling_language() {
 }
 
 #[test]
+fn canvas_misspellings_and_suggestions_use_the_french_default() {
+    let mut s = Session::new(scriptcraft_doc::Script::new());
+    let text = "INT. CUISINE - JOUR\n\nZÉPHIRINE\nL'école où j'ai appris à écrire était près de la rivière.";
+    run(&mut s, "file.load", json!({"name": "fr.fountain", "text": text}));
+    assert!(cmd::spell::misspellings(&s, None).is_empty());
+    assert!(std::ptr::eq(cmd::spell::default_speller(), scriptcraft_spell::french()));
+    assert_eq!(cmd::spell::default_speller().suggest("ecole", 3)[0], "école");
+}
+
+#[test]
+fn decomposed_words_match_the_user_dictionary() {
+    let mut s = Session::new(scriptcraft_doc::Script::new());
+    run(&mut s, "file.load", json!({"name": "fr.fountain", "text": "Le Zaphe\u{301}ron passe."}));
+    assert_eq!(run(&mut s, "spell.check", json!({}))["count"], 1);
+    run(&mut s, "spell.addWord", json!({"word": "Zaphéron"}));
+    assert_eq!(run(&mut s, "spell.check", json!({}))["count"], 0);
+}
+
+#[test]
 fn user_dictionary_applies_in_french() {
     let mut s = french_script();
     run(&mut s, "spell.addWord", json!({"word": "Lécole"}));
