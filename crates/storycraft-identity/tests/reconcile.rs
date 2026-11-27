@@ -430,3 +430,47 @@ fn an_edited_templated_line_does_not_put_the_lines_that_look_like_it_in_doubt() 
     assert_eq!(others, 1, "{:?}", r.blocks.iter().filter(|b| !matches!(b.resolution, Resolution::Exact)).collect::<Vec<_>>());
     assert!(r.blocks.iter().any(|b| matches!(b.resolution, Resolution::Scored { .. })));
 }
+
+#[test]
+fn two_scenes_that_swap_their_heading_text_are_flagged_and_never_swapped_silently() {
+    let (_, saved) = saved(&two_scenes());
+    let swapped = two_scenes().replace("INT. CUISINE", "INT. TMP").replace("INT. SALON", "INT. CUISINE").replace("INT. TMP", "INT. SALON");
+    let r = reconcile(&saved, &[], &parse(&swapped));
+    for j in [0, 6] {
+        assert!(is_ambiguous(&r, j), "heading {j}: {:?}", r.blocks[j]);
+        assert_eq!(r.blocks[j].id, None);
+    }
+    let kept: Vec<_> = (0..12).filter(|j| ![0, 6].contains(j)).map(|j| r.blocks[j].id).collect();
+    let expected: Vec<_> = (0..12).filter(|j| ![0, 6].contains(j)).map(|j| Some(id(j))).collect();
+    assert_eq!(kept, expected, "the bodies keep their ids");
+}
+
+#[test]
+fn a_scene_heading_kept_verbatim_over_a_rewritten_body_keeps_its_id() {
+    let (_, saved) = saved(&two_scenes());
+    let rewritten = two_scenes().replace(ACTION_1, "Elle fixe la fenêtre.").replace("Tu viens ? On t'attend depuis une heure déjà.", "Rien du tout.");
+    let r = reconcile(&saved, &[], &parse(&rewritten));
+    assert_eq!(r.blocks[0].id, Some(id(0)), "{:?}", r.blocks[0]);
+    assert_eq!(r.blocks[6].id, Some(id(6)), "{:?}", r.blocks[6]);
+}
+
+fn short_head_script(head: &[&str]) -> String {
+    format!("INT. CUISINE - JOUR\n\n{}\n\nCLARA\nTu viens ?\n\n", head.join("\n\n"))
+}
+
+#[test]
+fn a_block_split_after_a_short_first_sentence_keeps_its_id_on_the_first_part() {
+    let (_, saved) = saved(&short_head_script(&[&format!("Il rit. {ACTION_2}")]));
+    let r = reconcile(&saved, &[], &parse(&short_head_script(&["Il rit.", ACTION_2])));
+    assert_eq!((r.blocks[1].id, &r.blocks[1].resolution), (Some(id(1)), &Resolution::Split));
+    assert_eq!(r.blocks[2].id, None, "{:?}", r.blocks[2]);
+    assert_eq!(r.splits.len(), 1);
+}
+
+#[test]
+fn blocks_merged_after_a_short_first_sentence_keep_the_first_id() {
+    let (_, saved) = saved(&short_head_script(&["Il rit.", ACTION_2]));
+    let r = reconcile(&saved, &[], &parse(&short_head_script(&[&format!("Il rit. {ACTION_2}")])));
+    assert_eq!((r.blocks[1].id, &r.blocks[1].resolution), (Some(id(1)), &Resolution::Merged));
+    assert_eq!((r.merges[0].kept, r.merges[0].absorbed.clone()), (id(1), vec![id(2)]));
+}

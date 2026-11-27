@@ -97,6 +97,7 @@ pub(super) fn run(saved: &SavedMapping, explicit: &[Correspondence], new: &Scrip
     e.cuts();
     e.scored();
     e.revoke_unanchored();
+    e.revoke_contested_headings();
     e.finish()
 }
 
@@ -327,6 +328,53 @@ impl Engine<'_> {
         });
     }
 
+    /// A scene heading matched by its text alone is undone when its scene body went under
+    /// another heading and the body now under it came from another scene (ADR-001: the heading
+    /// text never decides a scene's identity by itself). Both headings stay open to each other.
+    fn revoke_contested_headings(&mut self) {
+        let (o_scene, n_scene) = (Self::scenes(self.old.iter().map(|b| b.kind)), Self::scenes(self.new_kind.iter().copied()));
+        let (mut landed, mut matched, mut arrived): (HashMap<(usize, usize), u32>, HashMap<usize, u32>, HashMap<usize, u32>) =
+            (HashMap::new(), HashMap::new(), HashMap::new());
+        for (i, j) in self.o2n.iter().enumerate().filter_map(|(i, j)| j.map(|j| (i, j))).filter(|&(i, _)| self.old[i].kind != Element::SceneHeading) {
+            *landed.entry((o_scene[i], n_scene[j])).or_default() += 1;
+            *matched.entry(o_scene[i]).or_default() += 1;
+            *arrived.entry(n_scene[j]).or_default() += 1;
+        }
+        let old_heading: HashMap<usize, usize> =
+            (0..self.n()).filter(|&i| self.old[i].kind == Element::SceneHeading).map(|i| (o_scene[i], i)).collect();
+        let mut undo: Vec<(usize, usize, Option<usize>)> = Vec::new();
+        for j in (0..self.m())
+            .filter(|&j| self.new_kind[j] == Element::SceneHeading && matches!(self.how[j], Some(How::Exact)) && !self.chained.contains(&j))
+        {
+            let Some(i) = self.n2o[j] else { continue };
+            let (os, ns) = (o_scene[i], n_scene[j]);
+            let (total, here) = (matched.get(&os).copied().unwrap_or(0), landed.get(&(os, ns)).copied().unwrap_or(0));
+            let went = landed.iter().filter(|(k, _)| k.0 == os && k.1 != ns && k.1 != 0).map(|(_, c)| *c).max().unwrap_or(0);
+            let arrivals = arrived.get(&ns).copied().unwrap_or(0);
+            if total < 2
+                || went as f32 + EPS < HEADING_BODY_SHARE * total as f32
+                || arrivals == 0
+                || (arrivals - here) as f32 / (arrivals as f32) < 0.5
+            {
+                continue;
+            }
+            let source = landed.iter().filter(|(k, _)| k.1 == ns && k.0 != os && k.0 != 0).max_by_key(|(k, c)| (**c, std::cmp::Reverse(k.0)));
+            undo.push((i, j, source.and_then(|(k, _)| old_heading.get(&k.0).copied())));
+        }
+        for &(i, j, _) in &undo {
+            self.drop_match(i, j);
+        }
+        for (_, j, source) in undo {
+            if let Some(s) = source.filter(|&s| self.free_o(s)) {
+                self.candidates[j].push(s);
+            }
+        }
+        self.candidates.iter_mut().for_each(|c| {
+            c.sort_unstable();
+            c.dedup();
+        });
+    }
+
     /// The one carve-out: the verbatim paragraph `j` keeps block `i` against its look-alikes
     /// only when both its outside neighbours are matched (no look-alike can then be as well
     /// placed: the neighbours are matched to one place only).
@@ -433,7 +481,7 @@ impl Engine<'_> {
         }
         for i in (0..self.n()).filter(|&i| self.free_o(i) && long(&self.old[i].signature)) {
             let o = &self.old[i].signature;
-            for &j in new_by_prefix.get(&o.prefix()).into_iter().flatten() {
+            for j in self.heads_of(i, &new_by_prefix, o.prefix(), true) {
                 let mut parts = vec![j];
                 let mut sum = self.new_sig[j].chars();
                 while sum < o.chars() && parts.len() < MAX_PARTS {
@@ -458,7 +506,7 @@ impl Engine<'_> {
         }
         for j in (0..self.m()).filter(|&j| self.free_n(j) && long(&self.new_sig[j])) {
             let nsig = &self.new_sig[j];
-            for &i in old_by_prefix.get(&nsig.prefix()).into_iter().flatten() {
+            for i in self.heads_of(j, &old_by_prefix, nsig.prefix(), false) {
                 let mut parts = vec![i];
                 let mut sum = self.old[i].signature.chars();
                 while sum < nsig.chars() && parts.len() < MAX_PARTS {
@@ -510,6 +558,27 @@ impl Engine<'_> {
                 }
             }
         }
+    }
+
+    /// The first parts a cut or a join of `whole` may start with: the free blocks on the other
+    /// side with its prefix hash, plus a head shorter than the hashed prefix (which cannot match
+    /// it) found right after the block matched to what precedes `whole`.
+    fn heads_of(&self, whole: usize, by_prefix: &HashMap<u32, Vec<usize>>, prefix: u32, whole_is_old: bool) -> Vec<usize> {
+        let mut out: Vec<usize> = by_prefix.get(&prefix).cloned().unwrap_or_default();
+        let short = |chars: u32| chars > 0 && chars < AFFIX_CHARS as u32;
+        let before = whole.checked_sub(1).and_then(|p| if whole_is_old { self.o2n[p] } else { self.n2o[p] });
+        let head = before.map(|b| b + 1).or((whole == 0).then_some(0));
+        let ok = |h: usize| {
+            if whole_is_old {
+                h < self.m() && self.free_n(h) && short(self.new_sig[h].chars()) && self.new_kind[h] == self.old[whole].kind
+            } else {
+                h < self.n() && self.free_o(h) && short(self.old[h].signature.chars()) && self.old[h].kind == self.new_kind[whole]
+            }
+        };
+        if let Some(h) = head.filter(|&h| ok(h) && !out.contains(&h)) {
+            out.push(h);
+        }
+        out
     }
 
     /// Whether a free paragraph outside `js` also resembles one of the blocks `is`: a cut or a
