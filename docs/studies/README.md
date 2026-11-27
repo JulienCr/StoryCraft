@@ -1,7 +1,7 @@
 # Études techniques — novembre 2026
 
-> Ce dossier conserve les **résultats de l'audit des sources**, les limites et le protocole proposé pour le POC. Il ne contient **pas** encore de résultats de benchmark ou de tests compilés.  
-> **Découverte majeure :** [ScriptCraft](https://github.com/NoJuanNobody/scriptcraft) existe déjà comme éditeur de scénarios natif Rust, sous licence libre. **Un fork/import est désormais le scénario privilégié**, sous conditions.
+> Ce dossier conserve les **résultats de l'audit des sources**, les limites et le protocole proposé pour le POC. Il inclut maintenant **des résultats CI compilés**, tout en restant distinct d'un benchmark UX ou d'un test sur macOS/Windows.  
+> **Découverte majeure :** [ScriptCraft](https://github.com/NoJuanNobody/scriptcraft) existe déjà comme éditeur de scénarios natif Rust, sous licence libre. **Le code a été importé dans une branche privée avec son historique**, sous réserve de validation ergonomique avant fusion.
 
 ## Livrables
 
@@ -11,6 +11,8 @@
 | [02 — WordCraft](02-WORDCRAFT.md) | Cartographie du moteur d'édition, pagination et couplages | Ressource technique, désormais solution de repli |
 | [03 — ScriptCraft](03-SCRIPTCRAFT.md) | Couverture des besoins, code réel, limites Fountain, licences, architecture de fork | **Candidat principal** à l'import dans StoryCraft |
 | [04 — stratégie de POC](04-STRATEGIE-POC.md) | Protocole de validation, critères de décision, matrices d'essais | Tester la base puis les IDs stables et la bible, avant spec détaillée |
+| [05 — bootstrap POC](05-BOOTSTRAP-POC.md) | Submodule amont figé, tests Rust ciblés, fixture FR et CI | Branche de validation exécutable ; aucun fork/import source encore |
+| [06 — import ScriptCraft](06-IMPORT-SCRIPTCRAFT.md) | Import Git avec ascendance amont, 101 tests réussis, consignes de développement | **Code modifiable dans une branche privée ; PR #2 en brouillon** |
 
 ## Arbitrage actuel
 

@@ -1,0 +1,14 @@
+[package]
+name = "storycraft-scriptcraft-probe"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+description = "Independent feasibility tests of the upstream ScriptCraft screenplay engine"
+
+[dependencies]
+scriptcraft-doc = { path = "../../crates/doc" }
+scriptcraft-fountain = { path = "../../crates/fountain" }
+scriptcraft-layout = { path = "../../crates/layout" }
+
+[workspace]
