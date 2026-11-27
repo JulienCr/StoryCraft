@@ -1,0 +1,42 @@
+# storycraft-project : le paquet de projet `.storycraft`
+
+Couche de stockage du dossier `<Nom>.storycraft/` (ADR-003) et moitié « stockage » d'ADR-004. Aucune dépendance vers
+le moteur, le modèle de script ou l'interface : les lignes d'identité et les patchs sont des données (ids opaques,
+empreintes préfixées par l'algorithme). Le branchement sur `storycraft-identity` et sur `Session` est le travail de SC-009c.
+
+```text
+MonProjet.storycraft/
+  project.json            manifeste (version de disposition, project_id, documents + hash indicatifs)
+  scripts/*.fountain      texte canonique, octets exacts
+  storycraft.sqlite       identité, journal de sauvegarde, révisions, side store, assets (journal_mode=DELETE)
+  assets/<2 hex>/<sha256> contenu adressé, sans extension
+  backups/{texts,db,pristine}/   rotation sauf `pristine/` et les copies d'avant migration
+  exports/
+```
+
+## Cycle d'utilisation
+
+1. `Project::create` ou `Project::open` (refuse un schéma plus récent ; migre avec copie `VACUUM INTO` préalable).
+2. **`Project::recover`** avant toute écriture : `save`, `register_document`, `import_asset`… renvoient
+   `RecoveryRequired` tant qu'il n'a pas rendu la main. Issues : terminé, rejoué, divergent.
+3. `Project::save(doc, base_revision, &SaveRequest, &SaveOptions)` : journal (texte complet, lignes d'identité,
+   `side_json = { patches, derived }`) validé, écriture durable via `storycraft-fs`, puis transaction B (garde
+   `revision = base`) qui applique identité, patchs compare-and-set et valeurs dérivées, écrit la révision et efface le journal.
+
+## Règles que le stockage fait respecter
+
+- Ids opaques, comparables par octets, 64 caractères au plus, sûrs comme nom de dossier.
+- Un id retiré ne revient que par un événement `Revived` dont l'empreinte égale `last_fingerprint` du tombstone, et
+  le bloc revient dans la même sauvegarde avec cette empreinte. Un bloc ne change jamais de document.
+- Un patch ne vise qu'une table `Author`, une valeur dérivée qu'une table `Derived`. Un patch dont la ligne n'est ni
+  l'avant ni l'après est un conflit : rien ne bouge.
+- Plafonds (`Limits`) vérifiés avant d'écrire le journal. Valeurs initiales non mesurées.
+
+## Tests
+
+```sh
+cargo test --locked -p storycraft-project
+```
+
+La fonctionnalité `fault-injection` (activée par la dev-dependency du crate lui-même) ajoute `Project::inject_fault`
+et le binaire `storycraft-project-crash`, processus fils des tests de crash (`abort()` réel).
