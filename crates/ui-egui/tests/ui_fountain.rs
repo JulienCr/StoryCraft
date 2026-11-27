@@ -167,3 +167,21 @@ fn unclosed_comment_warning_is_shown_on_open() {
     assert!(h.state().fountain.warnings.as_ref().unwrap()[0].contains("line 5"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn exporting_over_the_open_file_names_where_the_original_goes_and_guards_external_changes() {
+    let dir = scratch("export-over");
+    let file = dir.join("night.fountain");
+    std::fs::write(&file, NIGHT).unwrap();
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    h.state_mut().execute("ui.exportFountain", json!({"path": file.to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    assert!(h.state().fountain.export.as_ref().unwrap().will_keep.is_some(), "the dialog says where the original goes");
+    std::fs::write(&file, "changed elsewhere\n").unwrap();
+    fountain_dialogs::confirm_export(h.state_mut());
+    assert!(matches!(h.state().fountain.waiting.as_ref().map(|w| &w.pending), Some(Pending::ExternalChange { .. })));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed elsewhere\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -30,7 +30,7 @@ pub enum Pending {
     /// The file is not valid UTF-8: pick an encoding (`encoding`).
     Encoding { path: Option<PathBuf>, line: usize, byte: u8, utf16_bom: bool },
     /// No verified patch exists: a full rewrite would lose `losses` (`allowLossy`).
-    Fallback { path: PathBuf, reason: String, losses: LossReport },
+    Fallback { path: PathBuf, reason: String, losses: LossReport, pristine: PathBuf },
     /// The file's encoding cannot hold these characters (`convertTo`: "utf-8").
     EncodingConvert { path: PathBuf, encoding: Encoding, unrepresentable: Vec<char> },
     /// The file changed on disk since it was opened (`overwriteExternal`, or reopen it).
@@ -57,7 +57,9 @@ impl Pending {
             Pending::Encoding { path, line, byte, utf16_bom } => {
                 json!({"path": path.as_ref().map(|p| p.display().to_string()), "line": line, "byte": byte, "utf16": utf16_bom})
             }
-            Pending::Fallback { path, reason, losses } => json!({"path": path.display().to_string(), "reason": reason, "losses": loss_json(losses)}),
+            Pending::Fallback { path, reason, losses, pristine } => {
+                json!({"path": path.display().to_string(), "reason": reason, "losses": loss_json(losses), "pristine": pristine.display().to_string()})
+            }
             Pending::EncodingConvert { path, encoding, unrepresentable } => {
                 json!({"path": path.display().to_string(), "encoding": encoding_name(*encoding), "unrepresentable": unrepresentable.iter().collect::<String>()})
             }
@@ -77,11 +79,12 @@ impl Pending {
                 "not valid UTF-8 (byte 0x{byte:02X} on line {line}){}; nothing was read. Pass `encoding`: \"latin1\" or \"windows-1252\" to choose one",
                 if *utf16_bom { ", the file looks like UTF-16" } else { "" }
             ),
-            Pending::Fallback { path, reason, losses } => {
+            Pending::Fallback { path, reason, losses, pristine } => {
                 let lost = loss_summary(losses);
                 format!(
-                    "not saved: no verified patch exists for {} ({reason}); a full rewrite would lose {lost}. Pass `allowLossy`: true to write it anyway; the original is kept first",
-                    path.display()
+                    "not saved: no verified patch exists for {} ({reason}); a full rewrite would lose {lost}. Pass `allowLossy`: true to write it anyway; the original is kept first in {}",
+                    path.display(),
+                    pristine.display()
                 )
             }
             Pending::EncodingConvert { path, encoding, unrepresentable } => format!(
@@ -297,6 +300,22 @@ fn pristine_store(s: &Session, target: &Path) -> PristineStore {
     }
 }
 
+/// The guard of every write over the file the session has open (DATA-032): when the disk no longer
+/// holds the bytes we read, stop, or return them to be kept before they are overwritten.
+fn external_guard(s: &mut Session, target: &Path, overwrite: bool) -> Result<Option<Vec<u8>>, CmdError> {
+    let Some(src) = &s.source else { return Ok(None) };
+    match std::fs::read(target) {
+        Ok(on_disk) if on_disk != src.doc.original_bytes() => {
+            if overwrite {
+                Ok(Some(on_disk))
+            } else {
+                Err(pend(s, Pending::ExternalChange { path: target.to_path_buf() }))
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
 fn failed(e: impl std::fmt::Display) -> CmdError {
     CmdError::Failed(e.to_string())
 }
@@ -436,7 +455,7 @@ enum Plan {
     },
 }
 
-fn plan_from_source(doc: &SourceDoc, script: &Script, mode: Mode, opts: &SaveOpts, target: &Path) -> Result<Plan, Stop> {
+fn plan_from_source(doc: &SourceDoc, script: &Script, mode: Mode, opts: &SaveOpts, target: &Path, pristine_at: &Path) -> Result<Plan, Stop> {
     let mut outcome = doc.save(script);
     let mut converted = false;
     if let SaveOutcome::NeedsEncodingChoice { unrepresentable } = &outcome {
@@ -470,7 +489,13 @@ fn plan_from_source(doc: &SourceDoc, script: &Script, mode: Mode, opts: &SaveOpt
         },
         SaveOutcome::Fallback { bytes, losses, reason } => {
             if !opts.allow_lossy {
-                return Err(Pending::Fallback { path: target.to_path_buf(), reason: reason_text(&reason), losses }.into());
+                return Err(Pending::Fallback {
+                    path: target.to_path_buf(),
+                    reason: reason_text(&reason),
+                    losses,
+                    pristine: pristine_at.to_path_buf(),
+                }
+                .into());
             }
             Plan::Write { bytes, encoding: out_encoding, kind: "fallback", blocks: 0, normalizations: Vec::new(), pristine: in_place }
         }
@@ -521,23 +546,15 @@ pub(crate) fn save(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     s.pending = None;
     let opts = SaveOpts::from(v)?;
     let mode = choose_mode(s, &target, v)?;
-    let mut external_copy = None;
-    if mode == Mode::InPlace
-        && let Some(src) = &s.source
-        && let Ok(on_disk) = std::fs::read(&target)
-        && on_disk != src.doc.original_bytes()
-    {
-        if !opts.overwrite_external {
-            return Err(pend(s, Pending::ExternalChange { path: target }));
-        }
-        external_copy = Some(on_disk);
-    }
+    let external_copy = if mode == Mode::InPlace { external_guard(s, &target, opts.overwrite_external)? } else { None };
     let native = native_fields(&s.script);
     if !native.is_empty() && !opts.allow_native {
         return Err(pend(s, Pending::NativeFields { path: target, native }));
     }
     let planned = match &s.source {
-        Some(src) => plan_from_source(&src.doc, &s.script, mode, &opts, &target).map(|p| (p, None)),
+        Some(src) => {
+            plan_from_source(&src.doc, &s.script, mode, &opts, &target, &pristine_store(s, &target).original_path(&target)).map(|p| (p, None))
+        }
         None => {
             let (bytes, report) = export_fountain_with(&s.script, ExportOptions::default());
             Ok((Plan::Write { bytes, encoding: Encoding::Utf8, kind: "new", blocks: 0, normalizations: Vec::new(), pristine: false }, Some(report)))
@@ -558,6 +575,12 @@ pub(crate) fn save(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     let mut kept = None;
     if let Some(external) = &external_copy {
         kept = Some(store.keep_external(&target, external).map_err(failed)?);
+    } else if mode == Mode::Copy
+        && let Ok(old) = std::fs::read(&target)
+        && old != bytes
+    {
+        // Save As over another file: what it held is kept, whatever it was.
+        kept = Some(store.keep_external(&target, &old).map_err(failed)?);
     }
     if pristine && let Some(src) = &s.source {
         kept = Some(store.keep(&target, src.doc.original_bytes()).map_err(failed)?.path);
@@ -584,18 +607,32 @@ pub(crate) fn export(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     let options = ExportOptions { include_board: p::bool(v, "includeBoard").unwrap_or(true) };
     let (bytes, report) = export_fountain_with(&s.script, options);
     let mut out = json!({"path": target.display().to_string(), "format": "Fountain", "report": export_report_json(&report)});
+    let over_source = s.has_source_for(&target);
+    let store = pristine_store(s, &target);
     if p::bool(v, "dryRun").unwrap_or(false) {
         if let Some(o) = out.as_object_mut() {
             o.insert("dryRun".into(), json!(true));
+            o.insert("willKeep".into(), json!(over_source.then(|| store.original_path(&target).display().to_string())));
         }
         return Ok(out);
     }
-    if let Some(src) = &s.source
-        && s.has_source_for(&target)
-    {
-        pristine_store(s, &target).keep(&target, src.doc.original_bytes()).map_err(failed)?;
+    s.pending = None;
+    let mut kept = None;
+    if over_source {
+        if let Some(on_disk) = external_guard(s, &target, p::bool(v, "overwriteExternal").unwrap_or(false))? {
+            kept = Some(store.keep_external(&target, &on_disk).map_err(failed)?);
+        }
+        if let Some(src) = &s.source {
+            kept = Some(store.keep(&target, src.doc.original_bytes()).map_err(failed)?.path);
+        }
     }
     atomic_write(&target, &bytes).map_err(failed)?;
-    s.status = format!("Saved {} (Fountain)", target.display());
+    s.status = match &kept {
+        Some(k) => format!("Saved {} (Fountain); the original is kept in {}", target.display(), k.display()),
+        None => format!("Saved {} (Fountain)", target.display()),
+    };
+    if let Some(o) = out.as_object_mut() {
+        o.insert("pristine".into(), json!(kept.map(|k| k.display().to_string())));
+    }
     Ok(out)
 }

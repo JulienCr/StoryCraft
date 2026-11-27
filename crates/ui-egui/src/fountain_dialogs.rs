@@ -21,6 +21,8 @@ pub struct Waiting {
 /// An export about to be written, with what it leaves out.
 pub struct ExportAsk {
     pub path: String,
+    /// Where the original of the file being overwritten will be kept, when it is the open file.
+    pub will_keep: Option<String>,
     pub report: Value,
     pub include_board: bool,
 }
@@ -56,12 +58,14 @@ pub(crate) fn after_open(app: &mut ScriptApp) {
 pub(crate) fn export(app: &mut ScriptApp, path: String) -> Result<Value, CmdError> {
     let dry = app.session.run("file.exportFountain", &json!({"path": path, "dryRun": true}))?;
     let report = dry["report"].clone();
-    let noteworthy = !native_is_empty(&report["native"])
+    let will_keep = dry["willKeep"].as_str().map(str::to_string);
+    let noteworthy = will_keep.is_some()
+        || !native_is_empty(&report["native"])
         || report["boardIncluded"] == true
         || report["notesMoved"].as_u64().unwrap_or(0) > 0
         || report["emptyParagraphsDropped"].as_u64().unwrap_or(0) > 0;
     if app.dialogs && noteworthy {
-        app.fountain.export = Some(ExportAsk { path, report, include_board: true });
+        app.fountain.export = Some(ExportAsk { path, will_keep, report, include_board: true });
         return Ok(json!({"pending": "export report"}));
     }
     app.session.run("file.exportFountain", &json!({"path": path}))
@@ -188,7 +192,7 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
                 ui.label(lang.text("The file looks like UTF-16, which ScriptCraft cannot read yet."));
             }
         }
-        Pending::Fallback { path, reason, losses } => {
+        Pending::Fallback { path, reason, losses, pristine } => {
             ui.label(lang.format(
                 "ScriptCraft cannot patch {name} safely ({reason}). Writing the whole file again would lose:",
                 &[("name", file_name(path)), ("reason", reason.clone())],
@@ -196,7 +200,7 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
             for line in loss_lines(lang, &loss_json(losses)) {
                 ui.label(format!("• {line}"));
             }
-            ui.label(lang.text("The original is copied to the originals folder before anything is written."));
+            ui.label(lang.format("The original is copied to {path} before anything is written.", &[("path", pristine.display().to_string())]));
         }
         Pending::EncodingConvert { path, encoding, unrepresentable } => {
             ui.label(lang.format(
@@ -241,6 +245,7 @@ fn export_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
     let lang = app.prefs.appearance.language;
     let Some(ask_state) = app.fountain.export.as_mut() else { return };
     let r = ask_state.report.clone();
+    let will_keep = ask_state.will_keep.clone();
     let mut include = ask_state.include_board;
     let labels = [lang.text("Export").to_string(), lang.text("Cancel").to_string()];
     let chosen = ask(
@@ -274,6 +279,9 @@ fn export_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
             if r["emptyParagraphsDropped"].as_u64().unwrap_or(0) > 0 {
                 ui.label(lang.format("Empty paragraphs dropped: {n}", &[("n", r["emptyParagraphsDropped"].to_string())]));
             }
+            if let Some(k) = &will_keep {
+                ui.label(lang.format("This overwrites the open file. Its original is kept in {path} first.", &[("path", k.clone())]));
+            }
             if r["boardIncluded"] == true {
                 ui.checkbox(
                     &mut include,
@@ -299,11 +307,8 @@ fn export_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
 /// Write the export the dialog shows.
 pub fn confirm_export(app: &mut ScriptApp) {
     let Some(a) = app.fountain.export.take() else { return };
-    let _ = app.session.run("file.exportFountain", &json!({"path": a.path, "includeBoard": a.include_board}));
-    let status = std::mem::take(&mut app.session.status);
-    if !status.is_empty() {
-        app.set_status(status);
-    }
+    // Through `execute`, so that an external change opens its dialog instead of failing quietly.
+    let _ = app.execute("file.exportFountain", json!({"path": a.path, "includeBoard": a.include_board}));
 }
 
 fn warnings_dialog(app: &mut ScriptApp, ctx: &egui::Context) {

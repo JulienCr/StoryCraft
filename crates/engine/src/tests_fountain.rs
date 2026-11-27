@@ -89,6 +89,10 @@ fn mtime(p: &Path) -> SystemTime {
     fs::metadata(p).unwrap().modified().unwrap()
 }
 
+fn stored_originals_path(dir: &Dir, original: &Path) -> PathBuf {
+    storycraft_fs::PristineStore::new(dir.pristine()).original_path(original)
+}
+
 fn stored_originals(dir: &Dir) -> Vec<PathBuf> {
     storycraft_fs::PristineStore::new(dir.pristine()).list().unwrap().into_iter().map(|e| e.copy).collect()
 }
@@ -484,9 +488,69 @@ fn exporting_over_the_open_file_keeps_its_original_first() {
     let p = d.file("night.fountain", NIGHT.as_bytes());
     let mut s = d.session();
     open(&mut s, &p);
-    run(&mut s, "file.exportFountain", json!({"path": path_str(&p)}));
+    let dry = run(&mut s, "file.exportFountain", json!({"path": path_str(&p), "dryRun": true}));
+    let kept = stored_originals_path(&d, &p);
+    assert_eq!(dry["willKeep"], path_str(&kept), "the dialog can say where the original goes");
+    assert!(!d.pristine().exists(), "a dry run creates nothing");
+    let r = run(&mut s, "file.exportFountain", json!({"path": path_str(&p)}));
     assert!(!fs::read_to_string(&p).unwrap().contains("check the mug"));
     assert_eq!(fs::read(&stored_originals(&d)[0]).unwrap(), NIGHT.as_bytes());
+    assert_eq!(r["pristine"], path_str(&kept), "an export that keeps a copy says where");
+    assert!(s.status.contains(&path_str(&kept)), "{}", s.status);
+}
+
+#[test]
+fn exporting_onto_an_externally_changed_open_file_is_refused() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    let theirs = NIGHT.replace("The sun rises.", "The sun rises. (added elsewhere)");
+    fs::write(&p, &theirs).unwrap();
+    let e = s.run("file.exportFountain", &json!({"path": path_str(&p)})).unwrap_err();
+    assert!(matches!(pending(&s), Pending::ExternalChange { .. }), "{e}");
+    assert_eq!(fs::read_to_string(&p).unwrap(), theirs, "their version must survive a refused export");
+    assert!(stored_originals(&d).is_empty());
+
+    let r = run(&mut s, "file.exportFountain", json!({"path": path_str(&p), "overwriteExternal": true}));
+    assert!(!fs::read_to_string(&p).unwrap().contains("added elsewhere"));
+    let external: Vec<_> = fs::read_dir(d.pristine()).unwrap().flatten().flat_map(|e| fs::read_dir(e.path()).unwrap().flatten()).collect();
+    let theirs_copy = external.iter().find(|e| e.file_name().to_string_lossy().starts_with("external-")).expect("their version is kept");
+    assert_eq!(fs::read_to_string(theirs_copy.path()).unwrap(), theirs);
+    assert!(r["pristine"].is_string());
+}
+
+#[test]
+fn a_refused_lossy_save_says_where_the_original_will_go() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    run(&mut s, "title.set", json!({"field": "author", "value": "Someone Else"}));
+    let e = save(&mut s, json!({})).unwrap_err();
+    assert!(e.to_string().contains(&path_str(&stored_originals_path(&d, &p))), "{e}");
+    assert!(!d.pristine().exists(), "refusing creates nothing");
+}
+
+#[test]
+fn save_as_over_another_file_keeps_what_it_held() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let other = d.file(
+        "other.fountain",
+        b"Something else entirely.
+",
+    );
+    let mut s = d.session();
+    open(&mut s, &p);
+    let r = run(&mut s, "file.saveAs", json!({"path": path_str(&other)}));
+    assert!(r["pristine"].is_string());
+    let kept: Vec<_> = fs::read_dir(d.pristine()).unwrap().flatten().flat_map(|e| fs::read_dir(e.path()).unwrap().flatten()).collect();
+    assert_eq!(
+        fs::read(kept[0].path()).unwrap(),
+        b"Something else entirely.
+"
+    );
 }
 
 #[test]

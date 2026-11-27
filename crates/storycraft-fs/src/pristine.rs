@@ -52,6 +52,11 @@ impl PristineStore {
         self.root.join(sha256_hex(canonical.to_string_lossy().as_bytes()))
     }
 
+    /// Where [`PristineStore::keep`] puts the original of `original`.
+    pub fn original_path(&self, original: &Path) -> PathBuf {
+        self.dir_for(original).join(COPY)
+    }
+
     /// Keep `bytes` as the original of `original`, unless a copy exists already.
     pub fn keep(&self, original: &Path, bytes: &[u8]) -> Result<Kept, WriteError> {
         let dir = self.dir_for(original);
