@@ -96,8 +96,11 @@ pub fn answer(app: &mut ScriptApp, choice: usize) {
         (Pending::EncodingConvert { .. }, 0) => retry(app, "convertTo", json!("utf-8")),
         (Pending::ExternalChange { path }, 0) => {
             // Reloading is the author's explicit choice: the unsaved edits go.
-            app.session.dirty = false;
-            let _ = app.execute("file.open", json!({"path": path.display().to_string()}));
+            // If the reload fails (bad encoding, I/O) nothing was replaced, so the edits are still unsaved.
+            let was_dirty = std::mem::replace(&mut app.session.dirty, false);
+            if app.execute("file.open", json!({"path": path.display().to_string()})).is_err() {
+                app.session.dirty = was_dirty;
+            }
         }
         (Pending::ExternalChange { .. }, 1) => retry(app, "overwriteExternal", json!(true)),
         (Pending::NativeFields { path, .. }, 0) => {

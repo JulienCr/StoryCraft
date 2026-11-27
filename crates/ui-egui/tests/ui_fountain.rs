@@ -136,6 +136,24 @@ fn a_file_changed_on_disk_can_be_reloaded() {
 }
 
 #[test]
+fn a_failed_reload_keeps_the_unsaved_edits_marked_unsaved() {
+    let dir = scratch("reload-fails");
+    let file = dir.join("night.fountain");
+    std::fs::write(&file, NIGHT).unwrap();
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    std::fs::write(&file, b"INT. CAFE - DAY\n\nLe caf\xE9.\n").unwrap();
+    h.state_mut().execute("text.insert", json!({"text": "mine"})).unwrap();
+    assert!(h.state_mut().execute("ui.save", json!({})).is_err());
+    step(&mut h, 3);
+    fountain_dialogs::answer(h.state_mut(), 0);
+    assert!(h.state().session.dirty, "the reload failed: the edits were not replaced, so they are still unsaved");
+    assert!(h.state().session.script.paras.iter().any(|p| p.text.contains("MINE")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn export_shows_its_report_before_writing() {
     let dir = scratch("export");
     let file = dir.join("night.fountain");

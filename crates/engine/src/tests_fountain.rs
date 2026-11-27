@@ -521,6 +521,54 @@ fn exporting_onto_an_externally_changed_open_file_is_refused() {
 }
 
 #[test]
+fn overwriting_an_external_change_with_an_unchanged_script_still_writes_and_keeps_theirs() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    let theirs = NIGHT.replace("The sun rises.", "The sun rises. (added elsewhere)");
+    fs::write(&p, &theirs).unwrap();
+    save(&mut s, json!({})).unwrap_err();
+    assert!(matches!(pending(&s), Pending::ExternalChange { .. }));
+    let r = run(&mut s, "file.save", json!({"overwriteExternal": true}));
+    assert_eq!(r["written"], true);
+    assert_eq!(fs::read_to_string(&p).unwrap(), NIGHT, "the session's version is on disk, not reported as saved");
+    let kept: Vec<_> = fs::read_dir(d.pristine()).unwrap().flatten().flat_map(|e| fs::read_dir(e.path()).unwrap().flatten()).collect();
+    let external = kept.iter().find(|e| e.file_name().to_string_lossy().starts_with("external-")).expect("their version is kept");
+    assert_eq!(fs::read_to_string(external.path()).unwrap(), theirs);
+}
+
+#[test]
+fn saving_an_unchanged_script_recreates_a_deleted_file() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    fs::remove_file(&p).unwrap();
+    let r = save(&mut s, json!({})).unwrap();
+    assert_eq!(r["written"], true);
+    assert_eq!(fs::read_to_string(&p).unwrap(), NIGHT);
+    assert!(!s.dirty);
+}
+
+#[test]
+fn a_save_after_exporting_over_the_open_file_is_not_an_external_change() {
+    let d = Dir::new();
+    let p = d.file("night.fountain", NIGHT.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    run(&mut s, "file.exportFountain", json!({"path": path_str(&p)}));
+    let exported = fs::read_to_string(&p).unwrap();
+    assert!(!exported.contains("check the mug"));
+    append(&mut s, "Not yet", " Soon.");
+    let r = run(&mut s, "file.save", json!({}));
+    assert_eq!(r["written"], true);
+    let out = fs::read_to_string(&p).unwrap();
+    assert!(out.contains("Not yet. Soon."));
+    assert!(!out.contains("check the mug"), "the export's removals are not patched back from the old bytes");
+}
+
+#[test]
 fn a_refused_lossy_save_says_where_the_original_will_go() {
     let d = Dir::new();
     let p = d.file("night.fountain", NIGHT.as_bytes());

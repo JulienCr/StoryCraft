@@ -503,6 +503,22 @@ fn plan_from_source(doc: &SourceDoc, script: &Script, mode: Mode, opts: &SaveOpt
     })
 }
 
+/// Skipping is only right while the file still holds the source bytes. If it was deleted, or changed
+/// and the author confirmed overwriting it, the source bytes are written back (their version is kept).
+fn skip_unless_gone_or_changed(src: &Source, target: &Path) -> Plan {
+    if std::fs::read(target).is_ok_and(|on_disk| on_disk == src.doc.original_bytes()) {
+        return Plan::Skip;
+    }
+    Plan::Write {
+        bytes: src.doc.original_bytes().to_vec(),
+        encoding: src.doc.encoding(),
+        kind: "restore",
+        blocks: 0,
+        normalizations: Vec::new(),
+        pristine: false,
+    }
+}
+
 fn normalization_name(k: NormalizationKind) -> &'static str {
     match k {
         NormalizationKind::BoneyardsHoisted => "boneyardsHoisted",
@@ -564,6 +580,10 @@ pub(crate) fn save(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
         Ok(x) => x,
         Err(Stop::Pending(p)) => return Err(pend(s, *p)),
         Err(Stop::Failed(m)) => return Err(CmdError::Failed(m)),
+    };
+    let plan = match (plan, &s.source) {
+        (Plan::Skip, Some(src)) => skip_unless_gone_or_changed(src, &target),
+        (plan, _) => plan,
     };
     let Plan::Write { bytes, encoding, kind, blocks, normalizations, pristine } = plan else {
         s.dirty = false;
@@ -627,6 +647,10 @@ pub(crate) fn export(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
         }
     }
     atomic_write(&target, &bytes).map_err(failed)?;
+    if over_source {
+        // The export is now the file: the next save compares against it, not against the old bytes.
+        refresh_source(s, &target, &bytes, Encoding::Utf8);
+    }
     s.status = match &kept {
         Some(k) => format!("Saved {} (Fountain); the original is kept in {}", target.display(), k.display()),
         None => format!("Saved {} (Fountain)", target.display()),
