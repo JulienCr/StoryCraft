@@ -14,3 +14,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+
+[features]
+# Test-only: `Para::new` stamps a process-unique id (compatibility gate SC-004a).
+stamp-new = []

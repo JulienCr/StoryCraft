@@ -253,6 +253,16 @@ impl Session {
         self.clamp_selection();
     }
 
+    /// Test-only (feature `identity-stamp`): give every unidentified paragraph a fresh UUIDv7.
+    #[cfg(feature = "identity-stamp")]
+    pub fn stamp_ids(&mut self) {
+        for p in &mut self.script.paras {
+            if p.id.is_none() {
+                p.id = Some(scriptcraft_doc::BlockId(uuid::Uuid::now_v7().as_u128()));
+            }
+        }
+    }
+
     /// Run a command by id. Parameters are hostile: commands validate them and return errors.
     /// A command that fails (or, as a last resort, panics) leaves the script as it was.
     pub fn run(&mut self, id: &str, params: &Value) -> Result<Value, CmdError> {
@@ -279,6 +289,10 @@ impl Session {
         if id.starts_with("text.") || id.starts_with("element.") {
             self.suggest_dismissed = false;
         }
+        #[cfg(feature = "identity-stamp")]
+        if spec.mutates && !history_cmd && !self_managed {
+            self.stamp_ids();
+        }
         let before = (spec.mutates && !history_cmd && !self_managed).then(|| (self.script.clone(), self.sel));
         let result = catch_unwind(AssertUnwindSafe(|| (spec.run)(self, params)));
         let result = match result {
@@ -303,6 +317,8 @@ impl Session {
                     scriptcraft_doc::track::follow(&old, &mut self.script, author.as_deref());
                 }
                 let _ = self.script.normalize();
+                #[cfg(feature = "identity-stamp")]
+                self.stamp_ids();
                 self.clamp_selection();
                 if !coalesce {
                     self.history.push(Snapshot { script: old, sel: old_sel, label: spec.label });

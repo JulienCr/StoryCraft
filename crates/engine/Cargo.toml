@@ -21,3 +21,10 @@ scriptcraft-import = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+uuid = { version = "1", features = ["v7"], optional = true }
+
+[features]
+# Test-only (compatibility gate SC-004a): `Session::run` stamps a UUIDv7 on every unidentified paragraph.
+identity-stamp = ["dep:uuid"]
+# Same, and `Para::new` stamps too, so paragraphs built by any test carry an id.
+identity-stamp-all = ["identity-stamp", "scriptcraft-doc/stamp-new"]

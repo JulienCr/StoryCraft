@@ -10,6 +10,7 @@ mod annot;
 mod beats;
 mod element;
 mod format;
+mod ident;
 pub mod page_setup;
 mod production;
 pub mod revision;
@@ -30,6 +31,7 @@ pub use beats::{
     clean_beat_text, clean_beat_title, clean_bookmark,
 };
 pub use element::Element;
+pub use ident::BlockId;
 pub use format::{Align, ElementFormat, ElementFormats};
 pub use page_setup::{HeaderFooter, PageSetup, Paper};
 pub use production::{expand_page_label, next_label};
@@ -65,6 +67,9 @@ pub enum DocError {
 pub struct Para {
     pub element: Element,
     pub text: String,
+    /// Stable identity of this block, carried with its text (absent until something stamps it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<BlockId>,
     /// Locked scene number (scene headings only), e.g. `"12A"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene_number: Option<String>,
@@ -201,6 +206,7 @@ impl Para {
         Para {
             element,
             text,
+            id: if cfg!(feature = "stamp-new") { ident::fresh() } else { None },
             scene_number: None,
             dual: false,
             summary: String::new(),
@@ -679,6 +685,8 @@ impl Script {
         };
         let upper = self.para(a.para).is_some_and(|p| self.upper(p.element));
         let moved = self.paras.get(b.para).map(|q| q.marks_of_tail(b.off, a.off)).unwrap_or_default();
+        // The id follows the text that survives: the tail's, when nothing of the head remains.
+        let tail_id = (a.off == 0 && !tail.is_empty()).then(|| self.paras.get(b.para).and_then(|q| q.id));
         if let Some(p) = self.paras.get_mut(a.para) {
             p.marks_delete(a.off, p.text.len());
             p.marks_append(moved);
@@ -688,6 +696,9 @@ impl Script {
             let mut t = p.text.get(..a.off).unwrap_or("").to_string();
             t.push_str(&tail);
             p.set_text_styled(&t, &st, upper);
+            if let Some(id) = tail_id {
+                p.id = id;
+            }
         }
         let end = b.para.min(self.paras.len().saturating_sub(1));
         if a.para < end {
@@ -722,8 +733,10 @@ impl Script {
         let whole = pos.off == 0 && !tail.is_empty();
         let structure = if whole { std::mem::take(&mut p.structure) } else { Vec::new() };
         let (bookmark, beats) = if whole { (p.bookmark.take(), std::mem::take(&mut p.beats)) } else { (None, Vec::new()) };
+        let id = if whole { p.id.take() } else { None };
         let mut next = Para::new(element, "");
         next.set_text_styled(&tail, &tail_st, caps);
+        next.id = id;
         next.marks_append(moved);
         next.structure = structure;
         next.bookmark = bookmark;
