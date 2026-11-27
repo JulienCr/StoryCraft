@@ -66,6 +66,8 @@ Le champ `Owner` représente un responsable actuel, **pas** une promesse d'agent
 | **HUMAN** | SC-007 — Validation manuelle des dialogues de sauvegarde | **humain** | [PR #24](https://github.com/JulienCr/StoryCraft/pull/24) (checklist en 10 points dans la PR) | Encodage, perte confirmée, changement externe, données natives, export ; Windows et macOS |
 | **THEN** | SC-004 — Registry d'IDs stables | — | — | Démarre après acceptation d'ADR-001 |
 
+**Reprise de l'orchestration :** protocole, travaux en vol, pièges appris et prochains contrats dans [docs/orchestration/HANDOFF.md](docs/orchestration/HANDOFF.md).
+
 **Coordination de la vague 1 :** les agents ne modifient pas ce fichier ; l'orchestrateur le met à jour à chaque transition (ouverture de PR, fusion) pour éviter les conflits sur le journal.
 
 **Règle de prise de tâche :** remplacer `NEXT` par `ACTIVE` lorsqu'un responsable et une branche sont renseignés ; conserver un historique dans le journal. Deux tâches peuvent avancer en parallèle si leurs fichiers/contrats ne se chevauchent pas.
