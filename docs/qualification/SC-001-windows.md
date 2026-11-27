@@ -52,14 +52,14 @@ ANOM  Backspace removes one grapheme: flag (two regional indicators)  [A1] one B
 OK    undo / redo through the keyboard (Ctrl+Z, Ctrl+Y)
 OK    undo / redo through commands (edit.undo, edit.redo)
 OK    copy / paste through commands
-OK    copy / paste of several paragraphs (Fountain, elements kept)    copy of 9 paragraphs pasted back
+OK    copy / paste of several paragraphs (Fountain, elements kept)    copy of 8 paragraphs pasted back
 INFO  OS clipboard (Ctrl+C / Ctrl+V)                                  non verifie en automatique ...
 OK    save as Fountain (accented file name, UTF-8)                    s\xe9ance-\xe9t\xe9.fountain: 263 bytes, BOM=no
-OK    close and reopen: identical document                            8 paragraphs identical after file.new + file.open
+OK    close and reopen: identical document                            7 paragraphs identical after file.new + file.open
 OK    dirty flag
 OK    export PDF                                                      11431 bytes, starts with %PDF-, ends with %%EOF
 OK    export FDX                                                      4919 bytes, <FinalDraft root, UTF-8 accents present
-OK    FDX re-imports identically                                      8 paragraphs, elements and text identical
+OK    FDX re-imports identically                                      7 paragraphs, elements and text identical
 OK    export Fountain
 OK    PDF has an embedded font
 OK    views and theme                                                 page / outline / cards views and dark theme switch
@@ -77,14 +77,14 @@ Tableau de synthèse :
 | Émoji U+1F600 et séquence `e` + U+0301 saisis par `ui.text` | OK | conservés tels quels (aucune normalisation NFC) |
 | Rendu de l'émoji à l'écran | KO | un `?` s'affiche à la place (anomalie A2, capture 01) |
 | Retour arrière sur un groupe de caractères (combinant, ZWJ, drapeau) | ANOM | supprime un point de code, pas un graphème (A1) |
-| Annuler / rétablir au clavier (Ctrl+Z, Ctrl+Y) et par commandes | OK | contenu relu après chaque étape |
-| Copier / coller par commandes (un paragraphe, plusieurs paragraphes) | OK | texte copié exact ; collage multi-paragraphes conserve les éléments |
+| Annuler / rétablir au clavier (Ctrl+Z, Ctrl+Y) et par commandes | OK | chaque étape comparée à l'état attendu : Ctrl+Z restaure l'état initial, Ctrl+Y l'édition ; edit.undo, edit.redo idem |
+| Copier / coller par commandes (un paragraphe, plusieurs paragraphes) | OK | texte copié exact ; collage multi-paragraphes relit les 8 paragraphes collés, éléments et texte identiques |
 | Ctrl+C / Ctrl+V vers le presse-papiers du système | non vérifié | l'injection `ui.key` n'émet pas les événements `Copy` / `Paste` d'egui (`canvas.rs:170-180`) ; voir la checklist manuelle |
 | Enregistrer sous Fountain, nom de fichier accentué | OK | UTF-8 sans BOM, séquence combinante conservée |
-| Fermer / rouvrir (`file.new` puis `file.open`) et comparer | OK | 8 paragraphes identiques (élément et texte) ; drapeau `dirty` correct |
+| Fermer / rouvrir (`file.new` puis `file.open`) et comparer | OK | 7 paragraphes identiques (élément et texte) ; drapeau `dirty` correct |
 | Export PDF | OK | commence par `%PDF-`, finit par `%%EOF`, 11 Ko, police embarquée |
 | Contenu textuel du PDF (accents extractibles) | non vérifié | pas d'extracteur PDF dans la bibliothèque standard Python |
-| Export FDX puis réimport | OK | 8 paragraphes, éléments et texte identiques |
+| Export FDX puis réimport | OK | 7 paragraphes, éléments et texte identiques |
 | Vues (page, plan, fiches), thème sombre | OK | `ui.inspect` ; capture 04 |
 | Sortie propre par `ui.quit`, fichier clé retiré | OK | code de sortie 0 |
 | Touches mortes réelles, IME, presse-papiers inter-applications, dialogues natifs, HiDPI, impression | non vérifié | hors de portée de l'injection ; checklist manuelle |
@@ -101,13 +101,17 @@ Linux (`libxkbcommon`, `libwayland`, `libudev`, `libxcb-*`) viennent de la CI am
 ajouté plus tard (par exemple `crates/storycraft-corpus`, SC-002) est construit et testé sans toucher au
 workflow.
 
-Résultat sur la PR (run `45980319553`, https://github.com/JulienCr/StoryCraft/actions/runs/45980319553), commit `185c922` :
+Résultat sur la PR, run `45984473390` (https://github.com/JulienCr/StoryCraft/actions/runs/45984473390),
+commit `8e97c64`, cache chaud :
 
-| OS | Build `--all-targets` + tests `--workspace` + sonde | Durée | Tests passés |
-|---|---|---|---|
-| ubuntu-latest | succès | 19 min (cache froid) | 298 |
-| windows-latest | succès | 28 min (cache froid) | 298 |
-| macos-latest | succès | 1 min 16 s (cache `rust-cache` restauré du premier run annulé) | 298 |
+| OS | Build `--all-targets` + tests `--workspace` + sonde | Durée |
+|---|---|---|
+| ubuntu-latest | succès | 4 min 40 s |
+| windows-latest | succès | 9 min 56 s |
+| macos-latest | succès | 1 min 37 s |
+
+Premier run (`45980319553`, commit `185c922`, cache froid) : trois succès aussi, 298 tests passés par OS ;
+durées 19 min (Linux), 28 min (Windows), 1 min 16 s (macOS).
 
 Les 298 tests sont les 293 du workspace plus ceux de la sonde `poc/scriptcraft-probe`. Aucun échec d'origine
 environnementale ni de code. Les runs froids Linux et Windows sont lents (build debug de tout le stack wgpu) ;

@@ -299,40 +299,43 @@ def session(c, report, out, proc, keyfile):
     expected = c.texts()
 
     def undo_redo_keys():
-        n0 = len(c.texts())
+        pre = c.texts()
         c.key_press("Enter")
         c.type("Une ligne de plus \u00e0 annuler.")
         grew = c.texts()
-        need(len(grew) == n0 + 1, "line not added")
-        c.key_press("Z", cmd=True)
-        c.key_press("Z", cmd=True)
-        after_undo = c.texts()
-        need(after_undo != grew, "Ctrl+Z did nothing")
-        for _ in range(3):
+        need(grew != pre and len(grew) == len(pre) + 1, "line not added")
+        n_undo = 0
+        while c.texts() != pre and n_undo < 8:
             c.key_press("Z", cmd=True)
-        c.key_press("Y", cmd=True)
-        c.key_press("Y", cmd=True)
-        return f"Ctrl+Z / Ctrl+Y changed the document ({len(grew)} -> {len(after_undo)} paragraphs after undo)"
+            n_undo += 1
+        need(c.texts() == pre, f"Ctrl+Z x{n_undo} did not restore the pre-edit document")
+        n_redo = 0
+        while c.texts() != grew and n_redo < 8:
+            c.key_press("Y", cmd=True)
+            n_redo += 1
+        need(c.texts() == grew, f"Ctrl+Y x{n_redo} did not restore the edited document")
+        for _ in range(n_undo):
+            c.key_press("Z", cmd=True)
+        need(c.texts() == pre, "final undo did not return to the baseline")
+        return f"Ctrl+Z x{n_undo} restored the pre-edit state, Ctrl+Y x{n_redo} restored the edit"
 
     report.check("undo / redo through the keyboard (Ctrl+Z, Ctrl+Y)", undo_redo_keys)
 
     def undo_redo_commands():
-        # return to a known state: undo everything back to `expected` then redo it
+        pre = c.texts()
+        need(pre == expected, "baseline drifted before the undo test")
         c.call("engine.execute", command="select.all", params={})
         c.type("X")
         changed = c.texts()
-        need(changed != expected, "typing over a selection did not change the document")
+        need(changed != pre, "typing over a selection did not change the document")
         c.call("engine.execute", command="edit.undo", params={})
-        c.call("engine.execute", command="edit.undo", params={}) if c.texts() != expected else None
         undone = c.texts()
+        need(undone == pre, f"edit.undo did not restore the pre-change document ({len(pre)} vs {len(undone)} paragraphs)")
         c.call("engine.execute", command="edit.redo", params={})
-        redone = c.texts()
-        need(redone != undone, "redo did nothing")
-        # back to the baseline for what follows
+        need(c.texts() == changed, "edit.redo did not restore the changed document")
         c.call("engine.execute", command="edit.undo", params={})
-        base = c.texts()
-        need(base == undone, "undo after redo is not symmetric")
-        return "replace-all-by-typing undone, redone, undone again"
+        need(c.texts() == pre, "second undo did not return to the baseline")
+        return "select-all + type: undo restores the original, redo the change, undo the original again"
 
     report.check("undo / redo through commands (edit.undo, edit.redo)", undo_redo_commands)
 
@@ -369,7 +372,7 @@ def session(c, report, out, proc, keyfile):
         need(len(now) >= 2 * len(base), f"{len(base)} -> {len(now)} paragraphs")
         need([e for e, _ in now[: len(base)]] == [e for e, _ in base], "original changed")
         tail = now[-len(base):]
-        need(tail[0] == base[0] and tail[1] == base[1], f"pasted elements/text differ: {tail[:2]}")
+        need(tail == base, f"pasted elements/text differ: {diff(base, tail)}")
         for _ in range(3):
             c.call("engine.execute", command="edit.undo", params={})
         return f"copy of {len(base)} paragraphs pasted back with elements and accents"
@@ -381,15 +384,6 @@ def session(c, report, out, proc, keyfile):
         "non verifie en automatique: ui.key injects Key events, the app only copies/pastes on egui Copy/Paste events "
         "(canvas.rs:170-180) that winit emits from the real OS shortcut. See manual checklist.",
     )
-
-    def os_clipboard_menu():
-        # Edit > Copy calls ctx.copy_text(): the one automatable path to the OS clipboard.
-        if os.name != "nt":
-            return "skipped: Windows clipboard reader only"
-        c.call("engine.execute", command="select.text", params={"text": "caf\u00e9 br\u00fbl\u00e9"})
-        set_os_clipboard("SC001-sentinel")
-        c.call("ui.click", x=0, y=0)  # no-op focus probe, replaced below by menu clicks when coordinates are known
-        return "see report: menu coordinates are not exposed by ui.inspect"
 
     shot("02-after-clipboard")
 
@@ -419,7 +413,8 @@ def session(c, report, out, proc, keyfile):
     report.check("save as Fountain (accented file name, UTF-8)", save_fountain)
 
     def reopen():
-        c.call("engine.execute", command="file.new", params={})
+        r = c.call("engine.execute", command="file.new", params={})
+        need("pending" not in r, f"file.new was held back by a dialog: {r}")
         c.settle()
         need(len(c.texts()) <= 1, "file.new did not empty the document")
         r = c.call("engine.execute", command="file.open", params={"path": str(fountain)})
@@ -465,9 +460,15 @@ def session(c, report, out, proc, keyfile):
     report.check("export FDX", export_fdx)
 
     def reimport_fdx():
-        c.call("engine.execute", command="file.new", params={})
+        # the previous check left the document dirty; file.new would only return {"pending"}
+        c.call("engine.execute", command="file.save", params={})
+        need(c.doc()["dirty"] is False, "document still dirty after save")
+        r = c.call("engine.execute", command="file.new", params={})
+        need("pending" not in r, f"file.new was held back by a dialog: {r}")
         c.settle()
-        c.call("engine.execute", command="file.open", params={"path": str(fdx)})
+        need(len(c.texts()) <= 1, "file.new did not empty the document")
+        r = c.call("engine.execute", command="file.open", params={"path": str(fdx)})
+        need("pending" not in r, f"file.open was held back by a dialog: {r}")
         c.settle()
         now = c.texts()
         want = snapshot["texts"]
