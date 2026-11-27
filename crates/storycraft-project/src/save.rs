@@ -142,6 +142,23 @@ fn new_save_id() -> String {
     format!("{:013x}-{:x}-{:x}", crate::now_ms(), std::process::id(), SAVE_COUNTER.fetch_add(1, Ordering::Relaxed))
 }
 
+/// `create_dir_all` that also syncs the parent of each directory it creates; `atomic_write` only syncs the last one.
+fn create_dir_all_durable(dir: &Path) -> std::io::Result<()> {
+    let mut missing = Vec::new();
+    let mut cur = Some(dir);
+    while let Some(d) = cur.filter(|d| !d.exists()) {
+        missing.push(d);
+        cur = d.parent();
+    }
+    fs::create_dir_all(dir)?;
+    for d in missing.iter().rev() {
+        if let Some(parent) = d.parent() {
+            sync_dir(parent)?;
+        }
+    }
+    Ok(())
+}
+
 fn mtime_ns(md: &fs::Metadata) -> i64 {
     md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i64)
 }
@@ -237,7 +254,7 @@ impl Project {
         if opts.backup_before {
             let dest = self.root.join(format!("backups/texts/{doc_id}/{:010}-{save_id}.fountain", doc.revision));
             if let Some(dir) = dest.parent() {
-                fs::create_dir_all(dir)?;
+                create_dir_all_durable(dir)?;
             }
             atomic_write(&dest, &fs::read(target)?)?;
         }
@@ -245,7 +262,7 @@ impl Project {
             let dest = self.root.join(pristine_rel(doc_id));
             if !dest.exists() {
                 if let Some(dir) = dest.parent() {
-                    fs::create_dir_all(dir)?;
+                    create_dir_all_durable(dir)?;
                 }
                 atomic_write(&dest, &fs::read(target)?)?;
             }
@@ -366,7 +383,7 @@ impl Project {
             }
         } else if observed == j.before {
             if let Some(dir) = target.parent() {
-                fs::create_dir_all(dir)?;
+                create_dir_all_durable(dir)?;
             }
             match self.write_document(&target, &j.text, j.before.as_deref()) {
                 Err(e @ Error::ExternalChange { .. }) => {

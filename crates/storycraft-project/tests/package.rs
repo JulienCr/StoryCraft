@@ -175,6 +175,15 @@ fn two_paths_or_ids_differing_only_by_case_collide() {
 }
 
 #[test]
+fn the_first_save_to_a_nested_path_creates_its_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = create(dir.path());
+    p.register_document("doc2", "scripts/season/ep/one.fountain").unwrap();
+    p.save("doc2", 0, &follow_up(&[]), &SaveOptions::default()).unwrap();
+    assert_eq!(fs::read(dir.path().join("scripts/season/ep/one.fountain")).unwrap(), b"next\r\n");
+}
+
+#[test]
 fn a_document_path_cannot_be_both_a_file_and_a_directory_of_another() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = create(dir.path());

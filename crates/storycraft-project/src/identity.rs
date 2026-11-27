@@ -136,6 +136,15 @@ pub(crate) fn validate(conn: &Connection, doc_id: &str, rows: &IdentityRows, max
     let new_tombs = check_tombstones(conn, doc_id, rows, &live_ids)?;
     let revived = check_revivals(conn, doc_id, rows, &live_ids, &new_tombs)?;
 
+    // Ids a pending save of another document will insert: claiming one would make that journal impossible to complete.
+    let mut reserved = HashMap::new();
+    let mut pending = conn.prepare("SELECT doc_id, rows_json FROM save_journal WHERE doc_id <> ?1")?;
+    for entry in pending.query_map([doc_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (other, rows_json) = entry?;
+        for b in serde_json::from_str::<IdentityRows>(&rows_json)?.blocks {
+            reserved.insert(b.block_id, other.clone());
+        }
+    }
     let mut tomb_of = conn.prepare("SELECT doc_id, revived_at_revision FROM tombstones WHERE block_id = ?1")?;
     let mut owner = conn.prepare("SELECT doc_id FROM block_map WHERE block_id = ?1")?;
     for b in &rows.blocks {
@@ -147,6 +156,9 @@ pub(crate) fn validate(conn: &Connection, doc_id: &str, rows: &IdentityRows, max
             if revived_at.is_none() && !revived.contains(b.block_id.as_str()) {
                 return invalid(format!("block id {} was retired and cannot be reused", b.block_id));
             }
+        }
+        if let Some(other) = reserved.get(&b.block_id) {
+            return invalid(format!("block id {} is reserved by a pending save of document {other}", b.block_id));
         }
         if let Some(other) = owner.query_row([&b.block_id], |r| r.get::<_, String>(0)).optional()?
             && other != doc_id

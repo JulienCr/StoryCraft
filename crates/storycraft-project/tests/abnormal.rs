@@ -21,6 +21,25 @@ fn crash_after_journal(dir: &std::path::Path) {
     assert!(matches!(p.save(DOC, 1, &req, &SaveOptions::default()), Err(Error::Injected(Step::JournalCommitted))));
 }
 
+#[test]
+fn a_block_id_inserted_by_a_pending_save_cannot_be_claimed_by_another_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = seeded(dir.path());
+    p.register_document("doc2", "scripts/other.fountain").unwrap();
+    p.inject_fault(Some(Fault { at: Step::JournalCommitted, mode: FaultMode::Error }));
+    assert!(p.save(DOC, 1, &new_request(new_rows(), Some(json!({"v": 1}))), &SaveOptions::default()).is_err());
+    p.inject_fault(None);
+
+    // b-04 is new in doc1's pending journal; doc2 must not be able to take it.
+    let theirs = SaveRequest::new(b"other\r\n".to_vec(), IdentityRows { blocks: vec![row("b-04", "z", "s-9")], ..Default::default() });
+    let err = p.save("doc2", 0, &theirs, &SaveOptions::default()).unwrap_err();
+    assert!(err.to_string().contains("reserved by a pending save"), "{err}");
+
+    let report = p.recover().unwrap();
+    assert_eq!(report.actions.len(), 1, "doc1's journal still completes");
+    assert_eq!(read_target(dir.path()), Some(new_text()));
+}
+
 /// X1 (ADR-003 section 11.2).
 #[test]
 fn diverged_file_is_never_overwritten() {
