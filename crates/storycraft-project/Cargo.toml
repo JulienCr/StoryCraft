@@ -1,0 +1,32 @@
+[package]
+name = "storycraft-project"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "StoryCraft project package: .storycraft folder, SQLite sidecar, atomic multi-store save with redo journal, recovery and migrations (ADR-003, ADR-004 storage half)"
+
+[lints]
+workspace = true
+
+[features]
+# Test seam: crash injection at every step of the save protocol and of migrations.
+fault-injection = ["storycraft-fs/fault-injection"]
+
+[dependencies]
+storycraft-fs = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+# Self dev-dependency: enables `fault-injection` for the test targets only.
+storycraft-project = { path = ".", features = ["fault-injection"] }
+tempfile = { workspace = true }
+
+[[bin]]
+name = "storycraft-project-crash"
+path = "src/bin/crash.rs"
+required-features = ["fault-injection"]

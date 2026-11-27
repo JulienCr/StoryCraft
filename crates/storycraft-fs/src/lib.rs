@@ -9,5 +9,5 @@ mod pristine;
 
 #[cfg(feature = "fault-injection")]
 pub use durable::fault;
-pub use durable::{Stage, WriteError, atomic_write, sha256_hex};
+pub use durable::{Stage, WriteError, atomic_write, sha256_hex, sync_dir};
 pub use pristine::{Kept, PristineEntry, PristineStore};

@@ -116,8 +116,8 @@ fn is_busy(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(5 | 32 | 33) if cfg!(windows))
 }
 
-/// Flush a directory entry (the rename) to stable storage.
-fn sync_dir(dir: &Path) -> io::Result<()> {
+/// Flush a directory entry (a rename or a new file) to stable storage.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         File::open(dir)?.sync_all()
