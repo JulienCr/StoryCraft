@@ -78,6 +78,10 @@ git rm -f -- .gitmodules
 sed -i 's#../../prototype/scriptcraft/crates/#../../crates/#g' \
   poc/scriptcraft-probe/Cargo.toml
 
+# Keep this standalone probe outside the imported root Cargo workspace.
+# Without an explicit workspace root, Cargo rejects an unlisted nested package.
+printf '\n[workspace]\n' >> poc/scriptcraft-probe/Cargo.toml
+
 # The POC workflow no longer needs the submodule pin check.
 sed -i '/      - name: Verify upstream pin/,+2d' .github/workflows/storycraft-poc.yml
 sed -i 's#prototype/scriptcraft/Cargo.toml#Cargo.toml#g' \
