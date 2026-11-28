@@ -165,6 +165,8 @@ mod native {
         id: Option<String>,
         /// The anchor a new note will get.
         anchor: Value,
+        /// The words a new passage note was started on, to refuse the save once the script moved under them.
+        quote: Option<String>,
         label: String,
         /// The stored note this draft was taken from: when it changes (undo, a repair) the draft is read again.
         loaded: Option<Annotation>,
@@ -185,6 +187,7 @@ mod native {
             Editor {
                 id: Some(n.id.clone()),
                 anchor: Value::Null,
+                quote: None,
                 label,
                 loaded: Some(n.clone()),
                 text: n.text.clone(),
@@ -421,6 +424,13 @@ mod native {
             json!({"kind": "selection", "block": id, "start": a.off, "end": b.off}),
             describe(app, lang, AnchorKind::Selection, Some(a.para), Some(quote)),
         ))
+    }
+
+    /// The words a passage anchor covers in the script as it is now.
+    fn quoted(app: &ScriptApp, anchor: &Value) -> Option<String> {
+        let (block, start, end) = (anchor["block"].as_str()?, anchor["start"].as_u64()? as usize, anchor["end"].as_u64()? as usize);
+        let para = app.session.script.paras.iter().find(|p| p.id.is_some_and(|i| i.to_string() == block))?;
+        para.text.get(start..end).map(str::to_string)
     }
 
     fn scene_target(app: &ScriptApp) -> Result<(Value, String), &'static str> {
@@ -737,9 +747,11 @@ mod native {
         if keep_draft(app, None) {
             return;
         }
+        let quote = quoted(app, &anchor);
         app.annotation_ui.editor = Some(Editor {
             id: None,
             anchor,
+            quote,
             label,
             loaded: None,
             text: String::new(),
@@ -932,6 +944,10 @@ mod native {
         let keep = match (act, ed.id.clone()) {
             (None, _) => true,
             (Some(Act::Close), _) => false,
+            (Some(Act::Save), None) if ed.quote.is_some() && quoted(app, &ed.anchor) != ed.quote => {
+                app.set_status(lang.text("The passage changed since the note was started: select it again."));
+                true
+            }
             (Some(Act::Save), None) => {
                 let mut params = json!({"anchor": ed.anchor, "text": ed.text, "category": ed.category, "author": author});
                 if let Some(p) = ed.private {

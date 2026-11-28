@@ -358,6 +358,25 @@ fn a_note_left_without_a_block_is_listed_when_the_project_is_opened_in_a_fresh_w
     fresh.get_by_label("Note: garder la chaleur");
 }
 
+#[test]
+fn a_new_passage_note_is_not_created_on_other_words_once_the_script_moved_under_it() {
+    let mut h = english("moved-under");
+    select(&mut h, "Il fait chaud.", 8, 13);
+    notes_tab(&mut h);
+    h.get_by_label("Add Note").click();
+    step(&mut h, 3);
+    type_in_the_editor(&mut h, "Trop cru");
+    let para = para_of(&h, "Il fait chaud.");
+    h.state_mut().execute("select.range", json!({"anchor": {"para": para, "off": 0}, "focus": {"para": para, "off": 0}})).unwrap();
+    h.state_mut().execute("text.insert", json!({"text": "Alors "})).unwrap();
+    step(&mut h, 3);
+    h.get_by_label("Create").click();
+    step(&mut h, 3);
+    assert!(notes(&h).is_empty(), "the offsets now cover other words: nothing is created");
+    h.get_by_label("Create");
+    assert_eq!(h.state().status_message(), Some("The passage changed since the note was started: select it again."));
+}
+
 // ---- plain .fountain ----
 
 #[test]

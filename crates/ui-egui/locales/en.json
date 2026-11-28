@@ -841,5 +841,6 @@
   "Project notes that are not private": "Project notes that are not private",
   "Save or cancel the current note": "Save or cancel the current note",
   "The note changed elsewhere": "The note changed elsewhere",
-  "Reload": "Reload"
+  "Reload": "Reload",
+  "The passage changed since the note was started: select it again.": "The passage changed since the note was started: select it again."
 }

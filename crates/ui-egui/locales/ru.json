@@ -841,5 +841,6 @@
   "Project notes that are not private": "Заметки проекта, не личные",
   "Save or cancel the current note": "Сохраните или отмените текущую заметку",
   "The note changed elsewhere": "Заметка изменилась в другом месте",
-  "Reload": "Загрузить заново"
+  "Reload": "Загрузить заново",
+  "The passage changed since the note was started: select it again.": "Фрагмент изменился с начала заметки: выделите его снова."
 }

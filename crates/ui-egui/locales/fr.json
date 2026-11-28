@@ -841,5 +841,6 @@
   "Project notes that are not private": "Notes du projet non privées",
   "Save or cancel the current note": "Enregistrez ou annulez la note en cours",
   "The note changed elsewhere": "La note a changé ailleurs",
-  "Reload": "Recharger"
+  "Reload": "Recharger",
+  "The passage changed since the note was started: select it again.": "Le passage a changé depuis le début de la note : sélectionnez-le à nouveau."
 }
