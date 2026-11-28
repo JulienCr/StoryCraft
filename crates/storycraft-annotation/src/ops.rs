@@ -84,6 +84,7 @@ impl Annotation {
             edited_ms: now_ms,
             resolved_ms: None,
             revisions: Vec::new(),
+            media: Vec::new(),
             extra: Default::default(),
         })
     }

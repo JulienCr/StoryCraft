@@ -63,7 +63,7 @@ impl AnnotationView {
         json!({
             "id": n.id, "anchor": n.anchor, "text": n.text, "category": n.category, "private": n.private, "status": n.status,
             "author": n.author, "origin": n.origin, "createdMs": n.created_ms, "editedMs": n.edited_ms, "resolvedMs": n.resolved_ms,
-            "revisions": n.revisions, "state": self.state.id(), "para": self.para,
+            "revisions": n.revisions, "media": n.media, "state": self.state.id(), "para": self.para,
             "range": self.range.as_ref().map(|r| json!([r.start, r.end])), "sceneId": self.scene_id,
         })
     }
@@ -93,7 +93,7 @@ fn block_param(v: &Value, key: &str) -> Result<BlockId, CmdError> {
 }
 
 /// The live notes of the open document, each with its standing: the table is project-wide, a note names its document.
-fn views(script: &Script, link: &ProjectLink) -> Result<Vec<AnnotationView>, String> {
+pub(super) fn views(script: &Script, link: &ProjectLink) -> Result<Vec<AnnotationView>, String> {
     let rows = link.live_rows(T_ANNOTATION)?;
     let doc = link.doc_id();
     let ambiguous: HashSet<String> = {
@@ -170,7 +170,7 @@ impl Session {
     }
 }
 
-fn open(s: &Session) -> Result<ProjectLink, CmdError> {
+pub(super) fn open(s: &Session) -> Result<ProjectLink, CmdError> {
     refuse_in_collab(s)?;
     let link = s.project.clone().ok_or_else(|| CmdError::Disabled("no project is open".into()))?;
     if !matches!(link.with_project(|pr| pr.side_class(T_ANNOTATION)), Ok(Some(SideClass::Author))) {
@@ -181,7 +181,7 @@ fn open(s: &Session) -> Result<ProjectLink, CmdError> {
 
 /// Refuse a change that would push one save past the store's row limit: the save would be refused whole
 /// and every later one with it, until the author undid work.
-fn check_room(link: &ProjectLink) -> Result<(), CmdError> {
+pub(super) fn check_room(link: &ProjectLink) -> Result<(), CmdError> {
     let max = link.with_project(|pr| pr.limits().max_side_rows);
     if link.pending_patches().len() >= max {
         return Err(CmdError::Failed(format!(
@@ -233,19 +233,19 @@ fn anchor_param(s: &Session, link: &ProjectLink, v: &Value) -> Result<Anchor, Cm
 }
 
 /// The stored row of note `id` and the note it holds.
-fn stored(link: &ProjectLink, v: &Value) -> Result<(Value, Annotation), CmdError> {
+pub(super) fn stored(link: &ProjectLink, v: &Value) -> Result<(Value, Annotation), CmdError> {
     let id = p::req_str(v, "id")?;
     let row = link.side_row(T_ANNOTATION, id).map_err(CmdError::Failed)?.ok_or_else(|| CmdError::Params(format!("no note has the id {id}")))?;
     let note = Annotation::from_row(&row).ok_or_else(|| CmdError::Failed("the stored note cannot be read".into()))?;
     Ok((row, note))
 }
 
-fn invalid(e: storycraft_annotation::AnnotationError) -> CmdError {
+pub(super) fn invalid(e: storycraft_annotation::AnnotationError) -> CmdError {
     CmdError::Params(e.to_string())
 }
 
 /// Write `next` over `row` as one undo step, or say nothing changed.
-fn replace(s: &mut Session, link: &ProjectLink, label: &'static str, row: Value, next: Option<Annotation>, id: &str) -> CmdResult {
+pub(super) fn replace(s: &mut Session, link: &ProjectLink, label: &'static str, row: Value, next: Option<Annotation>, id: &str) -> CmdResult {
     let value = next.as_ref().map(Annotation::to_row);
     if value.as_ref() == Some(&row) {
         return Ok(json!({"id": id, "changed": false}));

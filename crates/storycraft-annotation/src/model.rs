@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::anchor::Anchor;
+use crate::media::Media;
 
 /// Author side table of the notes: the row id is the note id.
 pub const T_ANNOTATION: &str = "annotation";
@@ -60,6 +61,7 @@ macro_rules! open_enum {
 open_enum!(Category { Personal => "personal", Editorial => "editorial", Staging => "staging", Production => "production" });
 open_enum!(Status { Open => "open", Resolved => "resolved" });
 open_enum!(Origin { Human => "human", Ai => "ai" });
+open_enum!(MediaKind { Image => "image", Link => "link" });
 
 /// An earlier version of a note's text, newest first in [`Annotation::revisions`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +94,9 @@ pub struct Annotation {
     pub resolved_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub revisions: Vec<Revision>,
+    /// Images and links attached to the note, in the order they were added (`media` module).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<Media>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
