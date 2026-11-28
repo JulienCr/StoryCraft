@@ -144,6 +144,13 @@ mod native {
             self.runtime.as_ref().map(|r| r.ceiling)
         }
 
+        /// The proposal the Inspector shows.
+        #[cfg(feature = "test-hooks")]
+        #[doc(hidden)]
+        pub fn focused(&self) -> Option<&str> {
+            self.focus.as_deref()
+        }
+
         /// Replaces the budget of the open project's gateway.
         #[cfg(feature = "test-hooks")]
         #[doc(hidden)]
@@ -297,7 +304,13 @@ mod native {
                     app.ai.view_gen += 1;
                 }
             }
-            Act::Next(group) => *app.ai.shown.entry(group).or_insert(0) += 1,
+            Act::Next(group) => {
+                *app.ai.shown.entry(group.clone()).or_insert(0) += 1;
+                let all = app.ai.view.clone();
+                if let Some((_, members)) = card::groups(&all).into_iter().find(|(g, _)| *g == group) {
+                    app.ai.focus = Some(card::shown(app, &group, &members).1.proposal.id.clone());
+                }
+            }
             Act::Rebase(id) => {
                 let found = app.ai.view.iter().find(|e| e.proposal.id == id).and_then(|e| proposals::rebase(&e.proposal, &app.session.script));
                 let lang = app.prefs.appearance.language;

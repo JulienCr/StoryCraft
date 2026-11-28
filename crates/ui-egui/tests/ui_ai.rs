@@ -1026,3 +1026,43 @@ fn a_consent_given_for_this_session_only_is_listed_and_can_be_revoked() {
     ask(&mut h, "Tighten");
     assert!(h.state().ai.consent_pending(), "revoked: the author is asked again");
 }
+
+#[test]
+fn a_citation_of_a_script_note_is_a_note_and_not_the_paragraph_it_hangs_on() {
+    use scriptcraft_ui_egui::ai_ui::proposals::CiteKind;
+    let dir = scratch("note-cite");
+    let (mut h, _) = project_window(&dir, Language::English);
+    let p = provider(false, |req| {
+        let target = req.pack.spans.iter().find(|s| s.role == SpanRole::Target).expect("a target");
+        let note = req.pack.spans.iter().find(|s| s.scope == Scope::PrivateNotes).expect("the note");
+        Ok(json!({"proposals": [{"kind": "rewrite", "target": target.alias, "expected_text": "chaud", "replacement": "torride", "rationale": "Plus sec.",
+            "statement": "suggestion", "citations": [{"span": note.alias, "quote": "ment"}, {"span": target.alias, "quote": "fait"}]}]})
+        .to_string())
+    });
+    use_provider(&mut h, &p);
+    allow(&mut h, "allowed");
+    let para = para_of(&h, "Il fait chaud.");
+    h.state_mut().execute("select.range", json!({"anchor": {"para": para, "off": 0}, "focus": {"para": para, "off": 2}})).unwrap();
+    h.state_mut().execute("note.add", json!({"text": "Elle ment ici."})).unwrap();
+    select_line(&mut h, "Il fait chaud.");
+    ask(&mut h, "Tighten");
+    click(&mut h, "Allow and send");
+    settle(&mut h);
+    let kinds: Vec<CiteKind> = h.state().ai.entries()[0].proposal.row.citations.iter().map(|c| c.kind).collect();
+    assert_eq!(kinds, [CiteKind::Note, CiteKind::Script]);
+}
+
+#[test]
+fn next_variant_moves_the_inspector_to_the_variant_the_page_shows() {
+    let (mut h, _) = ready("variant-inspector", true);
+    let p = provider(true, |req| Ok(rewrite_answer(req, &[("chaud", "torride"), ("chaud", "etouffant")])));
+    use_provider(&mut h, &p);
+    ask(&mut h, "Tighten");
+    settle(&mut h);
+    h.state_mut().inspector_tab = 3;
+    step(&mut h, 3);
+    let ids: Vec<String> = h.state().ai.entries().iter().map(|e| e.proposal.id.clone()).collect();
+    assert_eq!(h.state().ai.focused(), Some(ids[0].as_str()), "the Inspector starts on the first variant, like the page");
+    click(&mut h, "Next variant");
+    assert_eq!(h.state().ai.focused(), Some(ids[1].as_str()), "and follows the page to the second one");
+}

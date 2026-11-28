@@ -168,7 +168,7 @@ pub fn rows_of(accepted: &[AnchoredProposal], pack: &ContextPack, instruction: &
                 .citations
                 .iter()
                 .map(|c| {
-                    let scope = pack.spans.iter().find(|s| s.source == c.source).map(|s| s.scope);
+                    let scope = pack.spans.iter().find(|s| s.source == c.source && s.text_hash == c.text_hash).map(|s| s.scope);
                     let kind = match scope {
                         Some(Scope::Bible) => CiteKind::Bible,
                         Some(Scope::Notes | Scope::PrivateNotes) => CiteKind::Note,
