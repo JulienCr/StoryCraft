@@ -1964,6 +1964,20 @@ fn a_projects_spelling_language_survives_save_close_and_reopen() {
 }
 
 #[test]
+fn undoing_a_language_change_saves_the_previous_language() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "spell.setLanguage", json!({"lang": "fr"}));
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    assert_eq!(reopen(d.path(), &root).script.settings.spell_lang, "en", "the undone change is not stored");
+}
+
+#[test]
 fn a_project_made_from_an_english_script_keeps_its_language() {
     let d = dir();
     let file = write_story(d.path());
