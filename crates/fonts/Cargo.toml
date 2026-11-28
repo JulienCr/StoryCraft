@@ -10,6 +10,4 @@ include = ["src/**", "fonts/**", "Cargo.toml"]
 workspace = true
 
 [dependencies]
-
-[dev-dependencies]
 ttf-parser = "0.25"

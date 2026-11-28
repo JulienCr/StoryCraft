@@ -63,6 +63,40 @@ impl Selection {
     }
 }
 
+/// One text draw call: position, font size and whether it uses the emoji fallback font.
+#[derive(Debug, PartialEq)]
+struct Draw<'a> {
+    x: f32,
+    y: f32,
+    size: f32,
+    emoji: bool,
+    text: &'a str,
+}
+
+/// Draw calls for `text` starting at `x`: every char on its own grid cell, each emoji scaled into one cell.
+fn draws(x: f32, baseline: f32, text: &str) -> Vec<Draw<'_>> {
+    scriptcraft_fonts::plan(text)
+        .into_iter()
+        .filter(|it| it.emoji || !it.text.trim().is_empty())
+        .map(|it| {
+            let cx = x + it.col as f32 * CHAR_W;
+            let Some(c) = it.text.chars().next().filter(|_| it.emoji) else {
+                return Draw { x: cx, y: baseline, size: FONT_SIZE, emoji: false, text: it.text };
+            };
+            let fit = scriptcraft_fonts::emoji_fit(c, CHAR_W, FONT_SIZE);
+            Draw { x: cx + fit.dx, y: baseline - fit.up, size: fit.size, emoji: true, text: it.text }
+        })
+        .collect()
+}
+
+/// Draw calls for a line's display-only suffix, which starts on the cell right after its text.
+fn suffix_draws(line: &scriptcraft_layout::Line) -> Vec<Draw<'_>> {
+    if line.suffix.trim().is_empty() {
+        return Vec::new();
+    }
+    draws(line.x + line.text.chars().count() as f32 * CHAR_W, line.baseline(), &line.suffix)
+}
+
 /// Export an existing layout of `script`.
 pub fn export_layout(script: &Script, l: &Layout) -> Result<Vec<u8>, PdfError> {
     export_pages(script, l, &(0..l.pages.len()).collect::<Vec<_>>())
@@ -73,6 +107,7 @@ pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<
     let load = |b: &'static [u8]| Font::new(b.to_vec().into(), 0).ok_or(PdfError::Font);
     let faces =
         [load(scriptcraft_fonts::REGULAR)?, load(scriptcraft_fonts::BOLD)?, load(scriptcraft_fonts::ITALIC)?, load(scriptcraft_fonts::BOLD_ITALIC)?];
+    let emoji = load(scriptcraft_fonts::EMOJI)?;
     let face = |st: Style| faces[usize::from(st.bold) + 2 * usize::from(st.italic)].clone();
     let mut doc = Document::new();
     let settings = || PageSettings::from_wh(l.page_width(), l.paper.height_pt());
@@ -100,8 +135,9 @@ pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<
         for line in &page.lines {
             for (col, text, st) in line.segments() {
                 let x = line.x + col as f32 * CHAR_W;
-                if !text.trim().is_empty() {
-                    surface.draw_text(Point::from_xy(x, line.baseline()), face(st), FONT_SIZE, text, false, TextDirection::Auto);
+                for d in draws(x, line.baseline(), text) {
+                    let f = if d.emoji { emoji.clone() } else { face(st) };
+                    surface.draw_text(Point::from_xy(d.x, d.y), f, d.size, d.text, false, TextDirection::Auto);
                 }
                 if st.underline {
                     let w = text.chars().count() as f32 * CHAR_W;
@@ -115,9 +151,9 @@ pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<
                     }
                 }
             }
-            if !line.suffix.trim().is_empty() {
-                let x = line.x + line.text.chars().count() as f32 * CHAR_W;
-                surface.draw_text(Point::from_xy(x, line.baseline()), face(Style::PLAIN), FONT_SIZE, &line.suffix, false, TextDirection::Auto);
+            for d in suffix_draws(line) {
+                let f = if d.emoji { emoji.clone() } else { face(Style::PLAIN) };
+                surface.draw_text(Point::from_xy(d.x, d.y), f, d.size, d.text, false, TextDirection::Auto);
             }
         }
         surface.finish();
@@ -152,6 +188,54 @@ mod tests {
             s.set_flag(scriptcraft_doc::Pos::new(0, 0), scriptcraft_doc::Pos::new(0, end), scriptcraft_doc::Flag::Italic, italic);
             assert!(export(&s).unwrap().starts_with(b"%PDF-"));
         }
+    }
+
+    #[test]
+    fn emoji_are_embedded_through_the_fallback_font() {
+        let has = |bytes: &[u8], needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+        let emoji = Script::from_paras(vec![Para::new(Element::Action, "Cut to \u{1F3AC} now")]).unwrap();
+        let plain = Script::from_paras(vec![Para::new(Element::Action, "Cut to now")]).unwrap();
+        assert!(has(&export(&emoji).unwrap(), b"NotoEmoji"));
+        assert!(!has(&export(&plain).unwrap(), b"NotoEmoji"));
+    }
+
+    #[test]
+    fn text_after_emoji_stays_on_the_grid_and_emoji_fit_one_cell() {
+        let text = "\u{1F600}".repeat(6) + " x";
+        let d = draws(100.0, 50.0, &text);
+        assert_eq!(d.len(), 7);
+        // " x" starts after exactly six cells, and its x is the grid position of the x char.
+        assert_eq!(d[6].text, " x");
+        assert_eq!(d[6].x, 100.0 + 6.0 * CHAR_W);
+        for (i, e) in d[..6].iter().enumerate() {
+            assert!(e.emoji && e.size < FONT_SIZE);
+            assert!((e.x - (100.0 + i as f32 * CHAR_W)).abs() < 0.01);
+            assert!(e.y < 50.0, "emoji is lifted to the line body");
+        }
+        assert_eq!(d[0].size, scriptcraft_fonts::emoji_fit('\u{1F600}', CHAR_W, FONT_SIZE).size);
+        // ZWJ and VS16 take a cell and draw nothing.
+        let j = draws(0.0, 0.0, "\u{2764}\u{FE0F}b");
+        assert_eq!(j.iter().map(|d| (d.text, d.x)).collect::<Vec<_>>(), [("\u{2764}", j[0].x), ("b", 2.0 * CHAR_W)]);
+    }
+
+    #[test]
+    fn suffix_is_drawn_on_the_cell_after_the_text() {
+        let line = scriptcraft_layout::Line {
+            kind: scriptcraft_layout::LineKind::Body,
+            element: None,
+            x: 108.0,
+            y: 200.0,
+            text: "ANNA".into(),
+            suffix: " (CONT'D)".into(),
+            spans: Vec::new(),
+            para: None,
+            start: 0,
+            end: 4,
+        };
+        let d = suffix_draws(&line);
+        assert_eq!(d.len(), 1);
+        assert_eq!((d[0].text, d[0].x, d[0].y), (" (CONT'D)", 108.0 + 4.0 * CHAR_W, line.baseline()));
+        assert!(suffix_draws(&scriptcraft_layout::Line { suffix: String::new(), ..line }).is_empty());
     }
 
     #[test]

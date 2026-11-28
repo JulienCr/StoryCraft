@@ -93,3 +93,66 @@ impl Tokens {
         v
     }
 }
+
+/// Register the monochrome emoji font as the last-resort glyph source of every family.
+/// Display only: the document text is never altered.
+pub fn add_emoji_fallback(fonts: &mut egui::FontDefinitions) {
+    fonts.font_data.insert("noto-emoji".into(), std::sync::Arc::new(egui::FontData::from_static(scriptcraft_fonts::EMOJI)));
+    for names in fonts.families.values_mut() {
+        names.push("noto-emoji".into());
+    }
+}
+
+#[cfg(test)]
+mod emoji_tests {
+    use super::add_emoji_fallback;
+
+    fn page_fonts() -> egui::FontDefinitions {
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert("courier-badi".into(), std::sync::Arc::new(egui::FontData::from_static(scriptcraft_fonts::REGULAR)));
+        fonts.families.insert(egui::FontFamily::Name("courier".into()), vec!["courier-badi".into()]);
+        fonts
+    }
+
+    fn width(fonts: egui::FontDefinitions, text: &str) -> f32 {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(fonts);
+        let mut w = 0.0;
+        let family = egui::FontFamily::Name("courier".into());
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(text.into(), egui::FontId::new(14.0, family.clone()), egui::Color32::BLACK).size().x);
+        });
+        out.textures_delta.clear();
+        w
+    }
+
+    #[test]
+    fn the_apps_real_font_setup_resolves_emoji_through_the_fallback() {
+        let measure = |ctx: &egui::Context| {
+            let mut w = 0.0;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let id = egui::FontId::new(14.0, egui::FontFamily::Name("courier".into()));
+                w = ui.ctx().fonts_mut(|f| f.layout_no_wrap("\u{1F3AC}".into(), id, egui::Color32::BLACK).size().x);
+            });
+            out.textures_delta.clear();
+            w
+        };
+        let bare = egui::Context::default();
+        bare.set_fonts(page_fonts());
+        let ctx = egui::Context::default();
+        let mut app = crate::ScriptApp::new(scriptcraft_engine::Session::new(Default::default()));
+        app.install_fonts(&ctx);
+        assert!((measure(&ctx) - measure(&bare)).abs() > 0.01, "app fonts draw the missing glyph for an emoji");
+    }
+
+    #[test]
+    fn page_family_draws_emoji_only_with_the_fallback_registered() {
+        let base = page_fonts();
+        let mut with = base.clone();
+        add_emoji_fallback(&mut with);
+        assert!(with.families.values().all(|f| f.last().map(String::as_str) == Some("noto-emoji")));
+        let missing = width(base, "\u{1F3AC}");
+        let found = width(with, "\u{1F3AC}");
+        assert!((found - missing).abs() > 0.01, "emoji width unchanged: {found} vs {missing}");
+    }
+}

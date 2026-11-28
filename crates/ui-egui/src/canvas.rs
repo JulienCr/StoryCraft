@@ -331,6 +331,33 @@ fn page_color(app: &ScriptApp, l: &Layout, i: usize, paper: Color32, dark: bool)
     if dark { paper.lerp_to_gamma(c, 0.22) } else { c }
 }
 
+/// Paint `text` from `origin` (the top-left of its first cell), one grid cell per char, so an emoji
+/// shrunk into one cell never shifts the text after it.
+fn paint_cells(p: &egui::Painter, origin: Pos2, z: f32, text: &str, st: scriptcraft_doc::Style, color: Color32) {
+    let below = scriptcraft_geom::BASELINE - 0.5;
+    for it in scriptcraft_fonts::plan(text) {
+        let x = origin.x + it.col as f32 * CHAR_W * z;
+        let Some(c) = it.text.chars().next().filter(|_| it.emoji) else {
+            p.text(pos2(x, origin.y), Align2::LEFT_TOP, it.text, courier_styled(FONT_SIZE * z, st), color);
+            continue;
+        };
+        let fit = scriptcraft_fonts::emoji_fit(c, CHAR_W, FONT_SIZE);
+        // The glyph top sits above the baseline by the same fraction of the size as at FONT_SIZE.
+        let top = origin.y + (below - fit.up - below * fit.size / FONT_SIZE) * z;
+        p.text(pos2(x + fit.dx * z, top), Align2::LEFT_TOP, it.text, courier_styled(fit.size * z, st), color);
+    }
+}
+
+/// Paint a line's display-only suffix on the cell right after its text; `page_min` is the page's top-left.
+fn paint_suffix(p: &egui::Painter, page_min: Pos2, z: f32, line: &scriptcraft_layout::Line, color: Color32) {
+    if line.suffix.is_empty() {
+        return;
+    }
+    let x = line.x + line.text.chars().count() as f32 * CHAR_W;
+    let pos = page_min + vec2(x * z, line.y * z + 0.5 * z);
+    paint_cells(p, pos, z, &line.suffix, scriptcraft_doc::Style::PLAIN, color);
+}
+
 fn paint_page(ui: &Ui, app: &ScriptApp, l: &Layout, i: usize, pr: Rect, bad: &[(usize, usize, usize)]) {
     let lang = app.prefs.appearance.language;
     let t = app.tokens();
@@ -342,7 +369,6 @@ fn paint_page(ui: &Ui, app: &ScriptApp, l: &Layout, i: usize, pr: Rect, bad: &[(
     p.rect_stroke(pr, 2.0, Stroke::new(0.6, t.paper_edge), StrokeKind::Inside);
     let Some(page) = l.pages.get(i) else { return };
     let (a, b) = app.session.sel.ordered();
-    let font = courier(FONT_SIZE * z);
     for line in &page.lines {
         if line.kind == LineKind::Body
             && let Some((c0, c1)) = selected_cols(line, a, b)
@@ -361,7 +387,7 @@ fn paint_page(ui: &Ui, app: &ScriptApp, l: &Layout, i: usize, pr: Rect, bad: &[(
         for (col, text, st) in line.segments() {
             let x = line.x + col as f32 * CHAR_W;
             let pos = pr.min + vec2(x * z, line.y * z + 0.5 * z);
-            p.text(pos, Align2::LEFT_TOP, text, courier_styled(FONT_SIZE * z, st), color);
+            paint_cells(p, pos, z, text, st, color);
             if st.underline {
                 let y = pr.top() + (line.baseline() + 1.8) * z;
                 let x1 = x + text.chars().count() as f32 * CHAR_W;
@@ -388,10 +414,7 @@ fn paint_page(ui: &Ui, app: &ScriptApp, l: &Layout, i: usize, pr: Rect, bad: &[(
                 }
             }
         }
-        if !line.suffix.is_empty() {
-            let x = line.x + line.text.chars().count() as f32 * CHAR_W;
-            p.text(pr.min + vec2(x * z, line.y * z + 0.5 * z), Align2::LEFT_TOP, &line.suffix, font.clone(), t.ink_soft);
-        }
+        paint_suffix(p, pr.min, z, line, t.ink_soft);
     }
     if page.title_page && !app.session.speed {
         p.text(
@@ -649,5 +672,72 @@ fn smarttype_popup(app: &mut ScriptApp, ui: &mut Ui) {
         if cue {
             app.run("text.enter", json!({}));
         }
+    }
+}
+
+#[cfg(test)]
+mod emoji_tests {
+    use super::*;
+
+    fn text_x(text: &str, z: f32) -> Vec<(String, f32)> {
+        painted(|p| paint_cells(p, pos2(10.0, 10.0), z, text, scriptcraft_doc::Style::PLAIN, Color32::BLACK))
+    }
+
+    fn painted(paint: impl FnOnce(&egui::Painter)) -> Vec<(String, f32)> {
+        let ctx = egui::Context::default();
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert("courier-badi".into(), std::sync::Arc::new(egui::FontData::from_static(scriptcraft_fonts::REGULAR)));
+        fonts.families.insert(FontFamily::Name("courier".into()), vec!["courier-badi".into()]);
+        crate::theme::add_emoji_fallback(&mut fonts);
+        ctx.set_fonts(fonts);
+        let mut paint = Some(paint);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            if let Some(f) = paint.take() {
+                f(ui.painter());
+            }
+        });
+        out.textures_delta.clear();
+        let mut found = Vec::new();
+        for s in out.shapes {
+            if let egui::Shape::Text(t) = s.shape {
+                found.push((t.galley.text().to_string(), t.pos.x));
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn suffix_is_painted_on_the_cell_after_the_text() {
+        let line = Line {
+            kind: LineKind::Body,
+            element: None,
+            x: 108.0,
+            y: 200.0,
+            text: "ANNA".into(),
+            suffix: " (CONT'D)".into(),
+            spans: Vec::new(),
+            para: None,
+            start: 0,
+            end: 4,
+        };
+        for z in [1.0, 2.0] {
+            let xs = painted(|p| paint_suffix(p, pos2(50.0, 30.0), z, &line, Color32::BLACK));
+            let at = xs.iter().find(|(t, _)| t == " (CONT'D)").map(|(_, x)| *x);
+            assert_eq!(at, Some(50.0 + (108.0 + 4.0 * CHAR_W) * z));
+        }
+    }
+
+    #[test]
+    fn text_after_an_emoji_starts_at_its_grid_cell() {
+        for z in [1.0, 2.0] {
+            let xs = text_x("a\u{1F3AC}b", z);
+            let b = xs.iter().find(|(t, _)| t == "b").map(|(_, x)| *x);
+            assert_eq!(b, Some(10.0 + 2.0 * CHAR_W * z));
+            let e = xs.iter().find(|(t, _)| t == "\u{1F3AC}").map(|(_, x)| *x);
+            assert!(e.is_some_and(|x| x >= 10.0 + CHAR_W * z && x < 10.0 + 2.0 * CHAR_W * z));
+        }
+        let six = "\u{1F600}".repeat(6) + " x";
+        let xs = text_x(&six, 1.0);
+        assert_eq!(xs.iter().find(|(t, _)| t == " x").map(|(_, x)| *x), Some(10.0 + 6.0 * CHAR_W));
     }
 }

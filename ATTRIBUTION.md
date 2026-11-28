@@ -15,6 +15,7 @@ the window icon in `apps/scriptcraft/src/main.rs`).
 | `crates/fonts/fonts/CourierBadi-Bold.ttf` | same | same | SIL OFL 1.1 |
 | `crates/fonts/fonts/CourierBadi-Italic.ttf` | same | same | SIL OFL 1.1 |
 | `crates/fonts/fonts/CourierBadi-BoldItalic.ttf` | same | same | SIL OFL 1.1 |
+| `crates/fonts/fonts/NotoEmoji-Subset.ttf` | Google LLC (Noto Emoji, monochrome) | https://github.com/google/fonts/tree/5026800714d07231937d92eb4cceabf06e05d74e/ofl/notoemoji (`NotoEmoji[wght].ttf`, SHA-256 `de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551`), instanced at weight 400 and subset to the emoji and pictograph blocks with fontTools; subset SHA-256 `84a193afd752a96cc652d4ff406e73e508ce30f702b893a7ce3320df00a3c3e1` | SIL Open Font License 1.1 (`crates/fonts/fonts/OFL-NotoEmoji.txt`) |
 
 ## Word lists
 
