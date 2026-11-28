@@ -1042,7 +1042,9 @@ pub fn layout_with(script: &Script, mode: Mode) -> Layout {
     let mut segments: Vec<(usize, Vec<String>)> = Vec::new();
     for (i, u) in us.iter().enumerate() {
         if let Some(labels) = anchor(u) {
-            if !b.cur.is_empty() {
+            // A scene right after its act heading shares the heading's page.
+            let under_act = i > 0 && matches!(us.get(i - 1), Some(Unit::Act(_)));
+            if !b.cur.is_empty() && !under_act {
                 b.new_page();
             }
             segments.push((b.pages.len(), labels));

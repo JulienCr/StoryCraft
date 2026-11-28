@@ -351,3 +351,30 @@ fn a_role_taller_than_a_page_still_prints_in_full() {
     assert_eq!(words, 1000);
     assert!(pages.last().unwrap().lines.iter().any(|x| x.text == "ROLE SUIVANT"));
 }
+
+#[test]
+fn a_dual_speech_over_a_page_break_prints_no_more_and_no_contd_in_a_play() {
+    let words = |n: usize| (0..n).map(|i| format!("Phrase numero {i} est ici.")).collect::<Vec<_>>().join(" ");
+    let mut ben = Para::new(Element::Character, "BEN");
+    ben.dual = true;
+    let paras = vec![Para::new(Element::Character, "ANA"), Para::new(Element::Dialogue, &words(150)), ben, Para::new(Element::Dialogue, &words(60))];
+    let mut film = Script::from_paras(paras.clone()).unwrap();
+    assert!(layout(&film).pages.iter().flat_map(|p| &p.lines).any(|x| x.kind == LineKind::More), "a film still prints (MORE)");
+    film.settings = Settings::for_theatre(TheatreStyle::Centered);
+    let l = layout(&film);
+    assert!(l.pages.len() >= 2);
+    assert!(l.pages.iter().flat_map(|p| &p.lines).all(|x| !matches!(x.kind, LineKind::More | LineKind::Contd)), "no (MORE) or (CONT'D) in a play");
+}
+
+#[test]
+fn locking_the_pages_of_a_play_keeps_an_act_on_its_scene_page() {
+    let mut s = with_act(TheatreStyle::Centered);
+    s.paras.remove(0);
+    assert_eq!(layout(&s).pages.len(), 1);
+    s.settings.pages_locked = true;
+    s.paras[0].page_lock = vec!["1".into()];
+    let l = layout(&s);
+    assert_eq!(l.pages.len(), 1, "the act heading is not left alone on a page of its own");
+    assert_eq!(l.pages[0].label, "1");
+    assert!(l.pages[0].lines.iter().any(|x| x.kind == LineKind::Act));
+}
