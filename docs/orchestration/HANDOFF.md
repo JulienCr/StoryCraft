@@ -35,24 +35,25 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 - **Blocage** : passer la tâche en `BLOCKED` dans la roadmap avec la cause, préparer une feuille de décision, passer à la tâche suivante. Ne jamais improviser une décision structurante.
 - Toujours interdit sans l'humain : dépense payante (fal, API), publication, changement de licence du code, migration destructive.
 
-## 4. En vol au moment de la passation (mise à jour 2026-11-28, matin)
+## 4. En vol (mise à jour 2026-11-28, midi)
 
-| Travail | Branche / PR | Prochaine étape |
+| Travail | PR | Prochaine étape |
 | --- | --- | --- |
-| SC-011d coquille direction A (trois colonnes) | `feat/sc-011d-direction-a-shell` | brouillon + captures pour validation visuelle humaine ; **ne pas fusionner sans l'humain** |
-| SC-033 base de connaissance personnelle | `sc-033/craft-kb` (session `storycraft-98`) | PR ouverte par cette session |
+| SC-019b crate `storycraft-ai` | #83 | intégration (Codex) |
+| SC-012a vers (sauts de ligne durs) | #86 | plan validé ; implémentation ; compatibilité des projets existants (espace ↔ `
+`) exigée |
+| SC-014 fiche de scène | à ouvrir | implémentation |
+| SC-033 base de connaissance | `sc-033/craft-kb` (session `storycraft-98`) | PR par cette session |
 
-Fusionnées : #56, #59, #60, #61, #62, #65, #67, #68, #69, #71, #72, #73, #74. SC-005, SC-009, SC-010 en `REVIEW` (validation manuelle Windows, `docs/qa/S0-GATE.md`, 55 étapes).
+Règles humaines ajoutées : D-015 (IA), D-016 (théâtre, correcteur, fusion autonome des écrans conformes aux maquettes A). Commandes `human_only` (`bible.apply`, `project.applyPatches`) refusées aux agents (MCP et canal de contrôle).
 
 ## 5. Prochaines tâches
 
-1. **Validation humaine S0** : dérouler `docs/qa/S0-GATE.md` sous Windows ; confirmer que macOS sort de la gate S0.
-2. **SC-011d** : décision visuelle sur la coquille direction A (captures dans la PR).
-3. **SC-013b — UI bible** (dans la coquille A : bascule « Bible », onglet Personnage de l'inspecteur) : `Bible::load`/`apply`, patches vers `pending` ADR-004, renommage avec suspects et `skipped_sheets`, `HumanConfirmation` seulement dans le geste « confirmer au canon ».
-4. **SC-011 reste** : #51, préférence de langue du correcteur (le script d'exemple anglais est souligné).
-5. **ADR-005** : décision humaine ★1–★16 (★1 conditions d'utilisation de `claude -p`, ★2 premier appel réel par l'humain).
-6. Issues ouvertes : #51, #75, #76.
-7. Décision visuelle en attente : taille des émojis (une case de grille, ~moitié de la hauteur du texte).
+1. Validation humaine : gate S0 (`docs/qa/S0-GATE.md`, Windows) ; visuel SC-011/SC-013 ; ★1 (conditions `claude -p`) et ★2 (premier appel réel).
+2. SC-012b : 3 mises en page théâtre par document (nom centré / « NOM. — » / nom à gauche en gras puis réplique à la ligne), actes/scènes, distribution, A4, texte comédien.
+3. SC-019c : branchement de `storycraft-ai` dans l'app (réglages IA au niveau de l'application, diff dans la page, D-006), après #83.
+4. SC-015, SC-016 (recherche du Navigateur), SC-017, puis gate S1 (SC-018).
+5. Issues ouvertes : #75, #76, #79.
 
 ## 6. Comment reprendre
 
