@@ -92,6 +92,11 @@ impl Element {
         matches!(self, Element::SceneHeading | Element::Character | Element::Transition | Element::Shot)
     }
 
+    /// Text may hold hard line breaks (`\n`): a speech whose verse lines stay one paragraph.
+    pub const fn keeps_line_breaks(self) -> bool {
+        matches!(self, Element::Dialogue)
+    }
+
     /// Part of a dialogue block (Character, Parenthetical, Dialogue).
     pub const fn in_dialogue(self) -> bool {
         matches!(self, Element::Character | Element::Parenthetical | Element::Dialogue)
