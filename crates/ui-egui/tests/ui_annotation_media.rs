@@ -188,6 +188,23 @@ fn an_attached_image_shows_a_thumbnail_and_a_damaged_one_a_placeholder() {
 }
 
 #[test]
+fn attaching_the_original_again_repairs_a_thumbnail_that_failed() {
+    let (mut h, dir) = english("repaired");
+    let id = create_on(&mut h, "Il fait chaud.", "Look");
+    let png = png_file(&dir, "plan.png", 32, 32, [10, 120, 60]);
+    attach(&mut h, &id, &png);
+    let sha = media_sha(&h, &id, 0);
+    std::fs::remove_file(h.state().session.asset_file(&sha).unwrap()).unwrap();
+    open_note(&mut h, &id);
+    assert_eq!(settle(&mut h, &sha), Thumb::Broken);
+
+    h.state_mut().execute("annotation.detachMedia", json!({"id": id, "index": 0})).unwrap();
+    step(&mut h, 2);
+    scriptcraft_ui_egui::annotation_media::attach_file(h.state_mut(), &id, png.to_str().unwrap());
+    assert_eq!(settle(&mut h, &sha), Thumb::Ready, "the repaired file is decoded again");
+}
+
+#[test]
 fn decoding_refuses_what_the_engine_would_refuse_and_never_panics_on_damage() {
     let dir = scratch("decode");
     let ok = png_file(&dir, "ok.png", 300, 200, [9, 9, 9]);

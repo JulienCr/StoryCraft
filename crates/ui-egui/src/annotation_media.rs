@@ -137,6 +137,11 @@ impl Thumbs {
         }
     }
 
+    /// Let every failed thumbnail be asked for again: an import may have repaired its file.
+    fn retry_broken(&mut self) {
+        self.slots.retain(|_, s| !matches!(s, Slot::Broken));
+    }
+
     pub fn status(&self, sha: &str) -> Option<Thumb> {
         self.slots.get(sha).map(|s| match s {
             Slot::Loading => Thumb::Loading,
@@ -411,7 +416,10 @@ fn message(e: &scriptcraft_engine::CmdError) -> String {
 fn attach(app: &mut crate::ScriptApp, mut params: serde_json::Value) {
     params["caption"] = serde_json::Value::String(app.annotation_ui.media.caption().to_string());
     match app.session.run("annotation.attachMedia", &params) {
-        Ok(_) => app.annotation_ui.media.done(),
+        Ok(_) => {
+            app.annotation_ui.media.done();
+            app.annotation_ui.media.thumbs.retry_broken();
+        }
         Err(e) => app.annotation_ui.media.refuse(message(&e)),
     }
 }
