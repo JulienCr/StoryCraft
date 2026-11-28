@@ -3163,6 +3163,7 @@ dependencies = [
  "serde",
  "serde_json",
  "storycraft-ai",
+ "storycraft-annotation",
  "storycraft-bible",
  "storycraft-project",
 ]

@@ -491,6 +491,8 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
             }
         }
         crate::collab_ui::paint_peers(app, ui, &layout, &rects);
+        crate::annotation_ui::place(app, &layout, &rects, z);
+        crate::annotation_ui::paint(app, ui.painter(), clip);
         // Caret.
         let caret = layout.caret(app.session.sel.focus).and_then(|c| {
             let pr = rects.get(c.page)?;
@@ -533,7 +535,10 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
             app.canvas.scroll_to_caret = false;
         }
         resp.context_menu(|ui| context_menu(app, ui));
-        if let Some(at) = resp.interact_pointer_pos()
+        let note = crate::annotation_ui::pointer(app, ui, &resp);
+        if let Some(id) = note {
+            crate::annotation_ui::open(app, &id);
+        } else if let Some(at) = resp.interact_pointer_pos()
             && let Some((pi, x, y)) = page_point(&rects, z, at)
             && let Some(pos) = layout.hit(pi, x, y)
         {

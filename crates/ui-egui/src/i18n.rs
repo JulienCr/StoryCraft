@@ -32,6 +32,9 @@ languages! {
     Russian, "ru", "Русский", "../locales/ru.json";
 }
 
+/// What `annotation.*` says when too many project changes wait for one save (the engine's text, which the window translates).
+const ROOM_REFUSAL: &str = "{max} project changes are waiting to be saved, which is the most one save takes: save the project first";
+
 impl Language {
     /// The language of a profile that never saved a choice; [`Language::default`] stays English, the
     /// fallback text of every catalogue.
@@ -61,6 +64,12 @@ impl Language {
     }
 
     pub fn status(self, message: &str) -> String {
+        // The engine's refusal when one save would carry too many project changes: its text is fixed, its number is not.
+        if let Some((max, _)) = message.split_once(' ').filter(|(n, _)| n.parse::<u64>().is_ok())
+            && ROOM_REFUSAL.replacen("{max}", max, 1) == message
+        {
+            return self.format(ROOM_REFUSAL, &[("max", max.into())]);
+        }
         for (caption, key, name) in [
             ("Opened ", "Opened {name}", "name"),
             ("Saved ", "Saved {name}", "name"),
@@ -149,6 +158,11 @@ mod tests {
         assert_eq!(fr.category("Cast"), "Distribution");
         assert_eq!(fr.category("My own tag"), "My own tag");
         assert_eq!(fr.status("Saved scène.fdx"), "scène.fdx enregistré");
+        let refusal = "10000 project changes are waiting to be saved, which is the most one save takes: save the project first";
+        let said = "10000 changements du projet attendent d’être enregistrés, ce qui est le maximum pour un enregistrement\u{202f}: enregistrez d’abord le projet";
+        assert_eq!(fr.status(refusal), said);
+        assert_eq!(Language::English.status(refusal), refusal);
+        assert_eq!(fr.status("12 project changes are waiting"), "12 project changes are waiting", "another message is left alone");
         assert_eq!(fr.format("Settings: {settings}", &[("settings", "x".into())]), "Paramètres\u{202f}: x");
         let catalog: BTreeMap<String, String> = serde_json::from_str(fr.source()).unwrap();
         for (key, value) in &catalog {

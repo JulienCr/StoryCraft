@@ -1,5 +1,5 @@
 //! What a request is made of: the paragraphs the author selected, the rest of their scene, the canonical bible
-//! facts of the scene's cast and the script notes of the scene (ADR-005 decision 7, ★11).
+//! facts of the scene's cast and the notes of the scene, the script notes and the project notes (ADR-005 decision 7, ★11).
 //!
 //! Nothing is truncated: a context over the limits is a visible refusal, never a silent cut.
 
@@ -34,6 +34,8 @@ pub enum Refusal {
     SeveralScenes,
     TooManyTargets(usize),
     Pack(PackError),
+    /// The project notes could not be read, so what would go with the request is unknown.
+    Notes(String),
 }
 
 impl Refusal {
@@ -58,6 +60,7 @@ impl Refusal {
             Refusal::Pack(PackError::UnknownBlock(_)) => {
                 lang.text("A selected paragraph has no identity yet: save the project and try again.").into()
             }
+            Refusal::Notes(e) => lang.format("The project notes could not be read: {e}", &[("e", e.clone())]),
         }
     }
 }
@@ -143,9 +146,9 @@ fn assemble(
             builder = builder.bible_fact(source, &text);
         }
     }
-    for (block_id, text) in notes_of(session, scene_paras) {
-        let source = SourceRef { document_id: doc.document_id.clone(), scene_id: sel.scene_id.clone(), block_id };
-        builder = builder.private_note(source, &text);
+    for note in notes_of(session, scene_paras).map_err(Refusal::Notes)? {
+        let source = SourceRef { document_id: doc.document_id.clone(), scene_id: sel.scene_id.clone(), block_id: note.block_id };
+        builder = if note.private { builder.private_note(source, &note.text) } else { builder.note(source, &note.text) };
     }
     builder.build().map_err(Refusal::Pack)
 }
@@ -172,11 +175,32 @@ fn canon_texts(bible: &Bible, session: &Session, scene_index: usize, document_id
     out
 }
 
-/// Every script note of the scene, as `(block id, text)`: the author's own notes, all of them (★11).
-fn notes_of(session: &Session, paras: std::ops::Range<usize>) -> Vec<(String, String)> {
-    paras
+/// A note of the scene, with the section of the pack it goes in.
+struct SceneNote {
+    block_id: String,
+    text: String,
+    private: bool,
+}
+
+/// Every note of the scene: the author's own notes, all of them (★11). A script note is private; a
+/// project note goes where its `private` flag says, and a value this version does not know counts as private.
+/// Media never go: a note is its text.
+fn notes_of(session: &Session, paras: std::ops::Range<usize>) -> Result<Vec<SceneNote>, String> {
+    let mut out: Vec<SceneNote> = paras
+        .clone()
         .filter_map(|i| session.script.paras.get(i))
         .filter_map(|p| p.id.map(|id| (id.to_string(), p)))
-        .flat_map(|(id, p)| p.notes.iter().filter(|n| !n.text.trim().is_empty()).map(move |n| (id.clone(), n.text.clone())))
-        .collect()
+        .flat_map(|(id, p)| {
+            p.notes.iter().filter(|n| !n.text.trim().is_empty()).map(move |n| SceneNote { block_id: id.clone(), text: n.text.clone(), private: true })
+        })
+        .collect();
+    for v in session.annotations().transpose()?.unwrap_or_default() {
+        let n = &v.note;
+        let block = v.para.filter(|p| paras.contains(p)).and_then(|p| session.script.block_id(p));
+        if let (Some(block), false) = (block, n.text.trim().is_empty()) {
+            let unknown = !n.category.is_known() || !n.status.is_known();
+            out.push(SceneNote { block_id: block.to_string(), text: n.text.clone(), private: n.private || unknown });
+        }
+    }
+    Ok(out)
 }

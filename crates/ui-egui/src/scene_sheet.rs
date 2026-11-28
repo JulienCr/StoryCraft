@@ -416,17 +416,11 @@ mod native {
         });
     }
 
-    /// What a scene without a project says about the rest of the sheet, with the way to get one.
-    pub fn needs_project(app: &mut ScriptApp, ui: &mut Ui) {
+    /// What a script without a project says about what needs one (`message`, an English catalogue key), with the way to get one.
+    pub fn needs_project(app: &mut ScriptApp, ui: &mut Ui, message: &str) {
         let (t, lang) = (app.tokens(), app.prefs.appearance.language);
         ui.add_space(10.0);
-        ui.label(
-            RichText::new(lang.text(
-                "The rest of the scene sheet (objective, conflict, stakes, turning point, timeline and bible links) is kept in an enriched project.",
-            ))
-            .size(12.0)
-            .color(t.text_soft),
-        );
+        ui.label(RichText::new(lang.text(message)).size(12.0).color(t.text_soft));
         // The Bible screen already carries this button in its centre.
         if crate::shell::mode(app) != Mode::Bible {
             ui.add_space(6.0);
@@ -458,5 +452,5 @@ mod web {
     }
     pub fn fields(_app: &mut ScriptApp, _ui: &mut Ui, _index: usize, _para: usize) {}
     pub fn bible_links(_app: &mut ScriptApp, _ui: &mut Ui, _para: usize) {}
-    pub fn needs_project(_app: &mut ScriptApp, _ui: &mut Ui) {}
+    pub fn needs_project(_app: &mut ScriptApp, _ui: &mut Ui, _message: &str) {}
 }

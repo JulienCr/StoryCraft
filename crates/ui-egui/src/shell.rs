@@ -415,12 +415,19 @@ fn scene_tab(app: &mut ScriptApp, ui: &mut Ui) {
     if project {
         crate::scene_sheet::bible_links(app, ui, sc.para);
     } else {
-        crate::scene_sheet::needs_project(app, ui);
+        let rest =
+            "The rest of the scene sheet (objective, conflict, stakes, turning point, timeline and bible links) is kept in an enriched project.";
+        crate::scene_sheet::needs_project(app, ui, rest);
     }
 }
 
-/// The Notes tab: the links review when one is waiting, else a pointer to the script notes.
+/// The Notes tab: the project notes, then the links review when one is waiting, else a pointer to the script notes.
 fn notes_tab(app: &mut ScriptApp, ui: &mut Ui) {
+    crate::annotation_ui::inspector_tab(app, ui);
+    ui.add_space(6.0);
+    if app.session.has_project() {
+        ui.separator();
+    }
     if crate::links_ui::tab(app, ui) {
         return;
     }

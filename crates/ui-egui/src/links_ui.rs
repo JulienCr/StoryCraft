@@ -1,12 +1,17 @@
 //! The « Liens à vérifier » panel (SC-005b): blocks whose identity an outside edit left in doubt and
 //! that something in the project points at. It lives in the Notes tab of the Inspector; the widget
-//! only reads the engine's review and sends `project.confirmBlock`.
+//! reads the engine's review and sends `project.confirmBlock`, or the repair of a project note
+//! (SC-015b). The notes whose quoted words changed in a block that is still there come last, as « Passages modifiés ».
 
 use egui::{RichText, Ui};
 use serde_json::{Value, json};
 
 use crate::ScriptApp;
+use crate::annotation_ui::{self, Repair, RepairCtx};
 use crate::i18n::Language;
+
+/// The table of the project notes in a link of the review.
+const NOTE_TABLE: &str = "annotation";
 
 /// What the panel remembers between frames.
 #[derive(Default)]
@@ -86,6 +91,26 @@ impl View {
     fn is_empty(&self) -> bool {
         self.pending.is_empty() && self.dangling.is_empty() && self.others == 0 && self.resolved == 0
     }
+
+    /// The review is read at open and at each save; a note repaired since then no longer dangles. Its
+    /// link goes, and the card with it when that was its only link.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    fn without_repaired_notes(&mut self, keeps: &dyn Fn(&str) -> bool) {
+        let mut gone = std::collections::HashSet::new();
+        for d in &mut self.dangling {
+            d.links.retain(|l| {
+                let keep = l.table != NOTE_TABLE || keeps(&l.label);
+                if !keep {
+                    gone.insert(l.label.clone());
+                }
+                keep
+            });
+        }
+        if !gone.is_empty() {
+            self.dangling.retain(|d| !d.links.is_empty());
+            self.dangling_links = self.dangling_links.saturating_sub(gone.len());
+        }
+    }
 }
 
 /// Read the engine's review again when the script or the project changed.
@@ -95,7 +120,9 @@ fn refresh(app: &mut ScriptApp) {
     if app.links_ui.seen == key {
         return;
     }
-    app.links_ui.view = if key.is_some() { View::from_json(&app.session.identity_review()) } else { View::default() };
+    let mut view = if key.is_some() { View::from_json(&app.session.identity_review()) } else { View::default() };
+    view.without_repaired_notes(&|id| annotation_ui::keeps_dangling(app, id));
+    app.links_ui.view = view;
     app.links_ui.seen = key;
 }
 
@@ -158,20 +185,31 @@ fn short(text: &str) -> String {
     out
 }
 
-fn link_line(lang: Language, l: &Link) -> String {
+/// A link in words. The review the engine returns names a note by its id (agents can read it); the
+/// author's own screen shows the first words of the note instead.
+fn link_line(lang: Language, l: &Link, ctx: &RepairCtx) -> String {
     let kind = if l.table.starts_with("bible_") {
         lang.format("Bible entry: {label}", &[("label", l.label.clone())])
+    } else if l.table == NOTE_TABLE {
+        let label = ctx.titles.get(&l.label).cloned().unwrap_or_else(|| l.label.clone());
+        lang.format("Note: {label}", &[("label", label)])
     } else {
         lang.format("Project data ({table}): {label}", &[("table", l.table.clone()), ("label", l.label.clone())])
     };
     if l.via_scene { format!("{kind}{}", lang.text(" · points at the scene")) } else { kind }
 }
 
-fn links_block(ui: &mut Ui, lang: Language, links: &[Link]) {
+fn links_block(ui: &mut Ui, lang: Language, ctx: &RepairCtx, links: &[Link]) {
     ui.label(RichText::new(lang.text("Linked to it")).size(11.0).weak());
     for l in links {
-        ui.label(link_line(lang, l));
+        ui.label(link_line(lang, l, ctx));
     }
+}
+
+/// What a click on the panel asks for.
+enum Action {
+    Confirm(Value),
+    Repair(Repair),
 }
 
 /// One block of the review, framed as a card.
@@ -189,7 +227,7 @@ fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 }
 
 /// The review's content; the caller sends the command it returns.
-fn content(ui: &mut Ui, lang: Language, view: &View) -> Option<Value> {
+fn content(ui: &mut Ui, lang: Language, view: &View, ctx: &RepairCtx) -> Option<Action> {
     let mut command = None;
     ui.label(
         RichText::new(lang.text(
@@ -210,13 +248,13 @@ fn content(ui: &mut Ui, lang: Language, view: &View) -> Option<Value> {
                 ui.label(RichText::new(lang.text("Text now")).size(11.0).weak());
                 ui.label(short(candidate));
                 if ui.button(lang.text("Same block")).on_hover_text(lang.text("Keep the old identifier: the links follow this paragraph")).clicked() {
-                    command = Some(json!({"old": item.old, "same": true, "candidate": id}));
+                    command = Some(Action::Confirm(json!({"old": item.old, "same": true, "candidate": id})));
                 }
             }
             ui.add_space(4.0);
-            links_block(ui, lang, &item.links);
+            links_block(ui, lang, ctx, &item.links);
             if ui.button(lang.text("New block")).on_hover_text(lang.text("Give it a new identifier: the links are left without a block")).clicked() {
-                command = Some(json!({"old": item.old, "same": false}));
+                command = Some(Action::Confirm(json!({"old": item.old, "same": false})));
             }
         });
     }
@@ -250,24 +288,66 @@ fn content(ui: &mut Ui, lang: Language, view: &View) -> Option<Value> {
                 ui.label(short(t));
             }
             for l in &d.links {
-                ui.label(link_line(lang, l));
+                ui.label(link_line(lang, l, ctx));
+                if l.table == NOTE_TABLE
+                    && let Some(r) = annotation_ui::repair_row(ui, lang, ctx, &l.label, true)
+                {
+                    command = Some(Action::Repair(r));
+                }
             }
         }
     }
     command
 }
 
+/// « Passages modifiés »: the notes whose block is still there but whose quoted words are not.
+fn lost_passages(ui: &mut Ui, lang: Language, lost: &[annotation_ui::Brief], ctx: &RepairCtx) -> Option<Action> {
+    let mut command = None;
+    ui.label(RichText::new(lang.text("Changed passages")).strong());
+    ui.label(RichText::new(lang.text("The words these notes were on changed. The notes are still on their blocks.")).size(11.5));
+    for b in lost {
+        ui.add_space(6.0);
+        card(ui, |ui| {
+            if ui.link(short(&b.text)).on_hover_text(lang.text("Go to the block and open the note")).clicked() {
+                command = Some(Action::Repair(Repair::Open(b.id.clone())));
+            }
+            if let Some(q) = &b.quote {
+                ui.label(RichText::new(lang.format("Earlier words: “{quote}”", &[("quote", short(q))])).italics().size(11.5).weak());
+            }
+            ui.add_space(4.0);
+            if let Some(r) = annotation_ui::repair_row(ui, lang, ctx, &b.id, true) {
+                command = Some(Action::Repair(r));
+            }
+        });
+    }
+    command
+}
+
 /// Draw the review in the Inspector's Notes tab. Returns `false`, drawing nothing, when there is none.
 pub fn tab(app: &mut ScriptApp, ui: &mut Ui) -> bool {
-    if app.links_ui.view.is_empty() {
+    let lost = annotation_ui::lost_passages(app);
+    if app.links_ui.view.is_empty() && lost.is_empty() {
         return false;
     }
     let lang = app.prefs.appearance.language;
     let view = app.links_ui.view.clone();
-    ui.label(RichText::new(lang.text("Links to check")).strong());
-    ui.add_space(2.0);
-    if let Some(v) = content(ui, lang, &view) {
-        app.run("project.confirmBlock", v);
+    let ctx = annotation_ui::repair_ctx(app);
+    let mut action = None;
+    if !view.is_empty() {
+        ui.label(RichText::new(lang.text("Links to check")).strong());
+        ui.add_space(2.0);
+        action = content(ui, lang, &view, &ctx);
+    }
+    if !lost.is_empty() {
+        if !view.is_empty() {
+            ui.separator();
+        }
+        action = lost_passages(ui, lang, &lost, &ctx).or(action);
+    }
+    match action {
+        Some(Action::Confirm(v)) => app.run("project.confirmBlock", v),
+        Some(Action::Repair(r)) => annotation_ui::apply(app, r),
+        None => {}
     }
     true
 }
