@@ -236,6 +236,12 @@ mod native {
 
     /// Read the notes again when the script or the project changed, and keep the editor in step with them.
     pub fn tick(app: &mut ScriptApp) {
+        refresh_cache(app);
+        sync_editor(app);
+    }
+
+    /// Reload the notes when the script or the project changed; the links review reads them right after an open.
+    pub fn refresh_cache(app: &mut ScriptApp) {
         let key = (app.session.revision(), app.session.bible_key());
         if app.annotation_ui.seen.as_ref() != Some(&key) {
             let st = &mut app.annotation_ui;
@@ -250,6 +256,9 @@ mod native {
             };
             st.seen = Some(key);
         }
+    }
+
+    fn sync_editor(app: &mut ScriptApp) {
         let has_project = app.session.has_project();
         let st = &mut app.annotation_ui;
         let Some(ed) = st.editor.as_mut() else { return };
@@ -1058,6 +1067,7 @@ mod web {
     pub struct State;
 
     pub fn tick(_app: &mut ScriptApp) {}
+    pub fn refresh_cache(_app: &mut ScriptApp) {}
     pub fn keeps_dangling(_app: &ScriptApp, _note_id: &str) -> bool {
         false
     }

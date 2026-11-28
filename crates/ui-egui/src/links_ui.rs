@@ -121,6 +121,7 @@ fn refresh(app: &mut ScriptApp) {
         return;
     }
     let mut view = if key.is_some() { View::from_json(&app.session.identity_review()) } else { View::default() };
+    annotation_ui::refresh_cache(app);
     view.without_repaired_notes(&|id| annotation_ui::keeps_dangling(app, id));
     app.links_ui.view = view;
     app.links_ui.seen = key;

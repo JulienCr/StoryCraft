@@ -337,6 +337,27 @@ fn the_outside_edit_preamble_is_there_when_a_block_is_in_doubt() {
     assert!(h.query_by_label("Nothing is waiting for your answer.").is_none());
 }
 
+#[test]
+fn a_note_left_without_a_block_is_listed_when_the_project_is_opened_in_a_fresh_window() {
+    let dir = scratch("fresh-open");
+    let mut h = project_window(&dir, Language::English, egui::vec2(1280.0, 800.0));
+    create(&mut h, |h| on_block(h, "Tu viens ?"), "garder la chaleur", json!({}));
+    let (from, to) = (para_of(&h, "MARC"), para_of(&h, "Tu viens ?"));
+    h.state_mut().execute("select.range", json!({"anchor": {"para": from, "off": 0}, "focus": {"para": to, "off": 10}})).unwrap();
+    h.state_mut().execute("text.delete", json!({})).unwrap();
+    h.state_mut().execute("file.save", json!({})).unwrap();
+    drop(h);
+
+    let mut fresh = harness(app_in(&dir, Language::English), egui::vec2(1280.0, 800.0));
+    step(&mut fresh, 4);
+    let root = dir.join("Rose.storycraft");
+    fresh.state_mut().execute("file.open", json!({"path": root.to_str().unwrap(), "acceptExternal": true})).unwrap();
+    step(&mut fresh, 3);
+    notes_tab(&mut fresh);
+    fresh.get_by_label("Links left without a block");
+    fresh.get_by_label("Note: garder la chaleur");
+}
+
 // ---- plain .fountain ----
 
 #[test]
