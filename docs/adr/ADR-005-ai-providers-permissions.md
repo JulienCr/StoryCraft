@@ -251,7 +251,7 @@ Réponse à la question 5 d'ADR-004 (★9, décidé le 2026-11-28) : un agent 
 
 ### 14. Où vit le code
 
-- Nouveau crate `crates/storycraft-ai` (nom prévu par la spec 05). **Noyau pur** : trait, paquet, schéma, validation, aperçu, consentement, budget, audit (types) ; aucune dépendance réseau ou processus. **Adaptateurs en features** : `claude-cli` (défaut des builds de développement, **absente des builds diffusés** tant que ★1 n'est pas levée), `openai-compat`, `anthropic-api`. L'action `AcceptProposal` d'ADR-004 dépend du noyau avec `default-features = false`.
+- Nouveau crate `crates/storycraft-ai` (nom prévu par la spec 05). **Noyau pur** : trait, paquet, schéma, validation, aperçu, consentement, budget, audit (types) ; aucune dépendance réseau ou processus. **Adaptateurs en features** : `claude-cli` (**désactivée par défaut** : l'application de développement l'active explicitement, les builds diffusés ne l'activent pas tant que ★1 n'est pas levée), `openai-compat`, `anthropic-api`. L'action `AcceptProposal` d'ADR-004 dépend du noyau avec `default-features = false`.
 - Dépendances : le spike n'utilise que `serde`, `serde_json`, `sha2`, `thiserror`. Pour SC-019 : `keyring` (MIT OR Apache-2.0), et pour HTTP un client bloquant ; `ureq` 3.5.2 est **MIT OR Apache-2.0** (relevé par `cargo info`), arbre TLS (rustls et dépendances) à auditer. Aucune n'est ajoutée par cette PR.
 - `cargo xtask layers` doit interdire à `scriptcraft-engine` et à tout crate en dessous de dépendre de `storycraft-ai` et d'un crate réseau (ARCH-001) : changement de `xtask`, à porter par SC-019.
 - Le moteur reste sans réseau : seule l'application (couche haute) assemble les adaptateurs.
@@ -287,11 +287,11 @@ Réponse à la question 5 d'ADR-004 (★9, décidé le 2026-11-28) : un agent 
 
 Le spike n'a pas à changer dans cette PR. Où il diffère des décisions du 2026-11-28 :
 
-- **Notes privées (★11)** : `pack.rs` connaît `PrivateNotes` mais le plafond par défaut les exclut ; il faut une section distincte et étiquetée, soumise au plafond et au consentement, et adapter `private_notes_are_excluded_by_the_default_ceiling_and_by_every_work_pack`.
-- **Demandes en vol (★13)** : le spike est mono-demande, sans verrou par scène ni réservation atomique du budget.
-- **Caractères invisibles (★16)** : le spike **refuse** le passage du manuscrit qui en contient ; il faut les retirer de la copie envoyée, avertir, reporter l'ancrage et rejeter une plage qui recouvre un caractère retiré. Le refus dans la sortie du modèle ne change pas.
+- **Notes privées (★11)** : **fait dans `crates/storycraft-ai` (SC-019b)**. Une section `DATA.notes` distincte et étiquetée (`NOTES_LABEL`), la portée `PrivateNotes` soumise au plafond et au consentement de la machine, comptée dans les octets du paquet. Le test `private_notes_travel_in_a_labelled_section_apart_from_the_manuscript` remplace l'ancienne exclusion par défaut.
+- **Demandes en vol (★13)** : **fait (SC-019b)**. `Gateway` est partagée entre fils ; la clé d'exclusion est la scène de la cible (celles du paquet sans cible), la réservation du budget et le verrou de scène se font dans une seule section critique. Reste la borne du nombre de demandes simultanées (★12, avec les plafonds).
+- **Caractères invisibles (★16)** : **fait (SC-019b)**. Retirés de la copie envoyée avec un avertissement (`PackWarning`, résultat et journal), table de correspondance `OffsetMap`, plage couvrant un caractère retiré rejetée (`RangeCoversHiddenCharacters`) ; le refus dans la sortie du modèle est inchangé.
 - **Agent MCP (★9)** : aucun code MCP dans le spike ; `proposal.revert` (action compensatoire, conflit si le passage a changé) reste à écrire, avec `AcceptProposal` d'ADR-004 en SC-020.
-- **Journal (★7), nouvelle tentative (★14), réglages d'application (★6), vue de provenance (★8)** : absents du spike (compteurs et audit en mémoire, pas de nouvelle tentative).
+- **Journal (★7), nouvelle tentative (★14), réglages d'application (★6)** : **faits dans le noyau (SC-019b)** : journal avec texte exact conservé, `purge_sent_text(plage)` qui garde le manifeste et option « manifeste seul » ; une nouvelle tentative sur 429 et 5xx dans la passerelle (aucune pour `claude -p`) ; `ProjectAiPolicy` ne porte que le plafond (champs inconnus refusés) et `AppAiSettings` porte tout le reste. **Restent** : la table `ai_audit` du paquet de projet (migration ADR-003), l'adaptateur HTTP qui produit `HttpStatus` (★15), les réglages d'application persistés par la couche haute. **Vue de provenance (★8)** : toujours à écrire (SC-020).
 
 ## Conséquences
 
@@ -315,7 +315,7 @@ Le spike n'a pas à changer dans cette PR. Où il diffère des décisions du 202
 
 ## Plan de tests probants
 
-✔ = existe dans le spike (nom identique) ; « à écrire » : porté par SC-019 ou SC-020.
+✔ = existe, dans le spike ou dans `crates/storycraft-ai` (nom identique) ; « à écrire » : porté par SC-019 ou SC-020.
 
 **SC-019 : fournisseurs, consentement, clés, budget**
 
@@ -335,26 +335,27 @@ Le spike n'a pas à changer dans cette PR. Où il diffère des décisions du 202
 | `consent_is_per_scope_per_provider_and_per_model_and_revocable` | AI-061, AI-064 | ✔ |
 | `local_only_mode_refuses_every_remote_provider_even_with_consent`, `a_local_provider_needs_no_grant_because_nothing_leaves_the_machine` | AI-064, 03 §9 | ✔ |
 | `budget_caps_refuse_before_sending_and_count_what_was_sent` | AI-063 | ✔ |
-| `a_failed_provider_call_is_audited_and_leaves_no_proposal`, `with_consent_the_pipeline_returns_validated_proposals_and_audits_the_exchange` | AI-075 | ✔ |
+| `a_failed_provider_call_is_audited_without_its_stderr_and_leaves_no_proposal`, `with_consent_the_pipeline_returns_validated_proposals_and_audits_the_exchange` | AI-075 | ✔ |
 | `claude_cli_live_smoke` (ignoré par défaut, lancé par l'humain, capture l'enveloppe réelle en fixture) | R1, R2 | à écrire |
 | `claude_cli_kills_the_whole_process_tree_on_windows` | R4 | à écrire |
 | `openai_compat_sends_no_tools_and_no_key_when_none_is_configured`, `..._refuses_plain_http_for_a_non_loopback_host`, `..._does_not_follow_redirects`, `..._caps_the_response_size`, `..._falls_back_when_response_format_is_rejected` (serveur factice sur `TcpListener`) | AI-060, AI-071 | à écrire |
 | `local_provider_selected_means_no_connection_to_a_remote_endpoint` (compteur de connexions) | 03 §9 | à écrire |
 | `a_secret_never_appears_in_project_export_audit_logs_argv_env_or_debug` (clé sentinelle partout) | AI-062, 03 §9 | à écrire |
 | `a_missing_keyring_backend_disables_the_api_provider_without_a_file_fallback` | AI-062 | à écrire |
-| `the_ceiling_travels_with_the_project_but_grants_do_not` | AI-064 | à écrire |
-| `ai_settings_live_in_application_config_and_never_in_the_project` | AI-062, AI-064 | à écrire |
-| `private_notes_travel_in_a_labelled_section_and_obey_the_ceiling_and_the_grant` | AI-061, AI-064 | à écrire |
+| `the_ceiling_travels_with_the_project_but_grants_do_not` | AI-064 | ✔ |
+| `ai_settings_live_in_application_config_and_round_trip`, `a_project_config_cannot_hold_a_provider_a_model_an_endpoint_a_key_or_a_grant`, `the_effective_permission_is_the_ceiling_intersected_with_the_grant` | AI-062, AI-064 | ✔ |
+| `private_notes_travel_in_a_labelled_section_apart_from_the_manuscript`, `private_notes_obey_the_ceiling_and_the_grant` | AI-061, AI-064 | ✔ |
 | `the_consent_dialog_lists_every_source_and_the_bytes_that_will_leave` | AI-061, AI-004 | à écrire (UI) |
-| `daily_counters_roll_over_at_local_midnight`, `cost_is_unavailable_without_a_dated_tariff` | AI-063 | à écrire |
+| `daily_counters_roll_over_when_the_day_changes` (l'appelant fournit le jour local) | AI-063 | ✔ |
+| `cost_is_unavailable_without_a_dated_tariff` | AI-063 | à écrire |
 | `audit_is_excluded_from_export_and_erasing_it_keeps_the_canon` | AI-075, ARCH-033 | à écrire |
 | `the_editor_bible_and_exports_work_with_no_provider_configured` | 03 §9 | à écrire |
 | `claude_cli_is_preselected_when_detected_else_openai_compat_is_suggested_and_neither_is_enabled_unasked` | AI-061 | à écrire |
-| `hidden_characters_in_the_manuscript_are_stripped_from_the_sent_copy_with_a_warning_and_the_manuscript_is_untouched` | AI-070, AI-004 | à écrire |
-| `two_requests_on_different_scenes_run_together_and_a_second_on_the_same_scene_is_refused` | AI-065 | à écrire |
-| `concurrent_requests_reserve_the_budget_atomically` | AI-063 | à écrire |
-| `one_retry_on_429_and_5xx_and_never_after_a_validation_rejection_or_a_cancellation` | AI-065 | à écrire |
-| `the_exact_sent_text_is_kept_until_purged_and_purge_older_than_n_days_and_manifest_only_work` | AI-075 | à écrire |
+| `hidden_characters_are_stripped_from_the_sent_copy_with_a_warning_and_the_manuscript_is_untouched`, `the_warning_reaches_the_result_and_the_audit` | AI-070, AI-004 | ✔ |
+| `two_requests_on_different_scenes_run_together_and_a_second_on_the_same_scene_is_refused`, `six_simultaneous_requests_on_one_scene_let_exactly_one_reach_the_provider`, `a_request_without_target_occupies_every_scene_of_its_pack` | AI-065 | ✔ |
+| `concurrent_requests_reserve_the_budget_atomically` | AI-063 | ✔ |
+| `one_retry_on_429_and_5xx_after_a_wait_and_it_counts_in_the_budget`, `there_is_never_a_second_retry`, `a_validation_rejection_is_never_retried`, `a_cancellation_is_never_retried`, `other_statuses_and_other_errors_are_not_retried` | AI-065 | ✔ |
+| `the_exact_sent_text_is_kept_and_matches_its_hash`, `purge_by_range_erases_the_text_of_the_chosen_period_and_keeps_every_manifest`, `purge_older_than_keeps_a_row_exactly_n_days_old_and_erases_the_one_a_second_older`, `manifest_only_policy_never_records_the_sent_text` | AI-075 | ✔ |
 
 **SC-020 : propositions**
 
@@ -372,7 +373,7 @@ Le spike n'a pas à changer dans cette PR. Où il diffère des décisions du 202
 | `undo_restores_an_accented_passage_with_emoji_bit_for_bit` | 03 §9 (bit à bit) | ✔ (substitut) |
 | `a_proposal_whose_block_changed_is_stale_and_applies_nothing`, `a_revision_bump_elsewhere_does_not_make_an_untouched_block_stale` | AI-030, 03 §9 | ✔ |
 | `manuscript_text_travels_only_as_json_data_never_as_prompt_structure`, `the_output_schema_and_the_wire_types_list_the_same_fields` | AI-070 | ✔ |
-| `the_pack_refuses_oversize_unknown_and_hidden_content_instead_of_truncating` (script, bible, notes, douze caractères cachés) | AI-004 | ✔ (à adapter : un caractère caché du manuscrit n'est plus refusé, voir écart) |
+| `the_pack_refuses_oversize_and_unknown_content_instead_of_truncating`, `the_pack_limits_are_exact_at_max_and_max_plus_one` ; les caractères cachés du manuscrit ne sont plus refusés mais retirés (voir ★16) | AI-004 | ✔ |
 | `the_rationale_cap_is_exact_at_max_and_max_plus_one` | AI-030 | ✔ |
 | `accepting_a_proposal_goes_through_the_adr004_action_as_one_undo_step` (vrai `Session` : `begin_group` / `commit_group(label, side)`, patchs CAS `pending` vers `accepted` et fait promu) | AI-032 | à écrire |
 | `an_edit_elsewhere_in_the_same_block_makes_the_proposal_stale_and_rebase_relocates_expected_text_only_after_confirmation` | AI-030, AI-031 | à écrire |
@@ -391,7 +392,7 @@ Le spike n'a pas à changer dans cette PR. Où il diffère des décisions du 202
 | `an_agent_revert_is_refused_with_a_conflict_when_the_author_changed_the_passage` | ADR-004 Q5, AI-031 | à écrire |
 | `withdrawing_inserts_a_marker_row_and_never_updates_the_proposals_row` (invariant I1 d'ADR-004) | ADR-004 décision 3 | à écrire |
 | `rationale_is_rendered_as_plain_text_with_no_link_or_image_loading` | AI-070 | à écrire (UI) |
-| `a_range_covering_a_stripped_character_is_rejected_and_other_ranges_map_back_exactly` | ARCH-022 | à écrire |
+| `a_range_covering_a_stripped_character_is_rejected_and_other_ranges_map_back_exactly`, `every_range_of_the_sent_copy_maps_to_the_identical_real_slice_or_is_refused` | ARCH-022 | ✔ |
 | `the_provenance_view_is_off_by_default_and_the_fountain_file_stays_unmarked` | DATA-010 | à écrire (UI) |
 
 ## Décisions humaines du 2026-11-28

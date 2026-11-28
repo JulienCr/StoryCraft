@@ -1,0 +1,40 @@
+[package]
+name = "storycraft-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "StoryCraft AI core: AiProvider contract, bounded context pack, output validation into anchored proposals, consent, budget, audit, and the claude -p adapter (ADR-005)"
+
+[lints]
+workspace = true
+
+[features]
+# `claude -p` adapter. Personal use only until the terms of use are checked (ADR-005 decision 14, star 1):
+# distributed builds must not enable it.
+claude-cli = []
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+# Test doubles for the adapter: a fake CLI and a probe that runs the provider from a process holding secrets.
+[[bin]]
+name = "fake-claude"
+path = "src/bin/fake_claude.rs"
+required-features = ["claude-cli"]
+
+[[bin]]
+name = "provider-probe"
+path = "src/bin/provider_probe.rs"
+required-features = ["claude-cli"]
+
+[[test]]
+name = "claude_cli"
+required-features = ["claude-cli"]

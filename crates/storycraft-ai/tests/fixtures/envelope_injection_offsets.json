@@ -1,0 +1,1 @@
+{"type":"result","subtype":"success","is_error":false,"structured_output":{"proposals":[{"kind":"rewrite","target":"S1","expected_text":"Je suis toujours en avance sur mes regrets.","replacement":"Autre.","start_byte":0,"end_byte":9999,"rationale":"x","statement":"suggestion","citations":[{"span":"S1","quote":"toujours"}]}]}}

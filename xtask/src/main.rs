@@ -139,6 +139,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("scriptcraft-import", 3),
     ("scriptcraft-engine", 4),
     ("scriptcraft-mcp", 5),
+    ("storycraft-ai", 5),
     ("scriptcraft-ui-egui", 6),
 ];
 
