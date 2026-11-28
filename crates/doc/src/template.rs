@@ -11,8 +11,6 @@
 //!   new page, scenes lettered A, B, C instead of numbered.
 //! - **Stage play**: character names centred, dialogue across the page, stage directions
 //!   indented, acts on new pages and scenes centred.
-//! - **French theatre**: A4, one of three speech layouts (`Settings::theatre`); acts are the
-//!   script's Act structure points, printed as headings by the layout.
 //!
 //! Act headings are General paragraphs; in these templates General is centred, in capitals
 //! and starts a new page. Each act's first scene also carries an Act structure point, so acts
