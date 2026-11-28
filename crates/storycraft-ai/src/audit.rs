@@ -96,12 +96,17 @@ impl AuditLog {
         self.entries.len() - 1
     }
 
+    /// Erases the exact sent text of the rows strictly older than `days` days at `now` (unix seconds), D-016.
+    pub fn purge_older_than(&mut self, days: u32, now: i64) -> usize {
+        self.purge_sent_text(..older_than_cutoff(days, now))
+    }
+
     pub fn entry_mut(&mut self, index: usize) -> Option<&mut AuditEntry> {
         self.entries.get_mut(index)
     }
 
     /// Erases the exact sent text of the rows whose time falls in `range` (unix seconds) and returns how many
-    /// were erased. Every manifest stays. "The last N days" and "older than N days" are thin wrappers over this.
+    /// were erased. Every manifest stays. `purge_older_than` is the thin wrapper the product uses (D-016).
     pub fn purge_sent_text(&mut self, range: impl RangeBounds<i64>) -> usize {
         let mut purged = 0;
         for entry in self.entries.iter_mut().filter(|e| range.contains(&e.at)) {
@@ -112,6 +117,11 @@ impl AuditLog {
         }
         purged
     }
+}
+
+/// Cutoff of "older than `days` days" at `now`: a row exactly `days` days old is not older, so it is kept.
+pub fn older_than_cutoff(days: u32, now: i64) -> i64 {
+    now.saturating_sub(i64::from(days) * 86_400)
 }
 
 /// Source of the row timestamps.

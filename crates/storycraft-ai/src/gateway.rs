@@ -181,6 +181,11 @@ impl Gateway {
         self.lock().audit.purge_sent_text(range)
     }
 
+    /// Erases the exact sent text of the rows older than `days` days at `now` (D-016), keeping every manifest.
+    pub fn purge_older_than(&self, days: u32, now: i64) -> usize {
+        self.lock().audit.purge_older_than(days, now)
+    }
+
     pub fn run(&self, provider: &dyn AiProvider, request: &AiRequest, cancel: &CancelToken) -> Result<Outcome, GatewayError> {
         let info = provider.info();
         let payload = render_prompt(request);

@@ -309,6 +309,39 @@ fn two_requests_on_different_scenes_run_together_and_a_second_on_the_same_scene_
 }
 
 #[test]
+fn six_simultaneous_requests_on_one_scene_let_exactly_one_reach_the_provider() {
+    const THREADS: usize = 6;
+    let g = Gateway::new(AiCeiling::Allowed);
+    g.grant(key(), [Scope::Selection]);
+    let latch = Latch::default();
+    let (p, entered) = Blocking::new(&latch, GOOD);
+    let (done_tx, done_rx) = mpsc::channel();
+    let cancel = CancelToken::default();
+    let start = std::sync::Barrier::new(THREADS);
+
+    std::thread::scope(|s| {
+        let _release = OpenOnDrop(latch.clone());
+        for i in 0..THREADS {
+            let (g, p, cancel, start, done_tx) = (&g, &p, &cancel, &start, done_tx.clone());
+            s.spawn(move || {
+                start.wait();
+                let outcome = g.run(p, &request_in_scene("scene-A", &format!("r{i}")), cancel);
+                let _ = done_tx.send(outcome.err().map(|e| matches!(e, GatewayError::SceneBusy(_))));
+            });
+        }
+        for _ in 0..THREADS - 1 {
+            let refused = done_rx.recv_timeout(Duration::from_secs(5)).expect("the losers are refused without waiting");
+            assert_eq!(refused, Some(true), "refused because the scene is busy");
+        }
+        wait_entered(&entered);
+        assert!(entered.try_recv().is_err(), "exactly one request reached the provider");
+        latch.open();
+    });
+    drop(done_tx);
+    assert_eq!(done_rx.iter().filter(Option::is_none).count(), 1, "the winner completed");
+}
+
+#[test]
 fn a_failed_request_frees_its_scene() {
     let g = Gateway::new(AiCeiling::Allowed);
     g.grant(key(), [Scope::Selection]);
@@ -528,18 +561,21 @@ fn a_validation_rejection_is_never_retried() {
 
 #[test]
 fn a_cancellation_is_never_retried() {
-    let g = retrying_gateway(Duration::from_secs(30));
-    let cancel = CancelToken::default();
-    let trigger = cancel.clone();
-    let p = SimulatedProvider::new(info(Locality::Remote), move |_: &AiRequest| {
-        trigger.cancel();
-        Err(ProviderError::HttpStatus(429))
-    });
-    let started = Instant::now();
-    let err = g.run(&p, &request(&doc(), TaskKind::Rewrite), &cancel).err().expect("cancelled");
-    assert!(matches!(err, GatewayError::Provider(ProviderError::Cancelled)));
-    assert_eq!(p.calls(), 1);
-    assert!(started.elapsed() < Duration::from_secs(5), "the wait stops as soon as the author cancels");
+    // With no delay the wait loop never runs: the cancellation is caught by the final check alone.
+    for delay in [Duration::ZERO, Duration::from_secs(30)] {
+        let g = retrying_gateway(delay);
+        let cancel = CancelToken::default();
+        let trigger = cancel.clone();
+        let p = SimulatedProvider::new(info(Locality::Remote), move |_: &AiRequest| {
+            trigger.cancel();
+            Err(ProviderError::HttpStatus(429))
+        });
+        let started = Instant::now();
+        let err = g.run(&p, &request(&doc(), TaskKind::Rewrite), &cancel).err().expect("cancelled");
+        assert!(matches!(err, GatewayError::Provider(ProviderError::Cancelled)), "{delay:?}");
+        assert_eq!(p.calls(), 1, "{delay:?}");
+        assert!(started.elapsed() < Duration::from_secs(5), "the wait stops as soon as the author cancels");
+    }
 }
 
 #[test]

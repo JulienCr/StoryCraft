@@ -68,7 +68,7 @@ fn purge_by_range_erases_the_text_of_the_chosen_period_and_keeps_every_manifest(
     let before = g.audit_snapshot();
     assert_eq!(kept(&before), [true, true, true]);
 
-    // "The last N days" as a thin wrapper: everything from `now - N` on.
+    // A range reaching to the end of time: every row from 2_000 on.
     assert_eq!(g.purge_sent_text(2_000..), 2);
     let after = g.audit_snapshot();
     assert_eq!(kept(&after), [true, false, false]);
@@ -95,7 +95,7 @@ fn purge_boundaries_are_exact_at_min_min_minus_one_max_and_max_plus_one() {
         g2.purge_sent_text(range);
         kept(&g2.audit_snapshot())
     };
-    // "Older than N days" as a thin wrapper: everything before `now - N`; the end is exclusive.
+    // An open start: everything before the end bound, which is exclusive.
     assert_eq!(purged(i64::MIN..1_000), [true, true, true], "the end bound is exclusive");
     assert_eq!(purged(i64::MIN..1_001), [false, true, true]);
     assert_eq!(purged(2_000..3_000), [true, false, true]);
@@ -104,6 +104,22 @@ fn purge_boundaries_are_exact_at_min_min_minus_one_max_and_max_plus_one() {
     assert_eq!(purged(5..5), [true, true, true], "an empty range erases nothing");
     assert_eq!(g.purge_sent_text(..=2_000), 2, "an inclusive end bound includes the row at the bound");
     assert_eq!(g.purge_sent_text(..), 1);
+}
+
+#[test]
+fn purge_older_than_keeps_a_row_exactly_n_days_old_and_erases_the_one_a_second_older() {
+    const DAY: i64 = 86_400;
+    let now = 100 * DAY;
+    for (age_secs, erased) in [(7 * DAY + 1, true), (7 * DAY, false), (7 * DAY - 1, false), (0, false)] {
+        let clock = Arc::new(TestClock(AtomicI64::new(0)));
+        let g = gateway(&clock);
+        send_at(&g, &clock, now - age_secs, "r1");
+        assert_eq!(g.purge_older_than(7, now), usize::from(erased), "a row {age_secs}s old");
+        assert_eq!(kept(&g.audit_snapshot()), [!erased]);
+    }
+    let mut log = AuditLog::default();
+    assert_eq!(log.purge_older_than(0, now), 0, "an empty journal has nothing to erase");
+    assert_eq!(storycraft_ai::audit::older_than_cutoff(u32::MAX, i64::MIN), i64::MIN, "the cutoff saturates");
 }
 
 #[test]

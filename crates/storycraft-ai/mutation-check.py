@@ -99,6 +99,17 @@ MUTATIONS = [
     ("scene exclusion off", [(G, "if first_attempt && let Some(busy)", "if false && let Some(busy)")]),
     ("scene never locked", [(G, "inner.in_flight.extend(scenes.iter().cloned());", "")]),
     ("scene never released", [(G, "self.gateway.lock().in_flight.retain(|s| !self.scenes.contains(s));", "let _ = &self.gateway;")]),
+    (
+        "scene check and scene lock in two critical sections",
+        [
+            (
+                G,
+                "        let index = inner.audit.push(entry);\n        let scenes = request.pack.exclusion_scenes();",
+                "        drop(inner);\n        std::thread::sleep(Duration::from_millis(50));\n        let mut inner = self.lock();\n"
+                "        let index = inner.audit.push(entry);\n        let scenes = request.pack.exclusion_scenes();",
+            )
+        ],
+    ),
     ("rewrite locks the scenes of its neighbours too", [(K, "        if !targets.is_empty() {\n            return targets;", "        if false {\n            return targets;")]),
     (
         "request counted when it ends instead of when it is admitted",
@@ -115,8 +126,11 @@ MUTATIONS = [
     ("status 499 retried", [(R, "(500..=599).contains(&status)", "(499..=599).contains(&status)")]),
     ("retry does not wait", [(G, "let deadline = Instant::now() + self.lock().retry_delay;", "let deadline = Instant::now();")]),
     ("cancel ignored while waiting to retry", [(G, "            if cancel.is_cancelled() {\n                return false;", "            if false {\n                return false;")]),
+    ("cancellation after a zero-length wait ignored", [(G, "        !cancel.is_cancelled()\n    }", "        true\n    }")]),
     ("a refused retry hides the original error", [(G, "Err(refusal) => return Err(first_error.map_or(refusal, GatewayError::Provider)),", "Err(refusal) => return Err(refusal),")]),
     # --- star 7: audit ---
+    ("purge_older_than erases a row exactly N days old", [(A, "self.purge_sent_text(..older_than_cutoff(days, now))", "self.purge_sent_text(..=older_than_cutoff(days, now))")]),
+    ("purge_older_than counts days as hours", [(A, "i64::from(days) * 86_400", "i64::from(days) * 3_600")]),
     ("purge ignores the range", [(A, ".filter(|e| range.contains(&e.at))", ".filter(|_| true)")]),
     ("purge counts rows without text", [(A, "if matches!(entry.sent_text, SentText::Kept(_)) {", "if true {")]),
     ("sent text never kept", [(G, "if inner.audit_policy.keep_sent_text {", "if false {")]),
