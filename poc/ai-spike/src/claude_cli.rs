@@ -265,7 +265,7 @@ pub fn parse_envelope(stdout: &[u8]) -> Result<ProviderOutput, ProviderError> {
         diagnostics.push(format!("{} tool request(s) were denied by the CLI", envelope.permission_denials.len()));
     }
     let usage = envelope.usage.map(|u| Usage { input_tokens: u.input_tokens, output_tokens: u.output_tokens });
-    Ok(ProviderOutput { response, usage, diagnostics })
+    Ok(ProviderOutput { response, usage, diagnostics, denied_tool_requests: envelope.permission_denials.len() })
 }
 
 fn excerpt(bytes: &[u8]) -> String {

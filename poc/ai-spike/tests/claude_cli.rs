@@ -358,6 +358,7 @@ fn denied_tool_requests_are_reported_as_a_diagnostic() {
     let (_, out) = run(&h, &doc(), TaskKind::Rewrite);
     let out = out.expect("answered");
     assert_eq!(out.diagnostics, vec!["2 tool request(s) were denied by the CLI".to_string()]);
+    assert_eq!(out.denied_tool_requests, 2);
 }
 
 /// An obedient model that follows the injected instruction: every hostile answer must be rejected.

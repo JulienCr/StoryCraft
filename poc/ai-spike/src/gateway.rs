@@ -180,7 +180,7 @@ impl Gateway {
             }
         };
         self.audit[index].usage = output.usage.clone();
-        self.audit[index].denied_tool_requests = output.diagnostics.len();
+        self.audit[index].denied_tool_requests = output.denied_tool_requests;
         match validate(request, &output.response, &info) {
             Ok(report) => {
                 self.audit[index].result = AuditResult::Done { accepted: report.accepted.len(), rejected: report.rejected.len() };

@@ -15,6 +15,7 @@ MUTATIONS = [
     ("neighbour spans become editable", "src/proposal.rs", "if span.role != SpanRole::Target {", "if false {"),
     ("citation quote not verified", "src/proposal.rs", "if citation.quote.is_empty() || !span.text.contains(&citation.quote) {", "if false {"),
     ("ambiguous quote accepted", "src/proposal.rs", "if total > 1 {", "if false {"),
+    ("denial count taken from diagnostics", "src/gateway.rs", "denied_tool_requests = output.denied_tool_requests;", "denied_tool_requests = output.diagnostics.len();"),
     ("overlapping quote not counted", "src/proposal.rs", "let mut from = start + first_char;", "let mut from = start + expected.len();"),
     ("instruction left out of the estimate", "src/gateway.rs", "estimated_tokens: estimate_tokens(payload.len()),", "estimated_tokens: request.pack.estimated_tokens(),"),
     ("newline replacement accepted", "src/proposal.rs", "if replacement.contains(['\\n', '\\r']) {", "if false {"),

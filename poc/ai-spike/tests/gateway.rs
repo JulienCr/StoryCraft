@@ -4,8 +4,9 @@ use common::*;
 use storycraft_ai_spike::gateway::{AuditResult, Budget, BudgetError, Gateway, GatewayError, ProviderKey};
 use storycraft_ai_spike::pack::{Scope, estimate_tokens};
 use storycraft_ai_spike::prompt::render_prompt;
-use storycraft_ai_spike::provider::{AiRequest, CancelToken, Locality, ProviderError, ProviderInfo, TaskKind};
+use storycraft_ai_spike::provider::{AiProvider, AiRequest, CancelToken, Locality, ProviderError, ProviderInfo, ProviderOutput, TaskKind};
 use storycraft_ai_spike::sim::SimulatedProvider;
+use storycraft_ai_spike::wire::WireResponse;
 
 const GOOD: &str = r#"{"proposals":[{"kind":"rewrite","target":"S1","expected_text":"Je suis toujours en avance sur mes regrets.","replacement":"Je suis toujours en avance sur mes regrets, Armand.","rationale":"Nomme Armand.","statement":"suggestion","citations":[{"span":"S1","quote":"toujours en avance"}]}]}"#;
 
@@ -135,6 +136,30 @@ fn the_author_instruction_counts_against_the_request_cap() {
     g.budget = Some(Budget::new(pack_only + 10, 10, 100_000));
     assert!(matches!(g.run(&p, &req, &CancelToken::default()), Err(GatewayError::Budget(BudgetError::RequestTooLarge { .. }))));
     assert_eq!(p.calls(), 0);
+}
+
+struct Denying;
+
+impl AiProvider for Denying {
+    fn info(&self) -> ProviderInfo {
+        ProviderInfo { provider_id: "sim".into(), model: "sim-1".into(), locality: Locality::Remote }
+    }
+
+    fn complete(&self, _: &AiRequest, _: &CancelToken) -> Result<ProviderOutput, ProviderError> {
+        Ok(ProviderOutput {
+            response: WireResponse::parse(GOOD).expect("wire"),
+            usage: None,
+            diagnostics: vec!["one aggregated message".into(), "an unrelated note".into()],
+            denied_tool_requests: 3,
+        })
+    }
+}
+
+#[test]
+fn the_audit_records_the_denied_tool_count_not_the_number_of_diagnostics() {
+    let mut g = gateway_with_consent();
+    g.run(&Denying, &request(&doc(), TaskKind::Rewrite), &CancelToken::default()).expect("answered");
+    assert_eq!(g.audit[0].denied_tool_requests, 3);
 }
 
 #[test]

@@ -34,6 +34,6 @@ impl AiProvider for SimulatedProvider {
             return Err(ProviderError::Cancelled);
         }
         let text = (self.responder)(request)?;
-        Ok(ProviderOutput { response: WireResponse::parse(&text)?, usage: None, diagnostics: Vec::new() })
+        Ok(ProviderOutput { response: WireResponse::parse(&text)?, usage: None, diagnostics: Vec::new(), denied_tool_requests: 0 })
     }
 }

@@ -65,6 +65,8 @@ pub struct ProviderOutput {
     pub usage: Option<Usage>,
     /// Facts the adapter observed (for example denied tool requests). Shown in advanced diagnostics only.
     pub diagnostics: Vec<String>,
+    /// Number of tool requests the backend denied; audited as an injection signal.
+    pub denied_tool_requests: usize,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
