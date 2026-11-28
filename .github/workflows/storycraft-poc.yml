@@ -64,6 +64,8 @@ jobs:
             pkg-config libxkbcommon-dev libwayland-dev libudev-dev \
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -72,6 +74,14 @@ jobs:
             poc/project-spike
             poc/undo-spike
             poc/ai-spike
+      # Lint once, on Linux only, before the long build and tests.
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - name: Clippy (warnings are errors)
+        if: runner.os == 'Linux'
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
       # --workspace picks up every crate added later (e.g. crates/storycraft-corpus).
       - name: Build everything (apps, tests, examples)
         run: cargo build --locked --workspace --all-targets
