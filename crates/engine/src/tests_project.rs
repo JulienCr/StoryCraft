@@ -17,16 +17,16 @@ use crate::{CmdError, Selection, Session, SideEffect};
 
 const NIGHT: &str = "Title: Night\nAuthor: Jo\n\nINT. KITCHEN - NIGHT\n\nMarta pours coffee. /* check the mug */\n\nMARTA\nIs it morning?\n";
 
-fn run(s: &mut Session, id: &str, v: Value) -> Value {
+pub(crate) fn run(s: &mut Session, id: &str, v: Value) -> Value {
     s.run(id, &v).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
 
-fn dir() -> tempfile::TempDir {
+pub(crate) fn dir() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
 
 /// `night.fountain` holding the three-scene story, in `dir`.
-fn write_story(dir: &Path) -> PathBuf {
+pub(crate) fn write_story(dir: &Path) -> PathBuf {
     let (bytes, _) = storycraft_fountain_src::export_fountain(&story());
     let path = dir.join("story.fountain");
     std::fs::write(&path, bytes).unwrap();
@@ -42,7 +42,7 @@ fn standalone(dir: &Path, file: &Path) -> Session {
 }
 
 /// A session over a new project made from `file`.
-fn project_from(dir: &Path, file: &Path) -> (Session, PathBuf) {
+pub(crate) fn project_from(dir: &Path, file: &Path) -> (Session, PathBuf) {
     let mut s = standalone(dir, file);
     let root = dir.join("Story.storycraft");
     run(&mut s, "project.create", json!({"path": root.to_str().unwrap()}));
@@ -66,7 +66,7 @@ fn reopen(dir: &Path, root: &Path) -> Session {
     open_project(dir, root, json!({})).unwrap_or_else(|b| panic!("open: {}", b.1))
 }
 
-fn link(s: &Session) -> ProjectLink {
+pub(crate) fn link(s: &Session) -> ProjectLink {
     s.project.clone().expect("a project is open")
 }
 

@@ -1,5 +1,6 @@
 //! Command implementations, one module per area. Each module exposes `specs()`.
 
+pub mod ai;
 pub mod alternates;
 pub mod boards;
 pub mod caret;
@@ -67,6 +68,7 @@ pub fn registry() -> Registry {
     v.extend(template::specs());
     v.extend(track::specs());
     v.extend(compare::specs());
+    v.extend(ai::specs());
     Registry::new(v)
 }
 
