@@ -2,6 +2,7 @@
 
 use scriptcraft_doc::{Element, Script};
 use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::canonical_combining_class;
 
 use crate::model::SceneRef;
 
@@ -52,25 +53,20 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || ('\u{300}'..='\u{36f}').contains(&c)
 }
 
-/// Whether `c` composes with `prev` into one Hangul syllable (lead + vowel, or open syllable/vowel + tail).
-fn hangul_joins(prev: char, c: char) -> bool {
-    let lead_vowel = ('\u{1100}'..='\u{1112}').contains(&prev) && ('\u{1161}'..='\u{1175}').contains(&c);
-    let open_syllable = ('\u{ac00}'..='\u{d7a3}').contains(&prev) && (prev as u32 - 0xac00).is_multiple_of(28);
-    let vowel = ('\u{1161}'..='\u{1175}').contains(&prev);
-    lead_vowel || (('\u{11a8}'..='\u{11c2}').contains(&c) && (open_syllable || vowel))
+/// Whether `c` belongs to the cluster `cluster` it follows: a combining mark, or a character that composes with it.
+fn joins_cluster(cluster: &str, c: char) -> bool {
+    canonical_combining_class(c) != 0 || cluster.nfc().count() + 1 > format!("{cluster}{c}").nfc().count()
 }
 
 /// The NFC characters of `text`, each with the byte range of the original cluster (a base character and
-/// its combining marks) it came from, so a match can be mapped back to the text as written.
+/// whatever composes with it) it came from, so a match can be mapped back to the text as written.
 fn nfc_chars(text: &str) -> Vec<(char, usize, usize)> {
     let mut clusters: Vec<(usize, usize)> = Vec::new();
-    let mut prev: Option<char> = None;
     for (i, c) in text.char_indices() {
         match clusters.last_mut() {
-            Some(last) if ('\u{300}'..='\u{36f}').contains(&c) || prev.is_some_and(|p| hangul_joins(p, c)) => last.1 = i + c.len_utf8(),
+            Some(last) if joins_cluster(&text[last.0..last.1], c) => last.1 = i + c.len_utf8(),
             _ => clusters.push((i, i + c.len_utf8())),
         }
-        prev = Some(c);
     }
     clusters.into_iter().flat_map(|(s, e)| text[s..e].nfc().map(move |c| (c, s, e))).collect()
 }
