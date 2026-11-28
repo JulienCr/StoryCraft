@@ -466,7 +466,8 @@ mod native {
             let Some(page) = pages.get(c.page) else { continue };
             let slot = lines.iter().filter(|l| **l == (c.page, c.y)).count();
             lines.push((c.page, c.y));
-            let x = page.left() + (PASTILLE_X + slot as f32 * (PASTILLE + PASTILLE_GAP)) * z;
+            let first = PASTILLE_X.min(c.x - PASTILLE - PASTILLE_GAP);
+            let x = page.left() + (first - slot as f32 * (PASTILLE + PASTILLE_GAP)) * z;
             let y = page.top() + (c.y + (c.h - PASTILLE) / 2.0) * z;
             out.push(Pastille {
                 id: v.note.id.clone(),

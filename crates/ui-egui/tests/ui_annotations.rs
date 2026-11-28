@@ -206,6 +206,21 @@ fn margin_pastille_marks_the_anchor_line() {
     assert_eq!(h.get_by_label("Note").accesskit_node().value().as_deref(), Some("Plus ferme"), "with the note in the editor");
 }
 
+#[test]
+fn pastilles_stacked_on_one_line_stay_in_the_margin() {
+    let mut h = english("pastille-stack");
+    for text in ["un", "deux", "trois", "quatre"] {
+        create(&mut h, |h| on_block(h, "Rose entre. La rose se fane sur la table."), text, json!({}));
+    }
+    step(&mut h, 3);
+    let layout = h.state_mut().session.layout();
+    let caret = layout.caret(Pos::new(para_of(&h, "Rose entre. La rose se fane sur la table."), 0)).unwrap();
+    let text_left = h.state().canvas.page_rects[caret.page].left() + caret.x * h.state().canvas.zoom;
+    let marks = annotation_ui::pastilles(h.state());
+    assert_eq!(marks.len(), 4);
+    assert!(marks.iter().all(|m| m.rect.right() <= text_left && m.rect.left() >= h.state().canvas.page_rects[caret.page].left()), "{marks:?}");
+}
+
 // ---- the list ----
 
 #[test]
