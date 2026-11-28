@@ -35,8 +35,7 @@ pub enum Template {
 pub const MAX_ACTS: usize = 7;
 
 impl Template {
-    pub const ALL: [Template; 5] =
-        [Template::Feature, Template::TvSingleCamera, Template::TvMultiCamera, Template::StagePlay, Template::TheatreFr];
+    pub const ALL: [Template; 5] = [Template::Feature, Template::TvSingleCamera, Template::TvMultiCamera, Template::StagePlay, Template::TheatreFr];
 
     pub fn id(self) -> &'static str {
         match self {

@@ -755,5 +755,15 @@
   "Erase the whole audit journal ({n} entries)? Your text and your canon are not touched.": "Стереть весь журнал аудита (записей: {n})? Ваш текст и канон не будут затронуты.",
   "Confirm erasure": "Подтвердите стирание",
   "Erase": "Стереть",
-  "Wait for the running requests to finish.": "Дождитесь завершения выполняемых запросов."
+  "Wait for the running requests to finish.": "Дождитесь завершения выполняемых запросов.",
+  "Speech Layout": "Оформление реплик",
+  "Centred Name": "Имя по центру",
+  "Inline Name": "Имя в строке",
+  "Bold Name on Its Own Line": "Имя жирным, реплика на следующей строке",
+  "French Theatre (A4)": "Французский театр (A4)",
+  "French play on A4: three speech layouts, acts and scenes, italic stage directions, cast list.": "Французская пьеса на A4: три оформления реплик, акты и сцены, ремарки курсивом, список действующих лиц.",
+  "Include the cast page": "Добавить страницу действующих лиц",
+  "Highlight a role (actor's script)": "Выделить роль (текст для актёра)",
+  "No highlight": "Без выделения",
+  "a theatre layout": "театральное оформление"
 }

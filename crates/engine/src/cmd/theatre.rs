@@ -14,11 +14,16 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("theatre.get", "Theatre Profile", "Document › Speech Layout", get).pure(),
         CommandSpec::new("theatre.setStyle", "Set Speech Layout", "Document › Speech Layout", set_style)
-            .params(r#"{"style": "centered"|"inline"|"stacked"} (a theatre document only: apply the `theatre-fr` template first)"#),
+            .params(r#"{"style": "centered"|"inline"|"stacked"} (a theatre document only: apply the `theatre-fr` template first)"#)
+            .when(is_theatre),
         CommandSpec::new("theatre.cast", "Cast List", "Document › Speech Layout", cast)
             .params(r#"→ {"cast": [{"name", "description"}], "bible": bool} (the cast page's roles, in order of first cue)"#)
             .pure(),
     ]
+}
+
+fn is_theatre(s: &Session) -> Option<&'static str> {
+    s.script.settings.theatre.is_none().then_some("this is not a theatre document: apply the French Theatre template first")
 }
 
 fn styles_json() -> Value {
@@ -81,7 +86,9 @@ pub fn role_keys(s: &Session, role: &str) -> HashSet<String> {
     {
         keys.insert(scriptcraft_pdf::role_key(&target.name));
         keys.extend(target.aliases.iter().map(|a| scriptcraft_pdf::role_key(a)));
-        keys.extend(s.script.characters().iter().filter(|c| bible.resolve_name(c).is_some_and(|x| x.id == target.id)).map(|c| scriptcraft_pdf::role_key(c)));
+        keys.extend(
+            s.script.characters().iter().filter(|c| bible.resolve_name(c).is_some_and(|x| x.id == target.id)).map(|c| scriptcraft_pdf::role_key(c)),
+        );
     }
     #[cfg(target_arch = "wasm32")]
     let _ = (s, character_name);

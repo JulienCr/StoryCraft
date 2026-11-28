@@ -23,6 +23,13 @@ pub struct PrintForm {
     pub to: usize,
     pub title_page: bool,
     pub revised_only: bool,
+    /// A theatre document: the cast page and the actor's script are offered.
+    pub theatre: bool,
+    /// Print the cast page.
+    pub cast_page: bool,
+    /// The role to highlight (an actor's script), among `roles`.
+    pub role: Option<String>,
+    pub roles: Vec<String>,
     /// The printer chosen (`None`: the system's default).
     pub printer: Option<String>,
     pub copies: u32,
@@ -34,6 +41,12 @@ impl PrintForm {
     pub fn params(&self) -> Value {
         let mut v = json!({"titlePage": self.title_page, "revisedOnly": self.revised_only});
         if let Some(o) = v.as_object_mut() {
+            if self.theatre {
+                o.insert("castPage".into(), json!(self.cast_page));
+            }
+            if let Some(role) = &self.role {
+                o.insert("role".into(), json!(role));
+            }
             if !self.all {
                 o.insert("from".into(), json!(self.from));
                 o.insert("to".into(), json!(self.to));
@@ -153,7 +166,22 @@ pub fn toggle_print(app: &mut ScriptApp) {
     // Ask the system for its printers each time the dialog opens (they come and go).
     let printers = app.printer.as_mut().map_or_else(|| Ok(Vec::new()), |h| h.printers(true));
     let printer = printers.as_ref().ok().and_then(|l| l.iter().find(|p| p.default).or(l.first())).map(|p| p.name.clone());
-    app.production.print = Some(PrintForm { all: true, from: 1, to: pages, title_page, revised_only: false, printer, copies: 1, printers });
+    let theatre = app.session.script.settings.theatre.is_some();
+    let roles = if theatre { app.session.script.characters() } else { Vec::new() };
+    app.production.print = Some(PrintForm {
+        all: true,
+        from: 1,
+        to: pages,
+        title_page,
+        revised_only: false,
+        theatre,
+        cast_page: true,
+        role: None,
+        roles,
+        printer,
+        copies: 1,
+        printers,
+    });
 }
 
 /// Open in Viewer: render the chosen pages and hand the PDF to the system's viewer, whose Print
@@ -228,6 +256,23 @@ fn print_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
             ui.add_enabled_ui(has_title, |ui| ui.checkbox(&mut form.title_page, lang.text("Include the title page")));
             let revised = app.session.layout().page_rev.iter().any(Option::is_some);
             ui.add_enabled_ui(revised || form.revised_only, |ui| ui.checkbox(&mut form.revised_only, lang.text("Only revised pages")));
+            if form.theatre {
+                ui.checkbox(&mut form.cast_page, lang.text("Include the cast page"));
+                ui.horizontal(|ui| {
+                    ui.label(lang.text("Highlight a role (actor's script)"));
+                    let shown = form.role.clone().unwrap_or_else(|| lang.text("No highlight").to_string());
+                    egui::ComboBox::from_id_salt("print-role").selected_text(shown).show_ui(ui, |ui| {
+                        if ui.selectable_label(form.role.is_none(), lang.text("No highlight")).clicked() {
+                            form.role = None;
+                        }
+                        for r in form.roles.clone() {
+                            if ui.selectable_label(form.role.as_deref() == Some(r.as_str()), &r).clicked() {
+                                form.role = Some(r);
+                            }
+                        }
+                    });
+                });
+            }
             ui.add_space(4.0);
             let shown = app.session.run("print.pages", &form.params()).ok().map_or(0, |v| v["count"].as_u64().unwrap_or(0));
             ui.add_space(4.0);

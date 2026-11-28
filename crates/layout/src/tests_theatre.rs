@@ -87,7 +87,11 @@ fn inline_verse_lines_after_the_first_are_flush_left() {
 fn inline_stage_direction_joins_the_first_row_in_italic() {
     let s = play(
         TheatreStyle::Inline,
-        vec![Para::new(Element::Character, "ARMAND"), Para::new(Element::Parenthetical, "(entrant)"), Para::new(Element::Dialogue, "Madame la Comtesse.")],
+        vec![
+            Para::new(Element::Character, "ARMAND"),
+            Para::new(Element::Parenthetical, "(entrant)"),
+            Para::new(Element::Dialogue, "Madame la Comtesse."),
+        ],
     );
     let l = layout(&s);
     let lines = body(&l);
@@ -181,7 +185,11 @@ fn an_act_with_no_scene_yet_and_a_general_heading_already_printed() {
 
 #[test]
 fn stage_directions_are_italic_on_screen_only_in_the_theatre_profile() {
-    let paras = vec![Para::new(Element::Action, "Le jardin, un soir."), Para::new(Element::Character, "CLARA"), Para::new(Element::Parenthetical, "(a part)")];
+    let paras = vec![
+        Para::new(Element::Action, "Le jardin, un soir."),
+        Para::new(Element::Character, "CLARA"),
+        Para::new(Element::Parenthetical, "(a part)"),
+    ];
     let l = layout(&play(TheatreStyle::Stacked, paras.clone()));
     for x in body(&l).into_iter().filter(|x| matches!(x.element, Some(Element::Action | Element::Parenthetical))) {
         assert_eq!((x.spans.len(), x.spans[0].style.italic), (1, true), "{x:?}");

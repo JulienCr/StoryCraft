@@ -32,8 +32,8 @@ use scriptcraft_geom::{BASELINE, CHAR_W, LINE_H, TOP, chars_between, inch};
 mod decorate;
 pub use decorate::{body_rows, slots};
 mod theatre;
-pub use theatre::{CAST_TITLE, CastEntry, cast_page};
 use serde::Serialize;
+pub use theatre::{CAST_TITLE, CastEntry, cast_page};
 
 pub use scriptcraft_doc::Align;
 
@@ -283,7 +283,13 @@ impl Layout {
             let same = |(p, o): &(usize, &Line)| *p == pi && o.y == l.y;
             let near = |(_, o): &(usize, &Line)| {
                 let w = (o.chars() as f32 + 1.0) * CHAR_W;
-                if gx < o.x { o.x - gx } else if gx > o.x + w { gx - (o.x + w) } else { 0.0 }
+                if gx < o.x {
+                    o.x - gx
+                } else if gx > o.x + w {
+                    gx - (o.x + w)
+                } else {
+                    0.0
+                }
             };
             let other = if dir < 0 { rows.get(..k)?.iter().rposition(|r| !same(r))? } else { k + rows.get(k..)?.iter().position(|r| !same(r))? };
             let (tp, ty) = rows.get(other).map(|(p, o)| (*p, o.y))?;
@@ -463,7 +469,14 @@ fn dual_item(script: &Script, para: usize, col: (f32, f32)) -> Option<Item> {
 fn item(script: &Script, para: usize) -> Option<Item> {
     let p = script.paras.get(para)?;
     let spacing = usize::from(script.settings.elements.get(p.element).spacing).max(1);
-    Some(Item { para, el: p.element, lines: spaced(wrap_breaks(&p.text, width_in(script, p.element)), spacing), suffix: String::new(), cols: None, lead: None })
+    Some(Item {
+        para,
+        el: p.element,
+        lines: spaced(wrap_breaks(&p.text, width_in(script, p.element)), spacing),
+        suffix: String::new(),
+        cols: None,
+        lead: None,
+    })
 }
 
 /// A blank row between the lines of a double-spaced paragraph (no text, no caret).
@@ -544,7 +557,14 @@ fn units(script: &Script) -> Vec<Unit> {
             Element::SceneHeading if p.omitted => {
                 // Prints as its number and OMITTED; the scene's text is kept but not shown.
                 last_speaker = None;
-                out.push(Unit::Single(Item { para: i, el: Element::SceneHeading, lines: vec![(0, 0)], suffix: locked::OMITTED.into(), cols: None, lead: None }));
+                out.push(Unit::Single(Item {
+                    para: i,
+                    el: Element::SceneHeading,
+                    lines: vec![(0, 0)],
+                    suffix: locked::OMITTED.into(),
+                    cols: None,
+                    lead: None,
+                }));
                 i += 1;
                 while script.paras.get(i).is_some_and(|q| q.element != Element::SceneHeading) {
                     i += 1;
@@ -1077,8 +1097,8 @@ mod tests;
 #[cfg(test)]
 mod tests_page;
 #[cfg(test)]
+mod tests_theatre;
+#[cfg(test)]
 mod tests_title;
 #[cfg(test)]
 mod tests_verse;
-#[cfg(test)]
-mod tests_theatre;

@@ -24,8 +24,8 @@ pub mod spell;
 pub mod structure;
 pub mod tags;
 pub mod template;
-pub mod theatre;
 pub mod text;
+pub mod theatre;
 pub mod title;
 pub mod track;
 

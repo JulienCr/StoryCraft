@@ -755,5 +755,15 @@
   "Erase the whole audit journal ({n} entries)? Your text and your canon are not touched.": "Erase the whole audit journal ({n} entries)? Your text and your canon are not touched.",
   "Confirm erasure": "Confirm erasure",
   "Erase": "Erase",
-  "Wait for the running requests to finish.": "Wait for the running requests to finish."
+  "Wait for the running requests to finish.": "Wait for the running requests to finish.",
+  "Speech Layout": "Speech Layout",
+  "Centred Name": "Centred Name",
+  "Inline Name": "Inline Name",
+  "Bold Name on Its Own Line": "Bold Name on Its Own Line",
+  "French Theatre (A4)": "French Theatre (A4)",
+  "French play on A4: three speech layouts, acts and scenes, italic stage directions, cast list.": "French play on A4: three speech layouts, acts and scenes, italic stage directions, cast list.",
+  "Include the cast page": "Include the cast page",
+  "Highlight a role (actor's script)": "Highlight a role (actor's script)",
+  "No highlight": "No highlight",
+  "a theatre layout": "a theatre layout"
 }

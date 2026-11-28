@@ -35,7 +35,8 @@ pub(crate) struct LeadPiece {
 /// `None` when the block cannot open with it: no speech, or a lead wider than half the row.
 pub(crate) fn lead_of(script: &Script, first: usize, end: usize, width: usize) -> Option<(Lead, usize)> {
     let cue = script.paras.get(first)?;
-    let mut pieces = vec![LeadPiece { para: first, el: Element::Character, suffix: if cue.text.ends_with('.') { NAME_END_DOTTED } else { NAME_END } }];
+    let mut pieces =
+        vec![LeadPiece { para: first, el: Element::Character, suffix: if cue.text.ends_with('.') { NAME_END_DOTTED } else { NAME_END } }];
     let mut at = first + 1;
     while at < end && script.paras.get(at).is_some_and(|p| p.element == Element::Parenthetical) {
         pieces.push(LeadPiece { para: at, el: Element::Parenthetical, suffix: " " });

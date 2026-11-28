@@ -9,8 +9,8 @@ use scriptcraft_layout::LineKind;
 use serde_json::{Value, json};
 use storycraft_bible::{Bible, Character};
 
-use crate::fountain_file::Pending;
 use crate::Session;
+use crate::fountain_file::Pending;
 
 const PLAY: &str = "INT. SALON - NUIT\n\nLA COMTESSE\nQuelle chaleur ce soir.\n\nARMAND\nMadame la Comtesse.\n";
 
@@ -43,7 +43,7 @@ fn the_speech_layout_is_chosen_per_document_and_changes_the_page() {
     let mut s = Session::new(Script::new());
     assert_eq!(run(&mut s, "theatre.get", json!({}))["profile"], false);
     let err = s.run("theatre.setStyle", &json!({"style": "inline"})).unwrap_err();
-    assert!(err.to_string().contains("theatre-fr"), "{err}");
+    assert!(err.to_string().contains("not a theatre document"), "{err}");
 
     let mut s = play();
     let got = run(&mut s, "theatre.get", json!({}));

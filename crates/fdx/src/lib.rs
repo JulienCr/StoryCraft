@@ -952,11 +952,11 @@ mod board_tests;
 #[path = "compat_tests.rs"]
 mod compat_tests;
 #[cfg(test)]
-#[path = "v04_tests.rs"]
-mod v04_tests;
-#[cfg(test)]
 #[path = "theatre_tests.rs"]
 mod theatre_tests;
+#[cfg(test)]
+#[path = "v04_tests.rs"]
+mod v04_tests;
 #[cfg(test)]
 #[path = "verse_tests.rs"]
 mod verse_tests;
