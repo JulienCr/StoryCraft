@@ -148,8 +148,8 @@ fn adopt_previous_with(mut f: Folders, copier: &dyn Fn(&Path, &Path) -> std::io:
 #[cfg(not(target_arch = "wasm32"))]
 fn copy_into_place(old: &Path, new: &Path, copier: &dyn Fn(&Path, &Path) -> std::io::Result<()>) -> std::io::Result<()> {
     let name = new.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let temp = new.with_file_name(format!("{name}.migrating"));
-    // Only ever our own leftover from an interrupted run.
+    let temp = new.with_file_name(format!("{name}.migrating-{}", std::process::id()));
+    // Per-process staging: a concurrent first start must never delete another's copy.
     if let Ok(meta) = std::fs::symlink_metadata(&temp) {
         if meta.is_dir() {
             std::fs::remove_dir_all(&temp)?;
@@ -161,7 +161,9 @@ fn copy_into_place(old: &Path, new: &Path, copier: &dyn Fn(&Path, &Path) -> std:
         std::fs::create_dir_all(parent)?;
     }
     let result = copy_tree(old, &temp, copier).and_then(|()| std::fs::rename(&temp, new));
-    if result.is_err() {
+    // Losing the publication race to another instance is a success: its folder is complete.
+    let result = if result.is_err() && new.is_dir() { Ok(()) } else { result };
+    if temp.exists() {
         let _ = std::fs::remove_dir_all(&temp);
     }
     result
@@ -173,10 +175,9 @@ fn copy_tree(from: &Path, to: &Path, copier: &dyn Fn(&Path, &Path) -> std::io::R
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let (src, dst) = (entry.path(), to.join(entry.file_name()));
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
+        if src.is_dir() {
             copy_tree(&src, &dst, copier)?;
-        } else if kind.is_file() || (kind.is_symlink() && src.is_file()) {
+        } else if src.is_file() {
             copier(&src, &dst)?;
         }
     }
@@ -413,7 +414,51 @@ mod tests {
         assert_eq!(tree(&new_cfg), before.0);
         assert_eq!(tree(&new_data), before.1);
         assert_eq!((tree(&old_cfg), tree(&old_data)), before);
-        assert!(!new_cfg.with_file_name("storycraft.migrating").exists());
+        assert_eq!(staging_leftovers(&new_cfg), 0);
+    }
+
+    fn staging_leftovers(new: &Path) -> usize {
+        std::fs::read_dir(new.parent().unwrap())
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("storycraft.migrating"))
+            .count()
+    }
+
+    #[test]
+    fn another_instances_staging_is_left_alone_and_losing_the_race_succeeds() {
+        let sb = Sandbox::new("race");
+        sb.seed_old();
+        let f = sb.folders();
+        let new_cfg = f.config.clone().unwrap();
+        let other = new_cfg.with_file_name("storycraft.migrating-other");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("half.txt"), b"in progress").unwrap();
+        let winner = new_cfg.clone();
+        let racing = move |from: &Path, to: &Path| {
+            std::fs::create_dir_all(&winner).ok();
+            std::fs::write(winner.join("config.toml"), b"winner").ok();
+            std::fs::copy(from, to).map(drop)
+        };
+        let got = adopt_previous_with(f, &racing);
+        assert_eq!(got.migration, Migration::Copied);
+        assert_eq!(std::fs::read_to_string(new_cfg.join("config.toml")).unwrap(), "winner");
+        assert!(other.join("half.txt").is_file());
+        assert_eq!(staging_leftovers(&new_cfg), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_symlink_in_the_old_folder_is_copied_through() {
+        let sb = Sandbox::new("dirlink");
+        sb.seed_old();
+        let f = sb.folders();
+        let old_cfg = f.previous.config.clone().unwrap();
+        let elsewhere = sb.0.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("b.bak"), b"backup").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, old_cfg.join("backups")).unwrap();
+        let got = adopt_previous(f);
+        assert_eq!(std::fs::read(got.config.unwrap().join("backups/b.bak")).unwrap(), b"backup");
     }
 
     #[test]
@@ -423,11 +468,11 @@ mod tests {
         let f = sb.folders();
         let new_cfg = f.config.clone().unwrap();
         std::fs::create_dir_all(new_cfg.parent().unwrap()).unwrap();
-        std::fs::write(new_cfg.with_file_name("storycraft.migrating"), b"stale").unwrap();
+        std::fs::write(new_cfg.with_file_name(format!("storycraft.migrating-{}", std::process::id())), b"stale").unwrap();
         let got = adopt_previous(f);
         assert_eq!(got.migration, Migration::Copied);
         assert!(new_cfg.is_dir());
-        assert!(!new_cfg.with_file_name("storycraft.migrating").exists());
+        assert_eq!(staging_leftovers(&new_cfg), 0);
     }
 
     #[test]
@@ -475,7 +520,7 @@ mod tests {
         assert!(calls.get() > 1, "the failure must happen mid-copy");
         assert!(matches!(got.migration, Migration::Failed(_)));
         assert_eq!(got.config, Some(old_cfg.clone()));
-        assert!(!new_cfg.exists() && !new_cfg.with_file_name("storycraft.migrating").exists());
+        assert!(!new_cfg.exists() && staging_leftovers(&new_cfg) == 0);
         assert_eq!(tree(&old_cfg), before);
     }
 
