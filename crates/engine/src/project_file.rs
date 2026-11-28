@@ -917,7 +917,7 @@ struct PayloadIn {
 }
 
 /// The whole script as JSON, the way the recovery copy of a standalone file keeps it: native data and ids included.
-fn encode_payload(script: &Script) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_payload(script: &Script) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&PayloadOut { version: PAYLOAD_VERSION, script }).map_err(|e| e.to_string())
 }
 
@@ -931,9 +931,14 @@ pub(crate) fn decode_payload(bytes: &[u8]) -> Result<Script, String> {
     Ok(script)
 }
 
+/// The script as an autosave and the file are compared: no ids, and a hard line break is the space
+/// an autosave written before verse existed holds.
 fn without_ids(script: &Script) -> Script {
     let mut s = script.clone();
-    s.paras.iter_mut().for_each(|p| p.id = None);
+    for p in &mut s.paras {
+        p.id = None;
+        p.text = p.text.replace('\n', " ");
+    }
     s
 }
 
