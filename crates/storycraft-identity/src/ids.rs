@@ -228,3 +228,32 @@ impl LiveIds {
         n == self.set.len() && sum == self.sum
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(v: &[u128]) -> Vec<Option<BlockId>> {
+        v.iter().map(|&n| Some(BlockId(n))).collect()
+    }
+
+    #[test]
+    fn the_digest_follows_every_mutation() {
+        let mut live = LiveIds::default();
+        assert!(live.matches(ids(&[]).into_iter()));
+        assert!(live.insert(BlockId(1)));
+        assert!(!live.insert(BlockId(1)), "a second insert changes nothing");
+        assert!(live.matches(ids(&[1]).into_iter()));
+        live.extend([BlockId(2), BlockId(3), BlockId(2)]);
+        assert!(live.matches(ids(&[3, 1, 2]).into_iter()), "order does not matter");
+        assert!(live.remove(&BlockId(2)));
+        assert!(!live.remove(&BlockId(2)), "a second remove changes nothing");
+        assert!(live.matches(ids(&[1, 3]).into_iter()));
+        assert!(!live.matches(ids(&[1, 1]).into_iter()) && !live.matches(ids(&[1, 2]).into_iter()));
+        assert!(!live.matches([Some(BlockId(1)), None].into_iter()));
+        live.clear();
+        assert!(live.matches(ids(&[]).into_iter()));
+        live.insert(BlockId(9));
+        assert!(live.matches(ids(&[9]).into_iter()));
+    }
+}

@@ -116,9 +116,21 @@ fn a_swap_outside_a_command_changes_no_id_and_raises_nothing() {
     assert!(id.events()[n..].iter().all(|e| !e.kind.needs_attention()), "{:?}", &id.events()[n..]);
 }
 
+/// Marks a registry that is out of step with the script it was just shown: the next `complete`
+/// would run its repair pass (`LateStamp` is not raised when that pass finds nothing to fix).
+fn assert_in_step(id: &Identity, s: &Script, what: &str) {
+    assert!(id.observes(s), "{what}: the registry no longer matches the script, a repair would run");
+    assert_unique(s);
+}
+
+fn assert_no_repair(id: &Identity, what: &str) {
+    assert!(!id.events().iter().any(|e| matches!(e.kind, EventKind::LateStamp { .. })), "{what}: {:?}", id.events());
+}
+
 #[test]
 fn ordinary_commands_never_trigger_a_repair() {
     let (mut id, mut s) = opened(&["a", "b", "c", "d", "e"]);
+    assert_in_step(&id, &s, "open");
     for step in 0..12 {
         let mut new = s.clone();
         match step % 4 {
@@ -132,8 +144,95 @@ fn ordinary_commands_never_trigger_a_repair() {
         let mut old = s.clone();
         id.complete(&mut old, &mut new, Cause::Command);
         s = new;
+        assert_in_step(&id, &s, &format!("step {step}"));
     }
-    assert!(!id.events().iter().any(|e| matches!(e.kind, EventKind::LateStamp { .. })), "{:?}", id.events());
+    assert_no_repair(&id, "commands");
+}
+
+struct Lcg(u64);
+
+impl Lcg {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.0 >> 33) as usize) % n
+    }
+}
+
+/// Typing, split, merge, delete, multi-paragraph paste, undo and redo, in random order.
+fn random_session(seed: u64) {
+    let (mut id, mut s) = opened(&["a", "b", "c", "d", "e", "f"]);
+    let (mut undo, mut redo): (Vec<Script>, Vec<Script>) = (Vec::new(), Vec::new());
+    let mut rng = Lcg(seed);
+    for step in 0..300 {
+        let what = format!("seed {seed} step {step}");
+        let n = s.paras.len();
+        let k = rng.below(n);
+        let op = rng.below(8);
+        if (op == 6 && undo.is_empty()) || (op == 7 && redo.is_empty()) {
+            continue;
+        }
+        let mut new = s.clone();
+        let cause = match op {
+            0 | 1 => {
+                new.paras[k].text.push('x');
+                Cause::Command
+            }
+            2 => {
+                let half = new.paras[k].text.len() / 2;
+                let tail = new.paras[k].text.split_off(half);
+                new.paras.insert(k + 1, Para::new(Element::Action, tail));
+                Cause::Command
+            }
+            3 if n > 1 => {
+                let into = k % (n - 1);
+                let next = new.paras.remove(into + 1);
+                new.paras[into].text.push_str(&next.text);
+                Cause::Command
+            }
+            4 if n > 2 => {
+                new.paras.remove(k);
+                Cause::Command
+            }
+            5 => {
+                let at = rng.below(n + 1);
+                for (m, t) in ["p1", "p2", "p3"].iter().enumerate() {
+                    let mut p = Para::new(Element::Action, format!("{t}-{step}"));
+                    p.id = (m == 1).then(|| s.paras[k].id).flatten();
+                    new.paras.insert(at + m, p);
+                }
+                Cause::Command
+            }
+            6 => {
+                new = undo.pop().unwrap();
+                Cause::History
+            }
+            7 => {
+                new = redo.pop().unwrap();
+                Cause::History
+            }
+            _ => continue,
+        };
+        let mut old = s.clone();
+        id.complete(&mut old, &mut new, cause);
+        match op {
+            6 => redo.push(old),
+            7 => undo.push(old),
+            _ => {
+                undo.push(old);
+                redo.clear();
+            }
+        }
+        s = new;
+        assert_in_step(&id, &s, &what);
+    }
+    assert_no_repair(&id, &format!("seed {seed}"));
+}
+
+#[test]
+fn the_registry_stays_in_step_through_splits_merges_pastes_undo_and_redo() {
+    for seed in 1..=8 {
+        random_session(seed);
+    }
 }
 
 #[test]

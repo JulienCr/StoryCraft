@@ -100,6 +100,12 @@ impl Identity {
         }
     }
 
+    /// Whether `script` carries exactly the ids the registry last saw. It holds after `open` and
+    /// after every `complete`; when it does not, the next `complete` repairs the script first.
+    pub fn observes(&self, script: &Script) -> bool {
+        self.live.matches(script.paras.iter().map(|p| p.id))
+    }
+
     /// The journal since the document was opened.
     pub fn events(&self) -> &[Event] {
         &self.events
