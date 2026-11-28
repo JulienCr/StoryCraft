@@ -40,11 +40,44 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"scene": "<scene id>", "objective": string, "conflict": string, "stakes": string, "turning_point": string, "timeline": n|null (story day), "extra_characters": ["<bible character id>"]} (only the fields given change; one undo step; needs a project)"#)
             .pure()
             .human_only(),
+        CommandSpec::new("annotation.create", "Add Project Note", "Edit", pf::annotation::create)
+            .params(r#"{"anchor": {"kind": "document"} | {"kind": "scene", "scene": "<scene id>"} | {"kind": "block", "block": "<block id>"} | {"kind": "selection"} (the selection, inside one block; or with "block", "start", "end"), "text": string, "category": "personal"|"editorial"|"staging"|"production", "private": bool, "author": string, "origin": "human"|"ai"} (one undo step; needs a project)"#)
+            .pure()
+            .human_only(),
+        CommandSpec::new("annotation.edit", "Edit Project Note", "Edit", pf::annotation::edit)
+            .params(r#"{"id": "<note id>", "text": string, "category": string, "private": bool, "author": string} (a new text keeps the old one in the note's history; one undo step)"#)
+            .pure()
+            .human_only(),
+        CommandSpec::new("annotation.setStatus", "Resolve Project Note", "Edit", pf::annotation::set_status)
+            .params(r#"{"id": "<note id>", "status": "open"|"resolved"}"#)
+            .pure()
+            .human_only(),
+        CommandSpec::new("annotation.delete", "Delete Project Note", "Edit", pf::annotation::delete)
+            .params(r#"{"id": "<note id>"}"#)
+            .pure()
+            .human_only(),
+        CommandSpec::new("annotation.reanchor", "Move Project Note", "Edit", pf::annotation::reanchor)
+            .params(r#"{"id": "<note id>", "anchor": as annotation.create} (the repair of a note whose block is gone or whose passage changed)"#)
+            .pure()
+            .human_only(),
+        CommandSpec::new("annotation.detach", "Keep Note as General Note", "Edit", pf::annotation::detach)
+            .params(r#"{"id": "<note id>"} (the note becomes a note of the document: it keeps its text and leaves "Links to check")"#)
+            .pure()
+            .human_only(),
+        CommandSpec::new("annotation.restoreRevision", "Restore Project Note Version", "Edit", pf::annotation::restore_revision)
+            .params(r#"{"id": "<note id>", "index": n (0 = the newest earlier version)} (an edit: the text it replaces is kept)"#)
+            .pure()
+            .human_only(),
+        CommandSpec::new("annotation.list", "Project Notes", "View", pf::annotation::list)
+            .params(r#"{} returns [{"id", "anchor", "text", "category", "private", "status", "state": "resolved"|"ambiguous"|"orphaned"|"passage_lost", "para", "range", "sceneId", "revisions", ...}]"#)
+            .pure()
+            .human_only(),
         CommandSpec::new("project.identityReview", "Links to Check", "File", |s, _| pf::identity_review(s))
             .params(r#"{} returns {"pending": [{"old", "oldText", "candidates", "links"}], "others": n, "dangling": [...], "resolved": [...], "counts": {...}}"#)
             .pure(),
         CommandSpec::new("project.confirmBlock", "Confirm Block Identity", "Edit", pf::confirm_block)
             .params(r#"{"old": "<saved block id>", "same": bool, "candidate": "<paragraph id>" (when several could be it)} (one undo step; kept at the next save)"#)
-            .pure(),
+            .pure()
+            .human_only(),
     ]
 }

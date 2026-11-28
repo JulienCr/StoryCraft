@@ -1,0 +1,18 @@
+[package]
+name = "storycraft-annotation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "StoryCraft project notes (annotations): one author side-table row per note, anchors on a scene, a block or a passage, and the pure rules that resolve and move them (L2, SC-015a)"
+
+[lints]
+workspace = true
+
+[dependencies]
+storycraft-fs = { workspace = true }
+storycraft-project = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

@@ -19,14 +19,17 @@ use storycraft_project::{
     RetireReason, SaveOptions, SaveRequest, SideClass, SidePatch, TombstoneRow, pristine_rel,
 };
 
+pub(crate) mod annotation;
 mod review;
 mod scene_sheet;
 mod settings;
+pub use annotation::{AnchorState, AnnotationCounts, AnnotationView};
 use review::{Decision, Plan as ReviewPlan, Retire, Review};
 pub use review::{T_CORRESPONDENCE, T_REVIEW};
 pub(crate) use scene_sheet::set_sheet as set_scene_sheet;
 pub use scene_sheet::{SceneSheet, T_SCENE_SHEET};
 use settings::{apply_stored_settings, settings_row};
+pub use storycraft_annotation::T_ANNOTATION;
 
 use crate::fountain_file::{Mode, Pending, Plan, SaveOpts, Source, Stop, failed, open_error, pend, plan_from_source, plan_new_file};
 use crate::fountain_file::{open_result, refresh_source, requested_encoding, same_path, warnings_status};
@@ -809,6 +812,7 @@ pub(crate) fn declare_identity_tables(project: &mut Project, notes: &mut Vec<Str
         (T_REVIEW, SideClass::Machine),
         (T_DOC_SETTINGS, SideClass::Author),
         (T_SCENE_SHEET, SideClass::Author),
+        (T_ANNOTATION, SideClass::Author),
     ];
     for (table, class) in own.into_iter().chain(ai) {
         if let Err(e) = project.declare_side_table(table, class) {
@@ -1523,8 +1527,12 @@ pub(crate) fn bible_apply(s: &mut Session, v: &Value) -> CmdResult {
     bible.apply(&patches).map_err(|e| CmdError::Failed(e.to_string()))?;
     check_standings(&patches)?;
     let (n, m) = (patches.len(), edits.len());
+    let mut patches = patches;
+    let anchors = annotation::transport_patches(s, &link, &edits)?;
+    let moved = anchors.len();
+    patches.extend(anchors);
     apply_group(s, &link, if rename { "Rename character" } else { "Edit story bible" }, patches, &edits)?;
-    Ok(json!({"patches": n, "edits": m}))
+    Ok(json!({"patches": n, "edits": m, "anchors": moved}))
 }
 
 /// The blocks that need a look after the script was reconciled with the saved ones, as JSON.
