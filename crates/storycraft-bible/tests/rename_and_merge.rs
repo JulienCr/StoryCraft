@@ -573,3 +573,165 @@ fn an_episode_sheet_with_its_own_name_is_reported_and_left_untouched() {
     assert_eq!(bible.character("c-clara-ep2").unwrap().name, "Clarita", "an explicit override is never rewritten");
     assert_eq!(bible.character("c-clara").unwrap().name, "Claire");
 }
+
+fn rename_to_claire() -> RenameRequest {
+    RenameRequest { new_name: "Claire".into(), keep_old_as_alias: true, ..Default::default() }
+}
+
+#[test]
+fn an_override_created_without_a_new_name_is_marked_and_an_explicit_name_clears_the_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.override_character("c-clara", "ep2", "c-ep2", |c| c.description = "Cheffe".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+    assert_eq!(bible.character("c-ep2").unwrap().inherits_name, Some(true));
+
+    let patches = bible.override_character("c-clara", "ep3", "c-ep3", |c| c.name = "Clarita".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+    assert_eq!(bible.character("c-ep3").unwrap().inherits_name, Some(false));
+
+    let patches = bible.set_episode_name("c-ep2", "Cla").unwrap();
+    commit(&mut p, &mut bible, patches);
+    assert_eq!((bible.character("c-ep2").unwrap().name.as_str(), bible.character("c-ep2").unwrap().inherits_name), ("Cla", Some(false)));
+}
+
+#[test]
+fn a_deliberate_same_name_override_is_not_renamed_and_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible
+        .override_character("c-clara", "ep2", "c-ep2", |c| {
+            c.inherits_name = Some(false);
+            c.description = "Same name on purpose".into();
+        })
+        .unwrap();
+    commit(&mut p, &mut bible, patches);
+
+    let plan = bible.plan_rename("c-clara", &script(&[]), &rename_to_claire()).unwrap();
+    assert_eq!(plan.skipped_sheets.len(), 1);
+    assert_eq!((plan.skipped_sheets[0].sheet_id.as_str(), plan.skipped_sheets[0].name.as_str()), ("c-ep2", "Clara"));
+    commit(&mut p, &mut bible, plan.patches);
+    assert_eq!(bible.character("c-ep2").unwrap().name, "Clara");
+    assert_eq!(bible.character("c-clara").unwrap().name, "Claire");
+}
+
+#[test]
+fn a_marked_sheet_follows_the_rename_keeps_its_own_content_and_the_rename_undoes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible
+        .override_character("c-clara", "ep2", "c-ep2", |c| {
+            c.description = "Cheffe".into();
+            c.aliases.push("Boss".into());
+        })
+        .unwrap();
+    commit(&mut p, &mut bible, patches);
+    let before = bible.character("c-ep2").unwrap().clone();
+
+    let plan = bible.plan_rename("c-clara", &script(&[]), &rename_to_claire()).unwrap();
+    assert!(plan.skipped_sheets.is_empty());
+    let patches = plan.patches;
+    commit(&mut p, &mut bible, patches.clone());
+    let sheet = bible.character("c-ep2").unwrap();
+    assert_eq!((sheet.name.as_str(), sheet.description.as_str(), sheet.inherits_name), ("Claire", "Cheffe", Some(true)));
+    assert!(sheet.aliases.iter().any(|a| a == "Boss"));
+
+    commit(&mut p, &mut bible, undo(&patches));
+    assert_eq!(bible.character("c-ep2").unwrap(), &before);
+    assert_eq!(bible.character("c-clara").unwrap().name, "Clara");
+}
+
+#[test]
+fn a_legacy_row_without_a_marker_keeps_the_equal_name_heuristic() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.override_character("c-clara", "ep2", "c-ep2", |_| {}).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let patches = bible.override_character("c-clara", "ep3", "c-ep3", |c| c.name = "Clarita".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+    for id in ["c-ep2", "c-ep3"] {
+        rewrite_row(&mut p, &mut bible, "bible_character", id, |v| {
+            v.as_object_mut().unwrap().remove("inherits_name");
+        });
+        assert_eq!(bible.character(id).unwrap().inherits_name, None);
+    }
+
+    let plan = bible.plan_rename("c-clara", &script(&[]), &rename_to_claire()).unwrap();
+    assert_eq!(plan.skipped_sheets.iter().map(|s| s.sheet_id.as_str()).collect::<Vec<_>>(), ["c-ep3"]);
+    commit(&mut p, &mut bible, plan.patches);
+    assert_eq!(bible.character("c-ep2").unwrap().name, "Claire");
+    assert_eq!(bible.character("c-ep3").unwrap().name, "Clarita");
+}
+
+#[test]
+fn the_marker_can_be_set_and_cleared_explicitly() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.override_character("c-clara", "ep2", "c-ep2", |c| c.name = "Clarita".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+
+    let patches = bible.set_name_inheritance("c-ep2", true).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let sheet = bible.character("c-ep2").unwrap();
+    assert_eq!((sheet.name.as_str(), sheet.inherits_name), ("Clara", Some(true)));
+
+    let patches = bible.set_name_inheritance("c-ep2", false).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let plan = bible.plan_rename("c-clara", &script(&[]), &rename_to_claire()).unwrap();
+    assert_eq!(plan.skipped_sheets.len(), 1);
+    assert!(bible.set_name_inheritance("c-clara", true).is_err(), "a shared sheet has no marker");
+}
+
+#[test]
+fn restoring_a_retired_inheriting_sheet_re_adopts_the_current_shared_name_and_undoes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.override_character("c-clara", "ep2", "c-ep2", |c| c.description = "Cheffe".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let patches = bible.delete_character("c-ep2", 1).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let plan = bible.plan_rename("c-clara", &script(&[]), &rename_to_claire()).unwrap();
+    commit(&mut p, &mut bible, plan.patches);
+    let retired = bible.character("c-ep2").unwrap().clone();
+    assert_eq!(retired.name, "Clara");
+
+    let patches = bible.restore_character("c-ep2").unwrap();
+    commit(&mut p, &mut bible, patches.clone());
+    let sheet = bible.character("c-ep2").unwrap();
+    assert_eq!((sheet.name.as_str(), sheet.inherits_name, sheet.description.as_str()), ("Claire", Some(true), "Cheffe"));
+
+    commit(&mut p, &mut bible, undo(&patches));
+    assert_eq!(bible.character("c-ep2").unwrap(), &retired);
+}
+
+#[test]
+fn restoring_a_retired_deliberate_name_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.override_character("c-clara", "ep2", "c-ep2", |c| c.name = "Clarita".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let patches = bible.delete_character("c-ep2", 1).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let plan = bible.plan_rename("c-clara", &script(&[]), &rename_to_claire()).unwrap();
+    commit(&mut p, &mut bible, plan.patches);
+    let patches = bible.restore_character("c-ep2").unwrap();
+    commit(&mut p, &mut bible, patches);
+    assert_eq!(bible.character("c-ep2").unwrap().name, "Clarita");
+}
+
+#[test]
+fn a_shared_sheet_cannot_carry_a_name_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let bible = clara_and_marc(&mut p);
+    let mut c = character("c-new", "Nouvelle");
+    c.inherits_name = Some(true);
+    assert!(bible.create_character(c).is_err());
+}

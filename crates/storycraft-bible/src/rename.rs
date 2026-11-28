@@ -230,6 +230,7 @@ impl Bible {
     /// Plan renaming `id`: the preview, the bible patches (name, alias rows) and the script edits.
     pub fn plan_rename(&self, id: &str, script: &Script, req: &RenameRequest) -> Result<RenamePlan> {
         let mut c = self.shared_character(id)?.clone();
+        let shared = c.clone();
         let new_name = clean_display(&req.new_name);
         let (old_name, old_key, new_key) = (c.name.clone(), alias_key(&c.name)?, alias_key(&new_name)?);
         if new_name == old_name {
@@ -271,9 +272,10 @@ impl Bible {
             self.characters.values().filter(|s| s.retired_at_revision.is_none() && s.overrides.as_deref() == Some(id) && s.scope.is_some()).collect();
         sheets.sort_by(|a, b| a.id.cmp(&b.id));
         for sheet in sheets {
-            if alias_key(&sheet.name).ok().as_deref() == Some(old_key.as_str()) {
+            if sheet.inherits_name_from(&shared) {
                 let mut own = sheet.clone();
                 own.name = new_name.clone();
+                own.inherits_name = Some(true);
                 alias_update(&mut own.aliases);
                 edit.put(T_CHARACTER, &own.id, &own)?;
             } else {

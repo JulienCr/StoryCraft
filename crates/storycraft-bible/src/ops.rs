@@ -136,7 +136,10 @@ impl Bible {
         c.retired_at_revision = None;
         let mut edit = Edit::new(self);
         if let (Some(base), Some(episode)) = (&c.overrides, &c.scope) {
-            self.live_character(base)?;
+            let shared_name = self.live_character(base)?.name.clone();
+            if c.inherits_name == Some(true) {
+                c.name = shared_name;
+            }
             self.reject_second_override(
                 self.characters.values().map(|o| (o.id.as_str(), &o.scope, &o.overrides, o.retired_at_revision)),
                 base,
@@ -329,8 +332,12 @@ impl Bible {
     /// An episode sheet for a shared character: a copy the closure adjusts, kept next to the shared sheet
     /// (DATA-006). It claims no names; cues keep resolving to the shared sheet.
     pub fn override_character(&self, base_id: &str, episode: &str, new_id: &str, f: impl FnOnce(&mut Character)) -> Result<Vec<SidePatch>> {
+        let shared_key = alias_key(&self.shared_character(base_id)?.name).ok();
         let mut c = self.shared_character(base_id)?.clone();
+        c.inherits_name = Some(true);
         f(&mut c);
+        let same_name = alias_key(&c.name).ok() == shared_key;
+        c.inherits_name = if same_name { c.inherits_name.or(Some(true)) } else { Some(false) };
         c.id = new_id.to_string();
         c.scope = Some(episode.to_string());
         c.overrides = Some(base_id.to_string());
@@ -343,6 +350,40 @@ impl Bible {
             episode,
         )?;
         self.create_override(c)
+    }
+
+    /// Give a live episode sheet an explicit name of its own: it stops following the shared name.
+    pub fn set_episode_name(&self, sheet_id: &str, name: &str) -> Result<Vec<SidePatch>> {
+        let mut c = self.episode_sheet(sheet_id)?.clone();
+        c.name = clean_display(name);
+        c.inherits_name = Some(false);
+        c.validate(self)?;
+        let mut edit = Edit::new(self);
+        edit.put(T_CHARACTER, sheet_id, &c)?;
+        Ok(edit.finish())
+    }
+
+    /// Mark an episode sheet as inheriting the shared name (its name becomes the shared one) or not (the
+    /// current name is kept, as a deliberate one).
+    pub fn set_name_inheritance(&self, sheet_id: &str, inherits: bool) -> Result<Vec<SidePatch>> {
+        let mut c = self.episode_sheet(sheet_id)?.clone();
+        if inherits {
+            let base = c.overrides.clone().unwrap_or_default();
+            c.name = self.live_character(&base)?.name.clone();
+        }
+        c.inherits_name = Some(inherits);
+        c.validate(self)?;
+        let mut edit = Edit::new(self);
+        edit.put(T_CHARACTER, sheet_id, &c)?;
+        Ok(edit.finish())
+    }
+
+    fn episode_sheet(&self, id: &str) -> Result<&Character> {
+        let c = self.live_character(id)?;
+        if c.scope.is_none() {
+            return invalid(format!("{id} is a shared sheet, not an episode sheet"));
+        }
+        Ok(c)
     }
 
     /// An episode value for a shared fact; the shared fact stays as it was.
