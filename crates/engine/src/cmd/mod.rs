@@ -24,6 +24,7 @@ pub mod spell;
 pub mod structure;
 pub mod tags;
 pub mod template;
+pub mod theatre;
 pub mod text;
 pub mod title;
 pub mod track;
@@ -66,6 +67,7 @@ pub fn registry() -> Registry {
     v.extend(collab::specs());
     v.extend(speech::specs());
     v.extend(template::specs());
+    v.extend(theatre::specs());
     v.extend(track::specs());
     v.extend(compare::specs());
     v.extend(ai::specs());

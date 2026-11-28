@@ -35,18 +35,31 @@ pub const T_DOC_SETTINGS: &str = "doc_settings";
 
 /// The `doc_settings` row that `script` calls for (none when it keeps the defaults).
 fn settings_row(script: &Script) -> Option<Value> {
-    (!script.settings.spell_lang.is_empty()).then(|| json!({"spellLang": script.settings.spell_lang}))
+    let st = &script.settings;
+    let mut row = serde_json::Map::new();
+    if !st.spell_lang.is_empty() {
+        row.insert("spellLang".into(), json!(st.spell_lang));
+    }
+    if let Some(style) = st.theatre {
+        row.insert("theatre".into(), json!(style.id()));
+    }
+    (!row.is_empty()).then_some(Value::Object(row))
 }
 
-/// The spelling language a `doc_settings` row holds ("" when none or unsupported).
-fn stored_spell_lang(row: Option<Value>) -> String {
-    let lang = row.as_ref().and_then(|r| r.get("spellLang")).and_then(Value::as_str).unwrap_or("");
-    crate::cmd::spell::normalize_lang(lang).unwrap_or("").to_string()
+/// Put what a `doc_settings` row holds into `settings`: the spelling language (none when absent
+/// or unsupported) and the theatre profile, whose paper and formats are derived from its style.
+fn apply_stored_settings(settings: &mut scriptcraft_doc::Settings, row: Option<Value>) {
+    let get = |key: &str| row.as_ref().and_then(|r| r.get(key)).and_then(Value::as_str).unwrap_or("");
+    settings.spell_lang = crate::cmd::spell::normalize_lang(get("spellLang")).unwrap_or("").to_string();
+    settings.theatre = scriptcraft_doc::TheatreStyle::parse(get("theatre"));
+    if settings.theatre.is_some() {
+        scriptcraft_doc::Template::TheatreFr.apply(settings);
+    }
 }
 
-/// What a `.fountain` file cannot keep of `script`; the project stores the spelling language itself.
+/// What a `.fountain` file cannot keep of `script`; the project stores the spelling language and the theatre profile itself.
 fn project_native(script: &Script) -> NativeFields {
-    NativeFields { spell_lang: false, ..native_fields(script) }
+    NativeFields { spell_lang: false, theatre: false, ..native_fields(script) }
 }
 
 /// Seconds between two rotating copies of the previous text (ADR-003 section 13).
@@ -753,7 +766,7 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
     let state = project.doc_state(&info.doc_id).map_err(failed)?;
     let opened = stamped(&project, &info.doc_id, &doc, &state.rows, changed_outside, previous.as_deref(), &mut notes);
     let review::Opened { mut script, stamp, review, found, retire, settled, .. } = opened;
-    script.settings.spell_lang = stored_spell_lang(project.side_row(T_DOC_SETTINGS, &info.doc_id).ok().flatten());
+    apply_stored_settings(&mut script.settings, project.side_row(T_DOC_SETTINGS, &info.doc_id).ok().flatten());
     review::record(&mut project, &info.doc_id, state.revision, &found, &mut notes);
     if let Some(dir) = &s.autosave_dir {
         project.set_autosave_dir(dir);
@@ -1066,7 +1079,7 @@ fn reload_from_file(
 ) -> Stamp {
     let (rev, opened) = (state.revision, stamped(&g.project, &g.doc_id, &doc, &state.rows, true, previous, notes));
     let review::Opened { mut script, stamp, review, found, retire, settled, .. } = opened;
-    script.settings.spell_lang = stored_spell_lang(g.current(T_DOC_SETTINGS, &g.doc_id).ok().flatten());
+    apply_stored_settings(&mut script.settings, g.current(T_DOC_SETTINGS, &g.doc_id).ok().flatten());
     review::record(&mut g.project, &g.doc_id.clone(), rev, &found, notes);
     (g.review, g.retire, g.settled) = (review, retire, settled);
     s.reset_script(script);
@@ -1378,7 +1391,8 @@ pub(crate) fn restore_autosave(s: &mut Session) -> CmdResult {
         note.push_str(&format!("; its edits of the project data were not restored ({why})"));
     }
     if offer.script.is_none() {
-        s.script.settings.spell_lang = stored_spell_lang(g.current(T_DOC_SETTINGS, &g.doc_id).ok().flatten());
+        apply_stored_settings(&mut s.script.settings, g.current(T_DOC_SETTINGS, &g.doc_id).ok().flatten());
+        s.invalidate();
     }
     if !offer.native.is_empty() {
         note.push_str(&format!("; {}", native_note(&offer.native)));

@@ -75,7 +75,7 @@ fn speakers(script: &Script) -> Vec<Option<String>> {
 
 /// The pages to print, in order: indices into `l.pages`, with `None` where the cast page goes
 /// (after the title page, or first when the selection has none).
-fn sheet_order(l: &Layout, which: &[usize], cast: bool) -> Vec<Option<usize>> {
+pub fn sheet_order(l: &Layout, which: &[usize], cast: bool) -> Vec<Option<usize>> {
     let mut out = Vec::new();
     let mut cast = cast;
     for &i in which {

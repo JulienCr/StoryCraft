@@ -23,7 +23,13 @@ fn accuracy(a: &[(Element, String)], b: &[(Element, String)]) -> f64 {
 }
 
 fn through_pdf(s: &Script) -> Script {
-    let pdf = io::encode(s, Format::Pdf).unwrap();
+    // A play's PDF opens with a cast page, which is not script text: leave it out of the round trip.
+    let pdf = if s.settings.theatre.is_some() {
+        let l = scriptcraft_layout::layout(s);
+        scriptcraft_pdf::export_pages(s, &l, &(0..l.pages.len()).collect::<Vec<_>>()).unwrap()
+    } else {
+        io::encode(s, Format::Pdf).unwrap()
+    };
     io::parse(&pdf, Format::Pdf).unwrap()
 }
 

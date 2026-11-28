@@ -164,6 +164,7 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
     let mut dialogue_breaks: Option<(Option<bool>, Option<bool>)> = None;
     let mut scene_letters = false;
     let mut spell_lang = String::new();
+    let mut theatre: Option<scriptcraft_doc::TheatreStyle> = None;
     let mut track_on = false;
     let mut page_read = page::Read::default();
     let mut rev_read = revision::Read::default();
@@ -302,6 +303,7 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
                             .map(|v| v.trim().to_ascii_lowercase())
                             .filter(|v| matches!(v.as_str(), "fr" | "en"))
                             .unwrap_or_default();
+                        theatre = attr("TheatreStyle").and_then(|v| scriptcraft_doc::TheatreStyle::parse(&v));
                     }
                     "ScriptCraftProduction" if !in_title => {
                         let yes = |k: &str| attr(k).is_some_and(|v| v.trim().eq_ignore_ascii_case("yes"));
@@ -540,6 +542,7 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
     s.settings.elements = formats;
     s.settings.scene_letters = scene_letters;
     s.settings.spell_lang = spell_lang;
+    s.settings.theatre = theatre;
     s.settings.track.on = track_on;
     // Final Draft shows a scene's number whenever it has one, in the margins its options say.
     if let Some(show) = scene_number_options {
@@ -918,10 +921,11 @@ pub fn write(s: &Script) -> String {
     if s.structure_count() > 0 {
         outline::write_settings(&mut out);
     }
-    if s.settings.scene_letters || !s.settings.spell_lang.is_empty() {
+    if s.settings.scene_letters || !s.settings.spell_lang.is_empty() || s.settings.theatre.is_some() {
         let letters = if s.settings.scene_letters { " SceneLetters=\"Yes\"" } else { "" };
         let lang = if s.settings.spell_lang.is_empty() { String::new() } else { format!(" SpellLang=\"{}\"", esc(&s.settings.spell_lang)) };
-        out.push_str(&format!("  <ScriptCraftFormat{letters}{lang}/>\n"));
+        let theatre = s.settings.theatre.map_or_else(String::new, |t| format!(" TheatreStyle=\"{}\"", t.id()));
+        out.push_str(&format!("  <ScriptCraftFormat{letters}{lang}{theatre}/>\n"));
     }
     page::write(&mut out, &s.settings.page);
     track::write_root(&mut out, s);
@@ -950,6 +954,9 @@ mod compat_tests;
 #[cfg(test)]
 #[path = "v04_tests.rs"]
 mod v04_tests;
+#[cfg(test)]
+#[path = "theatre_tests.rs"]
+mod theatre_tests;
 #[cfg(test)]
 #[path = "verse_tests.rs"]
 mod verse_tests;

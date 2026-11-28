@@ -86,7 +86,7 @@ mod tests {
     fn new_and_apply() {
         let mut s = Session::sample();
         let list = s.run("template.list", &json!({})).unwrap();
-        assert_eq!(list.as_array().map(Vec::len), Some(4));
+        assert_eq!(list.as_array().map(Vec::len), Some(5));
         let r = s.run("template.new", &json!({"template": "sitcom", "acts": 2})).unwrap();
         assert_eq!(r["template"], "tv-multi-camera");
         assert!(!s.can_undo());
