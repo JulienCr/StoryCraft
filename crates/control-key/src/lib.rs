@@ -171,7 +171,7 @@ fn copy_into_place(old: &Path, new: &Path, copier: &dyn Fn(&Path, &Path) -> std:
 
 #[cfg(not(target_arch = "wasm32"))]
 fn copy_tree(from: &Path, to: &Path, copier: &dyn Fn(&Path, &Path) -> std::io::Result<()>) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
+    make_dir_like(from, to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let (src, dst) = (entry.path(), to.join(entry.file_name()));
@@ -181,6 +181,30 @@ fn copy_tree(from: &Path, to: &Path, copier: &dyn Fn(&Path, &Path) -> std::io::R
             copier(&src, &dst)?;
         }
     }
+    copy_dir_permissions(from, to)
+}
+
+/// Creates `to` as private as `from` already is, so files never land in a broader folder.
+#[cfg(unix)]
+fn make_dir_like(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let mode = std::fs::metadata(from)?.permissions().mode() & 0o7777;
+    std::fs::DirBuilder::new().recursive(true).mode(mode | 0o700).create(to)
+}
+
+#[cfg(all(not(unix), not(target_arch = "wasm32")))]
+fn make_dir_like(_from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)
+}
+
+/// Applies the source's exact mode once the contents are in (it may be read-only).
+#[cfg(unix)]
+fn copy_dir_permissions(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::set_permissions(to, std::fs::metadata(from)?.permissions())
+}
+
+#[cfg(all(not(unix), not(target_arch = "wasm32")))]
+fn copy_dir_permissions(_from: &Path, _to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -444,6 +468,27 @@ mod tests {
         assert_eq!(std::fs::read_to_string(new_cfg.join("config.toml")).unwrap(), "winner");
         assert!(other.join("half.txt").is_file());
         assert_eq!(staging_leftovers(&new_cfg), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_directories_stay_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let sb = Sandbox::new("private");
+        sb.seed_old();
+        let f = sb.folders();
+        let old_cfg = f.previous.config.clone().unwrap();
+        let nested = old_cfg.join("secret");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("a.txt"), b"x").unwrap();
+        for d in [&nested, &old_cfg] {
+            std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let got = adopt_previous(f);
+        let new_cfg = got.config.unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&new_cfg), 0o700);
+        assert_eq!(mode(&new_cfg.join("secret")), 0o700);
     }
 
     #[cfg(unix)]
