@@ -358,6 +358,21 @@ pub fn wrap(text: &str, width: usize) -> Vec<(usize, usize)> {
     out
 }
 
+/// [`wrap`] for paragraph text: each hard line break (`\n`) ends a line and belongs to none, and
+/// every part between breaks is wrapped on its own (an empty part is an empty line).
+pub fn wrap_breaks(text: &str, width: usize) -> Vec<(usize, usize)> {
+    if !text.contains('\n') {
+        return wrap(text, width);
+    }
+    let mut out = Vec::new();
+    let mut at = 0;
+    for part in text.split('\n') {
+        out.extend(wrap(part, width).into_iter().map(|(s, e)| (at + s, at + e)));
+        at += part.len() + 1;
+    }
+    out
+}
+
 /// A paragraph with its wrapped lines.
 #[derive(Clone, Debug)]
 struct Item {
@@ -415,13 +430,13 @@ fn dual_item(script: &Script, para: usize, col: (f32, f32)) -> Option<Item> {
         Element::Parenthetical => (l + inch(0.4), r - inch(0.3)),
         _ => (l, r),
     };
-    Some(Item { para, el: p.element, lines: wrap(&p.text, chars_between(l, r)), suffix: String::new(), cols: Some((l, r)) })
+    Some(Item { para, el: p.element, lines: wrap_breaks(&p.text, chars_between(l, r)), suffix: String::new(), cols: Some((l, r)) })
 }
 
 fn item(script: &Script, para: usize) -> Option<Item> {
     let p = script.paras.get(para)?;
     let spacing = usize::from(script.settings.elements.get(p.element).spacing).max(1);
-    Some(Item { para, el: p.element, lines: spaced(wrap(&p.text, width_in(script, p.element)), spacing), suffix: String::new(), cols: None })
+    Some(Item { para, el: p.element, lines: spaced(wrap_breaks(&p.text, width_in(script, p.element)), spacing), suffix: String::new(), cols: None })
 }
 
 /// A blank row between the lines of a double-spaced paragraph (no text, no caret).
@@ -952,6 +967,8 @@ mod dual;
 pub mod locked;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_verse;
 #[cfg(test)]
 mod tests_page;
 #[cfg(test)]

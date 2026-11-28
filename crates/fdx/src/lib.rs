@@ -19,6 +19,8 @@
 //! Text runs keep their `Style` (`Bold`, `Italic`, `Underline`, combined with `+`); other style
 //! values (`AllCaps`, `Strikeout`…) are ignored.
 //! Unknown paragraph types (`Cast List`, `New Act`, `Lyrics`…) import as General.
+//! A hard line break inside a Dialogue (verse) is a literal LF inside `<Text>`; the form is unconfirmed
+//! against Final Draft. Other elements read a break as a space.
 //!
 //! Scene headings' `SceneProperties` carry the index-card summary and colour (`Color`, written
 //! in Final Draft's 48-bit `#RRRRGGGGBBBB` form); card tags use a ScriptCraft-only
@@ -950,3 +952,6 @@ mod compat_tests;
 #[cfg(test)]
 #[path = "v04_tests.rs"]
 mod v04_tests;
+#[cfg(test)]
+#[path = "verse_tests.rs"]
+mod verse_tests;

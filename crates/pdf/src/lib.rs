@@ -239,6 +239,25 @@ mod tests {
     }
 
     #[test]
+    fn each_verse_line_of_a_speech_is_drawn_on_its_own_baseline() {
+        let verses = ["Quand je vous aurai dit", "ce que je viens de voir,", "Vous comprendrez, Monsieur", "l'effroi qui me dévore."];
+        let s = Script::from_paras(vec![Para::new(Element::Character, "CLARA"), Para::new(Element::Dialogue, verses.join("\n"))]).unwrap();
+        let l = layout(&s);
+        let mut rows: Vec<(f32, String)> = Vec::new();
+        for line in l.pages[0].lines.iter().filter(|ln| ln.element == Some(Element::Dialogue)) {
+            let mut text = String::new();
+            for (_, seg, _) in line.segments() {
+                text.push_str(&draws(line.x, line.baseline(), seg).iter().map(|d| d.text).collect::<String>());
+            }
+            rows.push((line.baseline(), text));
+        }
+        let drawn: Vec<String> = rows.iter().map(|(_, t)| t.replace(' ', "")).collect();
+        assert_eq!(drawn, verses.map(|v| v.replace(' ', "")).to_vec());
+        assert!(rows.windows(2).all(|w| w[1].0 > w[0].0), "{rows:?}");
+        assert!(export(&s).unwrap().starts_with(b"%PDF-"));
+    }
+
+    #[test]
     fn writes_pages() {
         let mut s = Script::from_paras((0..80).map(|i| Para::new(Element::Action, format!("Line {i} & more."))).collect()).unwrap();
         s.title.title = "Test".into();
