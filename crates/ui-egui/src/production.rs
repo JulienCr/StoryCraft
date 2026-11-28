@@ -182,7 +182,7 @@ pub fn print_now(app: &mut ScriptApp, p: &Value) -> Result<Value, CmdError> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let lang = app.prefs.appearance.language;
-        let dir = std::env::temp_dir().join("scriptcraft-print");
+        let dir = std::env::temp_dir().join("storycraft-print");
         std::fs::create_dir_all(&dir)
             .map_err(|e| CmdError::Failed(lang.format("could not prepare the print file: {e}", &[("e", (e).to_string())])))?;
         let path = dir.join(format!("{}-{}", std::process::id(), name.replace(['/', '\\'], "-")));

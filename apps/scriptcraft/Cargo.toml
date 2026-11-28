@@ -4,8 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-default-run = "scriptcraft"
-description = "ScriptCraft desktop app"
+default-run = "storycraft"
+description = "StoryCraft desktop app"
+
+[[bin]]
+name = "storycraft"
+path = "src/main.rs"
 
 [lints]
 workspace = true

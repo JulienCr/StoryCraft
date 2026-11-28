@@ -157,7 +157,7 @@ pub fn command(app: &mut ScriptApp, id: &str, p: &Value) -> Option<Result<Value,
 }
 
 fn no_host() -> CmdError {
-    CmdError::Disabled("printing to a printer needs the ScriptCraft window; print.render gives the PDF".into())
+    CmdError::Disabled("printing to a printer needs the StoryCraft window; print.render gives the PDF".into())
 }
 
 fn printers(app: &mut ScriptApp, p: &Value) -> Result<Value, CmdError> {

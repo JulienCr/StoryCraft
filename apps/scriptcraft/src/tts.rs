@@ -317,7 +317,7 @@ impl Drop for SystemSpeech {
 
 /// Run whisper.cpp on an audio file (converted to 16 kHz mono WAV with ffmpeg when possible).
 fn transcribe(bin: &Path, model: &Path, input: &Path) -> Result<String, String> {
-    let tmp = std::env::temp_dir().join(format!("scriptcraft-dictation-{}.wav", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("storycraft-dictation-{}.wav", std::process::id()));
     let wav = match find_in_path("ffmpeg") {
         Some(ff) => {
             let ok = command(&ff)

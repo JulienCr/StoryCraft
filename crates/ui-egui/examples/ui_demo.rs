@@ -529,6 +529,7 @@ fn main() {
                 data: Some(state_dir.clone()),
                 rule: "demo".into(),
                 legacy: None,
+                ..Default::default()
             });
             let _ = app.execute("file.open", json!({"path": file.to_str().unwrap_or("")}));
             rec.shot(&mut h);

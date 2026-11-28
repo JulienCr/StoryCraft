@@ -28,10 +28,15 @@ macro_rules! languages {
     };
 }
 languages! {
+    French, "fr", "Français", "../locales/fr.json";
     Russian, "ru", "Русский", "../locales/ru.json";
 }
 
 impl Language {
+    /// The language of a profile that never saved a choice; [`Language::default`] stays English, the
+    /// fallback text of every catalogue.
+    pub const UI_DEFAULT: Self = Self::French;
+
     fn catalog(self) -> &'static BTreeMap<String, String> {
         static CATALOGS: OnceLock<BTreeMap<Language, BTreeMap<String, String>>> = OnceLock::new();
         static EMPTY: OnceLock<BTreeMap<String, String>> = OnceLock::new();
@@ -120,8 +125,30 @@ mod tests {
     }
 
     #[test]
+    fn french_uses_screenwriting_terms_and_french_typography() {
+        let fr = Language::French;
+        assert_eq!(fr.text("Scene Heading"), "En-tête de scène");
+        assert_eq!(fr.text("Dialogue"), "Réplique");
+        assert_eq!(fr.text("Parenthetical"), "Indication de jeu");
+        assert_eq!(fr.category("Cast"), "Distribution");
+        assert_eq!(fr.category("My own tag"), "My own tag");
+        assert_eq!(fr.status("Saved scène.fdx"), "scène.fdx enregistré");
+        assert_eq!(fr.format("Settings: {settings}", &[("settings", "x".into())]), "Paramètres\u{202f}: x");
+        let catalog: BTreeMap<String, String> = serde_json::from_str(fr.source()).unwrap();
+        for (key, value) in &catalog {
+            let chars: Vec<char> = value.chars().collect();
+            for (i, c) in chars.iter().enumerate() {
+                if matches!(c, ':' | ';' | '!' | '?') && i > 0 {
+                    assert!(matches!(chars[i - 1], '\u{202f}' | '\u{a0}'), "{key}: {value}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn english_default_unknown_labels_and_file_names_are_preserved() {
         assert_eq!(Language::default().text("Save"), "Save");
+        assert_eq!(Language::UI_DEFAULT, Language::French);
         assert_eq!(Language::Russian.text("Save"), "Сохранить");
         assert_eq!(Language::Russian.text("User script"), "User script");
         assert_eq!(Language::Russian.status("Opened Save Ёжик.fountain"), "Открыт Save Ёжик.fountain");
