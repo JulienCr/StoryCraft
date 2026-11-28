@@ -171,6 +171,26 @@ fn the_blocks_without_a_link_are_only_counted() {
 }
 
 #[test]
+fn a_link_orphaned_by_a_delete_in_the_session_shows_up_when_the_save_lands() {
+    let dir = scratch("session-delete");
+    let (root, _) = project_with_a_link(&dir, false);
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    assert!(h.query_by_label("1 link without a block").is_none(), "nothing is orphaned yet");
+    let s = &mut h.state_mut().session;
+    let end = s.script.paras[3].text.len();
+    s.sel = scriptcraft_engine::Selection { anchor: scriptcraft_doc::Pos::new(0, 0), focus: scriptcraft_doc::Pos::new(3, end) };
+    h.state_mut().execute("text.delete", json!({})).unwrap();
+    step(&mut h, 3);
+    h.state_mut().execute("file.save", json!({})).unwrap();
+    step(&mut h, 3);
+    h.get_by_label("1 link without a block");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_links_left_without_a_block_have_their_own_section_behind_a_button() {
     let dir = scratch("dangling");
     let (root, _) = project_with_a_link(&dir, true);

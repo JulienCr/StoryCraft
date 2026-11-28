@@ -1226,6 +1226,11 @@ pub(crate) fn confirm_block(s: &mut Session, v: &Value) -> CmdResult {
         };
         let Some(&(_, k)) = pick else { return Err(CmdError::Params("`candidate` is not a paragraph that could be this block".into())) };
         let fp = Fingerprint::of(&s.script.paras[k].text);
+        // A save that retired `old` only lets it come back under its exact last text.
+        let retired = link.with_project(|pr| pr.tombstone(&old.to_string())).map_err(failed)?;
+        if retired.is_some_and(|t| t.revived_at_revision.is_none() && t.last_fingerprint != fp.as_str()) {
+            return Err(CmdError::Failed("a save retired that id for its previous text: save once more, then answer".into()));
+        }
         (Some((k, fp.clone())), Decision::row(true, &[fp.as_str().to_string()]))
     } else {
         (None, Decision::row(false, &item.fingerprints))

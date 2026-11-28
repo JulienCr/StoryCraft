@@ -12,8 +12,8 @@ use crate::i18n::Language;
 #[derive(Default)]
 pub struct State {
     open: bool,
-    /// The session revision and project the cached view was read at.
-    seen: Option<(u64, std::path::PathBuf)>,
+    /// The session revision, the saved revision and the project the cached view was read at.
+    seen: Option<(u64, Option<i64>, std::path::PathBuf)>,
     view: View,
 }
 
@@ -92,7 +92,7 @@ impl View {
 /// Read the engine's review again when the script or the project changed.
 #[cfg(not(target_arch = "wasm32"))]
 fn refresh(app: &mut ScriptApp) {
-    let key = app.session.project_root().map(|root| (app.session.revision(), root));
+    let key = app.session.project_root().map(|root| (app.session.revision(), app.session.project_revision(), root));
     if app.links_ui.seen == key {
         return;
     }

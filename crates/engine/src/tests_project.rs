@@ -1279,6 +1279,27 @@ fn undoing_an_answer_after_the_save_puts_the_open_ambiguity_back() {
 }
 
 #[test]
+fn confirming_the_same_block_after_a_saved_new_answer_was_undone_never_loses_the_id_at_the_next_save() {
+    let d = dir();
+    let p = probe_with_an_own_link(d.path());
+    edit_into_twins(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
+    answer(&mut s, p.ids[1], false);
+    run(&mut s, "file.save", json!({}));
+    assert!(s.undo());
+    let minted = s.script.paras[1].id;
+    let refused = s.run("project.confirmBlock", &json!({"old": p.ids[1].to_string(), "same": true, "candidate": minted.unwrap().to_string()}));
+    assert!(refused.is_err(), "the retired id cannot go to an edited paragraph");
+    assert_eq!(s.script.paras[1].id, minted, "nothing changed in the session");
+    run(&mut s, "file.save", json!({}));
+    answer(&mut s, p.ids[1], true);
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(s.script.paras[1].id, Some(p.ids[1]), "after one save in between, the confirmed id survives the save");
+    let st = store(&p.root);
+    assert!(st.doc_state(&p.doc).unwrap().rows.iter().any(|r| r.block_id == p.ids[1].to_string()));
+}
+
+#[test]
 fn a_text_only_autosave_restore_never_hands_the_old_id_to_a_twin_candidate() {
     let d = dir();
     let p = probe_with_an_own_link(d.path());
