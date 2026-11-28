@@ -58,6 +58,7 @@ fn links_of(v: &Value) -> Vec<Link> {
 }
 
 impl View {
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn from_json(v: &Value) -> View {
         let list = |k: &str| v.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().to_vec();
         let count = |k: &str| v["counts"][k].as_u64().unwrap_or(0) as usize;

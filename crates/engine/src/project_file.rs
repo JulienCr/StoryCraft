@@ -20,7 +20,8 @@ use storycraft_project::{
 };
 
 mod review;
-pub use review::{Decision, Gone, GoneBlock, LinkRef, LinkVia, Retire, Review, ReviewItem, T_CORRESPONDENCE, T_REVIEW};
+use review::{Decision, Retire, Review};
+pub use review::{T_CORRESPONDENCE, T_REVIEW};
 
 use crate::fountain_file::{Mode, Pending, Plan, SaveOpts, Source, Stop, failed, open_error, pend, plan_from_source, plan_new_file};
 use crate::fountain_file::{open_result, refresh_source, requested_encoding, same_path, warnings_status};
