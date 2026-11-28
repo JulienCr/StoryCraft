@@ -1106,7 +1106,9 @@ pub(crate) fn restore_autosave(s: &mut Session) -> CmdResult {
                 .or_else(|e| encoding.map_or(Err(e), |x| SourceDoc::open_with_encoding(&rec.text, x)))
                 .map_err(|e| CmdError::Failed(format!("the autosaved text cannot be read: {e:?}")))?;
             let mut script = doc.script().clone();
-            let stamp = stamp_ids(&mut script, &rec.identity.blocks);
+            // The row of an old block whose ambiguity is open has no paragraph: a twin must not take its id.
+            let rows = review::without_open_ambiguities(&rec.identity.blocks, &rec.identity.ambiguities);
+            let stamp = stamp_ids(&mut script, &rows);
             (script, stamp, format!("Restored the autosave: {} blocks kept their ids", stamp.kept))
         }
     };
@@ -1114,6 +1116,7 @@ pub(crate) fn restore_autosave(s: &mut Session) -> CmdResult {
     s.reset_script(script);
     s.source = source;
     s.dirty = true;
+    g.review.adopt_candidates(&s.script, &rec.identity.ambiguities);
     if let Err(why) = g.apply(&rec.side.patches) {
         note.push_str(&format!("; its edits of the project data were not restored ({why})"));
     }

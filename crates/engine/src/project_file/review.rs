@@ -530,7 +530,26 @@ pub(super) fn record(project: &mut Project, doc_id: &str, revision: i64, found: 
     }
 }
 
+/// The rows without those of old blocks whose ambiguity is open in `ambiguities`.
+pub(super) fn without_open_ambiguities(rows: &[BlockRow], ambiguities: &[AmbiguityRow]) -> Vec<BlockRow> {
+    let open: HashSet<&str> = ambiguities.iter().filter(|a| !a.resolved).filter_map(|a| a.old_block_id.as_deref()).collect();
+    rows.iter().filter(|r| !open.contains(r.block_id.as_str())).cloned().collect()
+}
+
 impl Review {
+    /// After an autosave came back with its own ids: the candidates are the paragraphs that carry the ids it named.
+    pub(super) fn adopt_candidates(&mut self, script: &Script, ambiguities: &[AmbiguityRow]) {
+        for a in ambiguities.iter().filter(|a| !a.resolved) {
+            let Some(item) = self.items.iter_mut().find(|i| a.old_block_id.as_deref() == Some(i.old.to_string().as_str())) else { continue };
+            let paras: Vec<&scriptcraft_doc::Para> =
+                a.candidates.iter().filter_map(|c| script.paras.iter().find(|p| p.id.is_some_and(|id| id.to_string() == *c))).collect();
+            if !paras.is_empty() {
+                item.candidates = paras.iter().filter_map(|p| p.id).collect();
+                item.fingerprints = paras.iter().map(|p| fingerprint_of(p)).collect();
+            }
+        }
+    }
+
     /// After a save: what is dangling is what the store now says, so the open-time findings give way to it.
     pub(super) fn refresh_gone(&mut self, project: &Project, doc_id: &str, rows: &[BlockRow]) {
         let mut problems = Vec::new();
@@ -620,5 +639,40 @@ impl Review {
         let counts = json!({"pending": pending.len(), "links": linked.len(), "others": others, "dangling": dangling.len(),
             "danglingLinks": dangling_links.len(), "resolved": resolved.len()});
         json!({"pending": pending, "others": others, "dangling": dangling, "resolved": resolved, "counts": counts})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use storycraft_project::OpenOptions;
+
+    use super::*;
+
+    fn found() -> Review {
+        let links = vec![LinkRef { table: "bible_fact".into(), row: "f-1".into(), label: "x".into(), via: LinkVia::Block }];
+        Review { items: Vec::new(), gone: vec![GoneBlock { old: BlockId(7), why: Gone::Deleted, into: None, old_text: None, links }] }
+    }
+
+    #[test]
+    fn what_an_open_found_is_recorded_once_and_never_on_a_read_only_project() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("P.storycraft");
+        let mut p = Project::create(&root, "p1", "P").unwrap();
+        p.declare_side_table(T_REVIEW, SideClass::Machine).unwrap();
+        let mut problems = Vec::new();
+        record(&mut p, "doc", 2, &found(), &mut problems);
+        record(&mut p, "doc", 2, &found(), &mut problems);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(p.side_rows(T_REVIEW).unwrap().len(), 2, "one row for the block and one summary, however many opens");
+        drop(p);
+
+        let other = d.path().join("Q.storycraft");
+        let mut q = Project::create(&other, "p2", "Q").unwrap();
+        q.declare_side_table(T_REVIEW, SideClass::Machine).unwrap();
+        drop(q);
+        let mut ro = Project::open(&other, &OpenOptions { read_only: true, ..Default::default() }).unwrap();
+        record(&mut ro, "doc", 2, &found(), &mut problems);
+        assert!(problems.is_empty(), "a read-only project is skipped without a complaint: {problems:?}");
+        assert!(ro.side_rows(T_REVIEW).unwrap().is_empty());
     }
 }

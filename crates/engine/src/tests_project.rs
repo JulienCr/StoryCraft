@@ -1279,6 +1279,71 @@ fn undoing_an_answer_after_the_save_puts_the_open_ambiguity_back() {
 }
 
 #[test]
+fn a_text_only_autosave_restore_never_hands_the_old_id_to_a_twin_candidate() {
+    let d = dir();
+    let p = probe_with_an_own_link(d.path());
+    // A verbatim twin of the first action, first in line: its fingerprint is the old block's.
+    edit_script(&p.root, |t| {
+        t.replacen(
+            &format!(
+                "{A1}
+
+"
+            ),
+            &format!(
+                "{A1}
+
+{A1}
+
+"
+            ),
+            1,
+        )
+    });
+    let mut s = open_changed(d.path(), &p.root);
+    assert_eq!(count(&review(&mut s), "pending"), 1);
+    let last = s.script.paras.len() - 1;
+    type_at(&mut s, last, " UNSAVED");
+    run(&mut s, "project.autosave", json!({}));
+    let l = link(&s);
+    let doc = l.doc_id();
+    l.with_project(|pr| {
+        let f = pr.read_autosave(&doc).unwrap().unwrap();
+        assert_eq!(f.record.request.identity.blocks.len(), s.script.paras.len() + 1, "the autosave rows hold the old block's row too");
+        pr.write_autosave_with(&doc, &f.record.request, b"not json").unwrap();
+    });
+    drop(l);
+    drop(s);
+
+    let mut s = reopen(d.path(), &p.root);
+    let r = run(&mut s, "project.restoreAutosave", json!({}));
+    assert_eq!(r["exactScript"], false);
+    assert!(s.script.paras[last].text.ends_with("UNSAVED"));
+    assert!(s.script.paras.iter().all(|para| para.id != Some(p.ids[1])), "no twin took the old id");
+    let r = review(&mut s);
+    assert_eq!((count(&r, "pending"), count(&r, "resolved")), (1, 0), "the author is still asked: {r}");
+    answer(&mut s, p.ids[1], true);
+    assert_eq!(s.script.paras[1].id, Some(p.ids[1]));
+}
+
+#[test]
+fn a_reopen_after_a_save_never_hands_the_old_id_to_a_twin_candidate_either() {
+    let d = dir();
+    let p = probe_with_an_own_link(d.path());
+    edit_script(&p.root, |t| t.replacen(&format!("{A1}\n\n"), &format!("{A1}\n\n{A1}\n\n"), 1));
+    let mut s = open_changed(d.path(), &p.root);
+    run(&mut s, "file.save", json!({}));
+    let saved = ids(&s.script);
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+
+    let mut s = reopen(d.path(), &p.root);
+    assert_eq!(ids(&s.script), saved);
+    assert!(s.script.paras.iter().all(|para| para.id != Some(p.ids[1])), "no twin took the old id");
+    assert_eq!(count(&review(&mut s), "pending"), 1);
+}
+
+#[test]
 fn links_left_without_a_block_are_listed_at_every_open_not_only_the_one_that_found_them() {
     let d = dir();
     let p = probe_project(d.path());
