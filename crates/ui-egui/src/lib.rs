@@ -6,6 +6,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 pub mod ai_ui;
+pub mod annotation_ui;
 pub mod annotations;
 pub mod beatboard;
 pub mod bible_ui;
@@ -265,6 +266,8 @@ pub struct ScriptApp {
     pub run_log: Option<Vec<(String, Value)>>,
     /// The links-to-check window (SC-005b).
     pub links_ui: links_ui::State,
+    /// The notes of the project: list, editor, margin markers (SC-015b).
+    pub annotation_ui: annotation_ui::State,
     /// The theatre views of a play (SC-012c).
     pub theatre_ui: theatre_ui::State,
     /// The story bible screens (SC-013b).
@@ -360,6 +363,7 @@ impl ScriptApp {
             #[cfg(feature = "test-hooks")]
             run_log: None,
             links_ui: links_ui::State::default(),
+            annotation_ui: annotation_ui::State::default(),
             theatre_ui: theatre_ui::State::default(),
             bible_ui: bible_ui::State::default(),
             scene_sheet: scene_sheet::State::default(),
@@ -1217,6 +1221,7 @@ impl ScriptApp {
         }
         let status = self.status.as_ref().map(|(s, _)| s.clone());
         chrome::status_bar(self, ui, status);
+        annotation_ui::tick(self);
         links_ui::tick(self);
         bible_ui::tick(self);
         ai_ui::tick(self, &ctx);

@@ -44,8 +44,10 @@ fn scope_label(lang: Language, s: Scope) -> &'static str {
         Scope::Scene => lang.text("The rest of the scene"),
         Scope::Work => lang.text("A wider extent of the work"),
         Scope::Bible => lang.text("Canonical bible facts of the characters in the scene"),
-        Scope::Notes => lang.text("Notes"),
-        Scope::PrivateNotes => lang.text("Your script notes (sent as the author's own notes, labelled as such, never as manuscript text)"),
+        Scope::Notes => lang.text("Project notes that are not private"),
+        Scope::PrivateNotes => lang.text(
+            "Your notes (in the text and of the project): private notes, sent as the author's own notes, labelled as such, never as manuscript text",
+        ),
     }
 }
 
@@ -187,7 +189,7 @@ fn consent(app: &mut ScriptApp, ctx: &egui::Context) {
                 ));
             }
             if !pack.scopes().contains(&Scope::PrivateNotes) {
-                ui.label(RichText::new(lang.text("• Script notes: none in this scene.")).color(t.text_soft));
+                ui.label(RichText::new(lang.text("• Private notes: none in this scene.")).color(t.text_soft));
             }
             ui.label(lang.format(
                 "Total: {b} bytes, about {t} tokens (an estimate).",

@@ -25,6 +25,7 @@ pub enum Icon {
     Redo,
     Beats,
     Split,
+    Lock,
 }
 
 /// Draw `icon` in `r` with colour `c`.
@@ -146,6 +147,16 @@ pub fn paint(ui: &Ui, icon: Icon, r: Rect, c: Color32) {
             p.line_segment([at(0.5, 0.2), at(0.5, 0.8)], s);
             lines(0.22, 0.42, &[0.36, 0.5, 0.64]);
             lines(0.58, 0.78, &[0.36, 0.5]);
+        }
+        Icon::Lock => {
+            p.rect_filled(page(0.24, 0.45, 0.76, 0.84), 2.0, c);
+            let arch: Vec<Pos2> = (0..=10)
+                .map(|k| {
+                    let a = std::f32::consts::PI * (1.0 + k as f32 / 10.0);
+                    at(0.5 + 0.17 * a.cos(), 0.45 + 0.2 * a.sin())
+                })
+                .collect();
+            p.add(egui::Shape::line(arch, s));
         }
         Icon::Undo | Icon::Redo => {
             let flip = if icon == Icon::Redo { -1.0 } else { 1.0 };

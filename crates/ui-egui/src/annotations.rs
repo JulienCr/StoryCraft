@@ -9,6 +9,8 @@ use scriptcraft_layout::{Line, LineKind};
 use serde_json::{Value, json};
 
 use crate::ScriptApp;
+use crate::i18n::Language;
+use crate::theme::Tokens;
 
 /// The note being written or edited.
 #[derive(Clone, Debug)]
@@ -129,12 +131,11 @@ pub fn open_note(app: &mut ScriptApp, index: usize) -> bool {
     true
 }
 
-/// The Notes tab of the navigator.
+/// The Notes tab of the navigator: the script notes and, in a project, the project notes beside them.
 pub fn notes_tab(app: &mut ScriptApp, ui: &mut Ui) {
     let lang = app.prefs.appearance.language;
-    let t = app.tokens();
     ui.horizontal(|ui| {
-        if ui.button(lang.text("Add Note…")).on_hover_text(lang.text("Add a note to the selected words (or at the caret)")).clicked() {
+        if ui.button(lang.text("Add Text Note…")).on_hover_text(lang.text("Add a note to the selected words (or at the caret)")).clicked() {
             open_new_note(app);
         }
         let any = app.session.script.paras.iter().any(|p| !p.notes.is_empty());
@@ -148,66 +149,89 @@ pub fn notes_tab(app: &mut ScriptApp, ui: &mut Ui) {
         }
     });
     ui.add_space(4.0);
-    let notes = scriptcraft_engine::cmd::notes::notes_json(&mut app.session);
+    let inline = scriptcraft_engine::cmd::notes::notes_json(&mut app.session);
+    crate::annotation_ui::list(app, ui, &inline);
+}
+
+/// What a click on a script note's card asks for.
+pub(crate) enum InlineAction {
+    Goto(usize),
+    Edit(usize),
+    Delete(usize),
+}
+
+/// One script note as a card, badged « texte » so it is not taken for a project note.
+pub(crate) fn inline_card(ui: &mut Ui, lang: Language, t: &Tokens, n: &Value) -> Option<InlineAction> {
+    let index = n["index"].as_u64().unwrap_or(0) as usize;
+    let color = CardColor::parse(n["color"].as_str().unwrap_or("")).map_or(t.accent, note_color);
+    let (mut edit, mut delete) = (false, false);
+    let frame =
+        egui::Frame::NONE.fill(color.gamma_multiply(if t.dark { 0.16 } else { 0.12 })).corner_radius(6.0).inner_margin(egui::Margin::symmetric(8, 6));
+    let resp = frame
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), egui::Sense::hover());
+                ui.painter().rect_filled(r, 2.0, color);
+                ui.label(RichText::new(lang.text("text")).size(10.5).strong().color(t.text_soft));
+                let mut meta = lang.format("p.{page}", &[("page", (n["page"].as_u64().unwrap_or(1)).to_string())]);
+                if let Some(sc) = n["scene"].as_u64() {
+                    meta.push_str(&lang.format(" · scene {sc}", &[("sc", (sc).to_string())]));
+                }
+                if let Some(a) = n["author"].as_str().filter(|a| !a.is_empty()) {
+                    meta.push_str(&format!(" · {a}"));
+                }
+                ui.label(RichText::new(meta).size(11.0).color(t.text_soft));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    delete = ui.small_button("×").on_hover_text(lang.text("Delete note")).clicked();
+                    edit = ui.small_button(lang.text("Edit")).clicked();
+                });
+            });
+            let quote = n["quote"].as_str().unwrap_or("");
+            if !quote.is_empty() {
+                ui.label(RichText::new(format!("“{}”", crate::chrome::elide(quote, 48))).italics().size(11.5).color(t.text_soft));
+            }
+            ui.label(RichText::new(n["text"].as_str().unwrap_or("")).size(12.5).color(t.text));
+        })
+        .response
+        .interact(egui::Sense::click());
+    ui.add_space(4.0);
+    if delete {
+        Some(InlineAction::Delete(index))
+    } else if edit {
+        Some(InlineAction::Edit(index))
+    } else {
+        resp.clicked().then_some(InlineAction::Goto(index))
+    }
+}
+
+/// Do what a script note card asked.
+pub(crate) fn run_inline(app: &mut ScriptApp, action: InlineAction) {
+    match action {
+        InlineAction::Goto(i) => {
+            app.run("note.goto", json!({"index": i}));
+            crate::split::show_page(app);
+        }
+        InlineAction::Edit(i) => {
+            open_note(app, i);
+        }
+        InlineAction::Delete(i) => app.run("note.delete", json!({"index": i})),
+    }
+}
+
+/// The script notes alone, as a list: a plain script, or the browser build.
+pub(crate) fn inline_only(app: &mut ScriptApp, ui: &mut Ui, notes: &[Value]) {
+    let (lang, t) = (app.prefs.appearance.language, app.tokens());
     if notes.is_empty() {
         ui.label(RichText::new(lang.text("No notes yet. Select some words and choose Add Note, or right-click the page.")).color(t.text_soft));
         return;
     }
-    let mut goto = None;
-    let mut edit = None;
-    let mut delete = None;
-    for n in &notes {
-        let index = n["index"].as_u64().unwrap_or(0) as usize;
-        let color = CardColor::parse(n["color"].as_str().unwrap_or("")).map_or(t.accent, note_color);
-        let frame = egui::Frame::NONE
-            .fill(color.gamma_multiply(if t.dark { 0.16 } else { 0.12 }))
-            .corner_radius(6.0)
-            .inner_margin(egui::Margin::symmetric(8, 6));
-        let resp = frame
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), egui::Sense::hover());
-                    ui.painter().rect_filled(r, 2.0, color);
-                    let mut meta = lang.format("p.{page}", &[("page", (n["page"].as_u64().unwrap_or(1)).to_string())]);
-                    if let Some(sc) = n["scene"].as_u64() {
-                        meta.push_str(&lang.format(" · scene {sc}", &[("sc", (sc).to_string())]));
-                    }
-                    if let Some(a) = n["author"].as_str().filter(|a| !a.is_empty()) {
-                        meta.push_str(&format!(" · {a}"));
-                    }
-                    ui.label(RichText::new(meta).size(11.0).color(t.text_soft));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("×").on_hover_text(lang.text("Delete note")).clicked() {
-                            delete = Some(index);
-                        }
-                        if ui.small_button(lang.text("Edit")).clicked() {
-                            edit = Some(index);
-                        }
-                    });
-                });
-                let quote = n["quote"].as_str().unwrap_or("");
-                if !quote.is_empty() {
-                    ui.label(RichText::new(format!("“{}”", crate::chrome::elide(quote, 48))).italics().size(11.5).color(t.text_soft));
-                }
-                ui.label(RichText::new(n["text"].as_str().unwrap_or("")).size(12.5).color(t.text));
-            })
-            .response
-            .interact(egui::Sense::click());
-        if resp.clicked() {
-            goto = Some(index);
-        }
-        ui.add_space(4.0);
+    let mut action = None;
+    for n in notes {
+        action = inline_card(ui, lang, &t, n).or(action);
     }
-    if let Some(i) = goto {
-        app.run("note.goto", json!({"index": i}));
-        crate::split::show_page(app);
-    }
-    if let Some(i) = edit {
-        open_note(app, i);
-    }
-    if let Some(i) = delete {
-        app.run("note.delete", json!({"index": i}));
+    if let Some(a) = action {
+        run_inline(app, a);
     }
 }
 

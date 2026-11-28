@@ -415,16 +415,23 @@ fn scene_tab(app: &mut ScriptApp, ui: &mut Ui) {
     if project {
         crate::scene_sheet::bible_links(app, ui, sc.para);
     } else {
-        crate::scene_sheet::needs_project(app, ui);
+        let rest =
+            "The rest of the scene sheet (objective, conflict, stakes, turning point, timeline and bible links) is kept in an enriched project.";
+        crate::scene_sheet::needs_project(app, ui, rest);
     }
 }
 
-/// The Notes tab: the links review when one is waiting, else a pointer to the script notes.
+/// The Notes tab: how to add a project note, what waits for the author (links to check, changed passages), then the notes of the scene.
 fn notes_tab(app: &mut ScriptApp, ui: &mut Ui) {
-    if crate::links_ui::tab(app, ui) {
+    crate::annotation_ui::inspector_head(app, ui);
+    ui.add_space(6.0);
+    let waiting = crate::links_ui::tab(app, ui);
+    crate::annotation_ui::inspector_lists(app, ui);
+    if waiting {
         return;
     }
     let (t, lang) = (app.tokens(), app.prefs.appearance.language);
+    ui.add_space(8.0);
     ui.label(RichText::new(lang.text("Nothing to check. Script notes are listed in the Navigator.")).color(t.text_soft));
     ui.add_space(6.0);
     if ui.button(lang.text("Show Notes")).clicked() {
