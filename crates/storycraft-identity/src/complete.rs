@@ -170,13 +170,15 @@ impl Identity {
         let mut retired: Vec<Tombstone> = Vec::new();
         for (id, candidates, first) in &repeated {
             let p = &old.paras[*first];
+            // Copies that disagree: no text may claim the id back, or order would pick the original.
+            let agree = old.paras.iter().filter(|q| q.id == Some(*id)).all(|q| q.text == p.text);
             retired.push(Tombstone {
                 id: *id,
-                fingerprint: Fingerprint::of(&p.text),
+                fingerprint: if agree { Fingerprint::of(&p.text) } else { Fingerprint::unknown() },
                 reason: Retirement::Ambiguous,
                 prev: first.checked_sub(1).and_then(|k| old.paras[k].id),
                 next: old.paras.get(first + 1).and_then(|q| q.id),
-                text_len: p.text.len(),
+                text_len: if agree { p.text.len() } else { 0 },
                 seq: 0,
             });
             self.ambiguities.push(Ambiguity { old: Some(*id), candidates: candidates.clone() });

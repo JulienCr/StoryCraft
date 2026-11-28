@@ -58,6 +58,34 @@ fn a_clone_made_outside_a_command_leaves_no_id_on_two_blocks() {
 }
 
 #[test]
+fn an_ambiguous_id_is_not_claimed_back_by_the_text_of_one_of_its_copies() {
+    let (mut id, mut old) = opened(&["a", "b", "c", "d", "e", "f"]);
+    let original = ids(&old)[4];
+    old.paras[1] = old.paras[4].clone();
+    old.paras[1].text = "e, edited".into();
+    let repaired = type_at_the_end(&mut id, &mut old);
+
+    let mut old = repaired;
+    let mut new = old.clone();
+    let mut back = Para::new(Element::Action, "e, edited");
+    back.id = Some(original);
+    new.paras.push(back);
+    id.complete(&mut old, &mut new, Cause::Command);
+
+    assert_ne!(new.paras.last().unwrap().id, Some(original));
+    assert!(id.is_retired(original), "the id stays retired");
+}
+
+#[test]
+fn identical_copies_of_an_ambiguous_id_keep_their_exact_fingerprint() {
+    let (mut id, mut old) = opened(&["a", "b", "c", "d", "e", "f"]);
+    let original = ids(&old)[4];
+    old.paras[1] = old.paras[4].clone();
+    let _ = type_at_the_end(&mut id, &mut old);
+    assert_eq!(id.tombstone(original).map(|t| t.fingerprint.clone()), Some(Fingerprint::of("e")));
+}
+
+#[test]
 fn the_untouched_paragraphs_keep_their_ids_after_the_repair() {
     let (mut id, mut old) = opened(&["a", "b", "c", "d", "e", "f"]);
     let before = ids(&old);
