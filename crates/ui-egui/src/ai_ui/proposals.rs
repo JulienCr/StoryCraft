@@ -123,9 +123,10 @@ pub fn standing(p: &Proposal, script: &Script, anchor: &Anchor) -> Standing {
 /// Relocates the expected text in the current block when it occurs exactly once (ADR-005 decision 11.7).
 pub fn rebase(p: &Proposal, script: &Script) -> Option<Anchor> {
     let text = block_text(script, &p.row.block_id)?;
-    let mut hits = text.match_indices(p.row.expected.as_str());
-    let (start, _) = hits.next()?;
-    hits.next().is_none().then(|| Anchor { block_hash: block_hash(text), start, end: start + p.row.expected.len(), rebased: true })
+    let expected = p.row.expected.as_str();
+    let start = text.find(expected).filter(|_| !expected.is_empty())?;
+    let after_first_char = start + text[start..].chars().next().map_or(1, char::len_utf8);
+    (!text[after_first_char..].contains(expected)).then(|| Anchor { block_hash: block_hash(text), start, end: start + expected.len(), rebased: true })
 }
 
 fn decision_of(v: &Value) -> Option<Decision> {

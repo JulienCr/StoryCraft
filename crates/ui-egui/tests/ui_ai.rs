@@ -814,6 +814,7 @@ fn a_rebase_relocates_a_unique_passage_and_refuses_a_missing_or_repeated_one() {
     assert_eq!((a.start, a.end, a.rebased), (16, 21, true));
     assert!(rebase(&proposal_on("chaud et chaud", "chaud").1, &proposal_on("chaud et chaud", "chaud").0).is_none(), "twice: not guessed");
     assert!(rebase(&proposal_on("froid", "chaud").1, &proposal_on("froid", "chaud").0).is_none(), "gone");
+    assert!(rebase(&proposal_on("aaaa", "aaa").1, &proposal_on("aaaa", "aaa").0).is_none(), "overlapping occurrences count too");
 }
 
 // ---- review round 1 ----
