@@ -152,6 +152,17 @@ impl Inner {
         if item.inherited.as_ref() == Some(&row) { None } else { Decision::parse(&row) }
     }
 
+    /// Deletions of the answers a new question made stale: left in the store they would bind again at the next open.
+    fn stale_answers(&self) -> Vec<SidePatch> {
+        let table = T_CORRESPONDENCE;
+        let items = self.review.items.iter().filter(|i| i.fresh && !i.links.is_empty());
+        let stale = items.filter_map(|i| i.inherited.as_ref().map(|v| (i.old.to_string(), v)));
+        stale
+            .filter(|(id, v)| self.current(table, id).ok().flatten().as_ref() == Some(*v))
+            .map(|(id, v)| SidePatch { table: table.into(), id, expect: Some(v.clone()), value: None })
+            .collect()
+    }
+
     /// What the next save writes about the review: the open-time retirements plus the author's answers.
     fn plan(&self, script: &Script) -> ReviewPlan {
         let mut plan = self.review.plan(script, &|item| self.decision(item));
@@ -1000,7 +1011,8 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
     let read = readback(&bytes, &[encoding], &s.script);
     let plan = g.plan(&s.script);
     let built = build_rows(s, &g.project, &doc_id, g.events_saved, true, &read, &plan)?;
-    let patches = g.pending();
+    let mut patches = g.pending();
+    patches.extend(g.stale_answers());
     let req = SaveRequest::new(bytes.clone(), built.rows).with_patches(patches.clone());
     let backup_before = g.last_backup.is_none_or(|t| t.elapsed() >= BACKUP_EVERY);
     let base = g.revision;
@@ -1072,7 +1084,9 @@ pub(crate) fn autosave(s: &mut Session) -> CmdResult {
     let read = readback(&bytes, &[Encoding::Utf8, src_encoding], &s.script);
     let plan = g.plan(&s.script);
     let built = build_rows(s, &g.project, &doc_id, g.events_saved, false, &read, &plan)?;
-    let req = SaveRequest::new(bytes, built.rows).with_patches(g.pending());
+    let mut patches = g.pending();
+    patches.extend(g.stale_answers());
+    let req = SaveRequest::new(bytes, built.rows).with_patches(patches);
     // The text alone cannot carry native data or ids exactly: the whole script rides along (ADR-003 section 13).
     let payload = encode_payload(&s.script).map_err(CmdError::Failed)?;
     let kept = match g.project.write_autosave_with(&doc_id, &req, &payload) {

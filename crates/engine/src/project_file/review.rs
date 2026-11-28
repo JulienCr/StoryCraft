@@ -60,6 +60,8 @@ pub struct ReviewItem {
     pub links: Vec<LinkRef>,
     /// The answer the store already held when this item was made: it was about an earlier ambiguity.
     pub inherited: Option<Value>,
+    /// Found by this open, not reopened from the store: an inherited answer is stale and goes with the next save.
+    pub fresh: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,6 +259,7 @@ pub(super) fn open_script(project: &Project, doc_id: &str, doc: &SourceDoc, rows
                 fingerprints,
                 links,
                 inherited,
+                fresh: true,
             });
         }
         for (old, into) in gone_ids {
@@ -317,6 +320,7 @@ fn reopened_items(
             fingerprints,
             links,
             inherited,
+            fresh: false,
         });
     }
     out

@@ -1579,6 +1579,21 @@ fn a_copy_next_to_an_answered_block_is_asked_about_and_never_handed_the_id() {
 }
 
 #[test]
+fn a_new_question_about_an_answered_block_does_not_revive_the_old_answer_after_a_save() {
+    let d = dir();
+    let p = answered_edited_saved(d.path());
+    edit_script(&p.root, |t| t.replacen(&format!("{A1_EDITED} encore"), &format!("{A1_EDITED}\n\n{A1_EDITED} encore"), 1));
+    let mut s = open_changed(d.path(), &p.root);
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+
+    let mut s = reopen(d.path(), &p.root);
+    assert!(carrying(&s, p.ids[1]).is_empty(), "the old answer does not hand the id to a copy: {:?}", carrying(&s, p.ids[1]));
+    assert!(items(&review(&mut s), "pending").iter().any(|i| i["old"] == p.ids[1].to_string()), "the question is still asked");
+}
+
+#[test]
 fn links_left_without_a_block_are_listed_at_every_open_not_only_the_one_that_found_them() {
     let d = dir();
     let p = probe_project(d.path());
