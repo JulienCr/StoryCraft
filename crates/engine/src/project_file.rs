@@ -1031,7 +1031,11 @@ fn finish_restore(s: &mut Session, g: &mut Inner, r: &Restoring, revision: i64) 
         (Some(doc), Some(state)) => Some(reload_from_file(s, g, doc, None, state, &mut notes)),
         _ => None,
     };
-    s.dirty = false;
+    if stamp.is_some() {
+        // The reload started a new identity event stream.
+        g.events_saved = 0;
+    }
+    s.dirty = !g.pending().is_empty();
     let kept = r.disk_copy.as_deref().map_or("the file on disk was missing".to_string(), |c| format!("the file that was on disk is kept in {c}"));
     s.status = format!("Restored the text of the interrupted save over {}; {kept}", path.display());
     if let Some(c) = r.session_text.as_ref().or(r.session_script.as_ref()) {
@@ -1061,6 +1065,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
     }
     let mut kept: Vec<PathBuf> = Vec::new();
     let mut restoring: Option<Restoring> = None;
+    let mut typed_since = (None, None);
     if g.journaled.is_some() || g.project.pending_save(&doc_id).map_err(failed)?.is_some() {
         match g.project.recover() {
             Ok(r) if r.actions.iter().any(|(_, a)| *a == RecoveryAction::Diverged) => {
@@ -1075,6 +1080,10 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             Ok(_) => {}
             Err(e) => return Err(store_error(s, e, &script_path, &doc_id)),
         }
+        // A retried restore reloads the window: what was typed since the failed attempt must be kept first.
+        if restoring.is_none() && g.journaled.as_ref().is_some_and(|j| j.restore.is_some() && j.session_rev != s.revision()) {
+            typed_since = keep_session_edits(s, &g)?;
+        }
         if restoring.is_none()
             && let Some(j) = g.journaled.take()
         {
@@ -1088,7 +1097,9 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             }
             if let Some(r) = &j.restore {
                 let revision = g.revision;
-                return Ok(finish_restore(s, &mut g, r, revision));
+                let (session_text, session_script) =
+                    (typed_since.0.or_else(|| r.session_text.clone()), typed_since.1.or_else(|| r.session_script.clone()));
+                return Ok(finish_restore(s, &mut g, &Restoring { session_text, session_script, ..r.clone() }, revision));
             }
             if s.revision() == j.session_rev {
                 s.dirty = false;

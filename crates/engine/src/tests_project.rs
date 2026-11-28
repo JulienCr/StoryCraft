@@ -547,9 +547,15 @@ fn keeping_the_file_on_disk_resolves_a_diverged_save_inside_the_same_session() {
 
 /// A session whose save was interrupted after the journal committed, then found the file replaced by `theirs`.
 fn diverged_session(d: &Path, theirs: &str) -> (Session, PathBuf, PathBuf) {
+    diverged_session_after(d, theirs, |_| {})
+}
+
+/// `diverged_session` where `before` edits the script first, so the interrupted save carries those edits too.
+fn diverged_session_after(d: &Path, theirs: &str, before: impl FnOnce(&mut Session)) -> (Session, PathBuf, PathBuf) {
     let file = write_story(d);
     let (mut s, root) = project_from(d, &file);
     let script_path = root.join("scripts/story.fountain");
+    before(&mut s);
     type_at(&mut s, 1, " OURS");
     link(&s).with_project(|p| p.inject_fault(Some(Fault { at: Step::JournalCommitted, mode: FaultMode::Error })));
     assert!(s.run("file.save", &json!({})).is_err());
@@ -618,6 +624,55 @@ fn a_link_made_since_the_interrupted_save_to_a_block_the_restored_text_lacks_is_
     assert!(link(&s).pending_patches().is_empty());
     type_at(&mut s, 0, " More.");
     assert_eq!(run(&mut s, "file.save", json!({}))["written"], true);
+}
+
+#[test]
+fn a_retried_restore_keeps_what_was_typed_after_the_failed_write_and_what_is_still_to_save() {
+    let d = dir();
+    let (mut s, root, script_path) = diverged_session(
+        d.path(),
+        "Written by someone else.
+",
+    );
+    let doc = link(&s).doc_id();
+    let crash = storycraft_fs::fault::crash_after_on(storycraft_fs::Stage::TempSynced, "story.fountain");
+    assert!(s.run("file.save", &json!({"restoreJournaledText": true})).is_err());
+    drop(crash);
+    type_at(&mut s, 1, " AFTER");
+    let id = s.script.paras[1].id.unwrap();
+    run(&mut s, "project.applyPatches", json!({"patches": [fact("f-7", id)]}));
+
+    let done = run(&mut s, "file.save", json!({}));
+    assert!(std::fs::read_to_string(&script_path).unwrap().contains("OURS"));
+    let kept = done["sessionText"].as_str().expect("the edits typed after the failed write are kept");
+    assert!(std::fs::read_to_string(kept).unwrap().contains("OURS AFTER"));
+    assert!(diverged_copies(&root, &doc).iter().any(|(_, t)| t.contains("OURS AFTER")));
+    assert_eq!(link(&s).pending_patches().len(), 1, "the row made since is still to be saved");
+    assert!(s.dirty, "so the window is not clean");
+}
+
+#[test]
+fn identity_events_made_after_a_restore_are_saved_even_when_the_restored_save_carried_some() {
+    let d = dir();
+    let (mut s, root, _) = diverged_session_after(
+        d.path(),
+        "Written by someone else.
+",
+        |s| {
+            s.sel = Selection::caret(Pos::new(1, "Mara ".len()));
+            run(s, "text.enter", json!({}));
+        },
+    );
+    let doc = link(&s).doc_id();
+    run(&mut s, "file.save", json!({"restoreJournaledText": true}));
+    let splits = |root: &Path| store(root).identity_events(&doc).unwrap().iter().filter(|e| e.kind == "split").count();
+    let before = splits(&root);
+    assert!(before > 0, "the restored save carried the first split");
+
+    s.sel = Selection::caret(Pos::new(1, 1));
+    run(&mut s, "text.enter", json!({}));
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(splits(&root), before + 1, "the split typed after the restore is in the identity journal");
 }
 
 #[test]
