@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use scriptcraft_doc::{Element, Pos, Script};
 use storycraft_project::SidePatch;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::alias::{alias_key, clean_display};
 use crate::error::{BibleError, Result, invalid};
@@ -85,12 +86,24 @@ pub struct TextEdit {
     pub replacement: String,
 }
 
+/// An episode sheet the rename did not touch because it carries its own name (DATA-006).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SkippedSheet {
+    pub sheet_id: String,
+    /// The episode the sheet belongs to.
+    pub scope: String,
+    /// The name the sheet keeps.
+    pub name: String,
+}
+
 /// Everything one rename changes. Run the edits as one editor group and save the patches with it.
 #[derive(Clone, Debug)]
 pub struct RenamePlan {
     pub preview: RenamePreview,
     pub patches: Vec<SidePatch>,
     pub edits: Vec<TextEdit>,
+    /// Episode sheets that override the name and are left as they are: the author decides.
+    pub skipped_sheets: Vec<SkippedSheet>,
 }
 
 /// Apply `edits` to a script, last first so earlier offsets stay valid. Refuses, touching nothing, when
@@ -163,7 +176,8 @@ impl Bible {
         if glued(&before) || glued(&after) {
             return Some(Suspicion::HyphenCompound);
         }
-        let (head, rest) = (text[..start].to_uppercase(), text[start..].to_uppercase());
+        let upper_nfc = |s: &str| s.nfc().collect::<String>().to_uppercase();
+        let (head, rest) = (upper_nfc(&text[..start]), upper_nfc(&text[start..]));
         self.aliases
             .iter()
             .find(|(key, row)| row.character_id != owner && inside_longer_name(key, old_key, &head, &rest))
@@ -233,10 +247,13 @@ impl Bible {
             .collect::<Vec<TextEdit>>();
         check_sizes(script, &edits)?;
 
-        c.aliases.retain(|a| alias_key(a).ok().as_deref() != Some(new_key.as_str()));
-        if req.keep_old_as_alias && old_key != new_key {
-            c.aliases.push(old_name.clone());
-        }
+        let alias_update = |aliases: &mut Vec<String>| {
+            aliases.retain(|a| alias_key(a).ok().as_deref() != Some(new_key.as_str()));
+            if req.keep_old_as_alias && old_key != new_key {
+                aliases.push(old_name.clone());
+            }
+        };
+        alias_update(&mut c.aliases);
         c.name = new_name.clone();
         let mut edit = Edit::new(self);
         edit.put(T_ALIAS, &new_key, &AliasRow { character_id: id.into(), alias: new_name.clone(), primary: true })?;
@@ -248,6 +265,30 @@ impl Bible {
             }
         }
         edit.put(T_CHARACTER, id, &c)?;
-        Ok(RenamePlan { preview: RenamePreview { character_id: id.into(), old_name, new_name, occurrences }, patches: edit.finish(), edits })
+        // Episode sheets copy the name: follow it where it was inherited, report where it was overridden.
+        let mut skipped_sheets = Vec::new();
+        let mut sheets: Vec<&Character> =
+            self.characters.values().filter(|s| s.retired_at_revision.is_none() && s.overrides.as_deref() == Some(id) && s.scope.is_some()).collect();
+        sheets.sort_by(|a, b| a.id.cmp(&b.id));
+        for sheet in sheets {
+            if alias_key(&sheet.name).ok().as_deref() == Some(old_key.as_str()) {
+                let mut own = sheet.clone();
+                own.name = new_name.clone();
+                alias_update(&mut own.aliases);
+                edit.put(T_CHARACTER, &own.id, &own)?;
+            } else {
+                skipped_sheets.push(SkippedSheet {
+                    sheet_id: sheet.id.clone(),
+                    scope: sheet.scope.clone().unwrap_or_default(),
+                    name: sheet.name.clone(),
+                });
+            }
+        }
+        Ok(RenamePlan {
+            preview: RenamePreview { character_id: id.into(), old_name, new_name, occurrences },
+            patches: edit.finish(),
+            edits,
+            skipped_sheets,
+        })
     }
 }
