@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use egui::{Color32, RichText, Ui};
+use egui::{RichText, Ui};
 use serde_json::Value;
 
 use crate::i18n::Language;
@@ -99,19 +99,6 @@ pub fn repair_row(ui: &mut Ui, lang: Language, ctx: &RepairCtx, id: &str, with_d
     out
 }
 
-fn short(text: &str, n: usize) -> String {
-    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    crate::chrome::elide(&flat, n)
-}
-
-fn pill(ui: &mut Ui, text: &str, fill: Color32, ink: Color32) {
-    egui::Frame::NONE
-        .fill(fill)
-        .corner_radius(9.0)
-        .inner_margin(egui::Margin::symmetric(7, 1))
-        .show(ui, |ui| ui.label(RichText::new(text).size(10.5).strong().color(ink)));
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::collections::HashSet;
@@ -124,7 +111,7 @@ mod native {
     use serde_json::{Value, json};
     use storycraft_annotation::{AnchorKind, Annotation, Category, MAX_QUOTE_BYTES, MAX_TEXT_BYTES, Status, T_ANNOTATION};
 
-    use super::{Brief, Repair, RepairCtx, delete_button, pill, repair_row, short};
+    use super::{Brief, Repair, RepairCtx, delete_button, repair_row};
     use crate::ScriptApp;
     use crate::i18n::Language;
     use crate::icons::{self, Icon};
@@ -136,6 +123,19 @@ mod native {
     const PASTILLE_GAP: f32 = 3.0;
     const DANGER: Color32 = Color32::from_rgb(0xd0, 0x3a, 0x3a);
     const CATEGORIES: [Category; 4] = [Category::Personal, Category::Editorial, Category::Staging, Category::Production];
+
+    fn short(text: &str, n: usize) -> String {
+        let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        crate::chrome::elide(&flat, n)
+    }
+
+    fn pill(ui: &mut Ui, text: &str, fill: Color32, ink: Color32) {
+        egui::Frame::NONE
+            .fill(fill)
+            .corner_radius(9.0)
+            .inner_margin(egui::Margin::symmetric(7, 1))
+            .show(ui, |ui| ui.label(RichText::new(text).size(10.5).strong().color(ink)));
+    }
 
     /// Which project notes the Navigator list shows.
     #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -425,7 +425,10 @@ mod native {
             let color = if m.lost { t.warn } else { category_color(&t, &m.category) };
             let r = m.rect;
             let radius = r.height() * 0.28;
-            if m.resolved {
+            if m.lost {
+                p.rect_filled(r, radius, t.warn_soft);
+                p.rect_stroke(r, radius, Stroke::new(1.2, color), egui::StrokeKind::Inside);
+            } else if m.resolved {
                 p.rect_stroke(r, radius, Stroke::new(1.2, color.gamma_multiply(0.7)), egui::StrokeKind::Inside);
             } else {
                 p.rect_filled(r, radius, color);
@@ -433,17 +436,27 @@ mod native {
             if open == Some(m.id.as_str()) {
                 p.rect_stroke(r.expand(2.0), radius + 2.0, Stroke::new(1.5, t.accent), egui::StrokeKind::Outside);
             }
-            let ink = if m.resolved { color } else { Color32::WHITE };
+            let ink = if m.resolved || m.lost { color } else { Color32::WHITE };
             p.text(r.center(), Align2::CENTER_CENTER, m.number.to_string(), FontId::proportional(r.height() * 0.62), ink);
         }
     }
 
-    /// The pointer over the margin: the hand cursor on a pastille and, when it was clicked, the note it stands for.
-    pub fn pointer(app: &ScriptApp, ui: &Ui, resp: &egui::Response) -> Option<String> {
+    /// The pastille under the pointer.
+    fn under_pointer<'a>(app: &'a ScriptApp, ui: &Ui) -> Option<&'a Pastille> {
         let at = ui.input(|i| i.pointer.hover_pos())?;
-        let hit = app.annotation_ui.pastilles.iter().find(|m| m.rect.expand(2.0).contains(at))?;
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        resp.clicked().then(|| hit.id.clone())
+        app.annotation_ui.pastilles.iter().find(|m| m.rect.expand(2.0).contains(at))
+    }
+
+    /// The note whose pastille `resp`, the page's response, was clicked on.
+    pub fn clicked(app: &ScriptApp, ui: &Ui, resp: &egui::Response) -> Option<String> {
+        under_pointer(app, ui).filter(|_| resp.clicked()).map(|m| m.id.clone())
+    }
+
+    /// The hand cursor over a pastille; call it after the page set its own cursor.
+    pub fn hand_over_pastille(app: &ScriptApp, ui: &Ui) {
+        if under_pointer(app, ui).is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
     }
 
     // ---- the Navigator list ----
@@ -584,24 +597,23 @@ mod native {
             .inner_margin(egui::Margin::symmetric(8, 6))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
+                ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
                     ui.painter().rect_filled(r, 2.0, color);
                     ui.label(RichText::new(lang.text("project")).size(10.5).strong().color(t.accent));
-                    let mut meta = match at {
-                        Some((page, _)) => lang.format("p.{page}", &[("page", page.to_string())]),
-                        None => category_name(lang, &n.category),
-                    };
-                    if let Some(sc) = at.and_then(|(_, s)| s) {
-                        meta.push_str(&lang.format(" · scene {sc}", &[("sc", sc.to_string())]));
+                    if let Some((page, scene)) = at {
+                        let mut meta = lang.format("p.{page}", &[("page", page.to_string())]);
+                        if let Some(sc) = scene {
+                            meta.push_str(&lang.format(" · scene {sc}", &[("sc", sc.to_string())]));
+                        }
+                        ui.label(RichText::new(meta).size(11.0).color(t.text_soft));
                     }
-                    if at.is_some() {
-                        meta.push_str(&format!(" · {}", category_name(lang, &n.category)));
-                    }
-                    ui.label(RichText::new(meta).size(11.0).color(t.text_soft));
                     if n.private {
-                        lock(ui, lang, t.text_soft);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| lock(ui, lang, t.text_soft));
                     }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(category_name(lang, &n.category)).size(11.0).color(t.text_soft));
                     state_pill(ui, lang, t, v.state);
                     if n.status == Status::Resolved {
                         pill(ui, lang.text("Resolved"), t.card_band[1].gamma_multiply(0.22), t.card_band[1]);
@@ -621,10 +633,11 @@ mod native {
 
     // ---- the Inspector ----
 
-    /// The Inspector's Notes tab for project notes: add, the notes of the scene, the editor.
-    pub fn inspector_tab(app: &mut ScriptApp, ui: &mut Ui) {
+    /// The top of the Inspector's Notes tab: how to add a note and the editor; in a plain script, what a project would bring.
+    pub fn inspector_head(app: &mut ScriptApp, ui: &mut Ui) {
         let (lang, t) = (app.prefs.appearance.language, app.tokens());
         if !app.session.has_project() {
+            ui.label(RichText::new(lang.text("Project notes")).strong());
             crate::scene_sheet::needs_project(
                 app,
                 ui,
@@ -640,7 +653,6 @@ mod native {
         add_row(app, ui);
         ui.add_space(6.0);
         editor_card(app, ui);
-        scene_notes(app, ui);
     }
 
     fn add_row(app: &mut ScriptApp, ui: &mut Ui) {
@@ -674,8 +686,11 @@ mod native {
     }
 
     /// The notes of the scene under the caret, then the general ones.
-    fn scene_notes(app: &mut ScriptApp, ui: &mut Ui) {
+    pub fn inspector_lists(app: &mut ScriptApp, ui: &mut Ui) {
         let (lang, t) = (app.prefs.appearance.language, app.tokens());
+        if !app.session.has_project() {
+            return;
+        }
         let scene = app.session.scene_id_of(app.session.sel.focus.para).map(|s| s.to_string());
         let caret = app.session.sel.focus.para;
         let editing = app.annotation_ui.editor.as_ref().and_then(|e| e.id.clone());
@@ -978,14 +993,16 @@ mod web {
     pub fn apply(_app: &mut ScriptApp, _repair: Repair) {}
     pub fn place(_app: &mut ScriptApp, _layout: &Layout, _pages: &[Rect], _z: f32) {}
     pub fn paint(_app: &ScriptApp, _p: &egui::Painter, _clip: Rect) {}
-    pub fn pointer(_app: &ScriptApp, _ui: &Ui, _resp: &egui::Response) -> Option<String> {
+    pub fn clicked(_app: &ScriptApp, _ui: &Ui, _resp: &egui::Response) -> Option<String> {
         None
     }
+    pub fn hand_over_pastille(_app: &ScriptApp, _ui: &Ui) {}
     pub fn open(_app: &mut ScriptApp, _id: &str) {}
     pub fn list(app: &mut ScriptApp, ui: &mut Ui, inline: &[Value]) {
         crate::annotations::inline_only(app, ui, inline);
     }
-    pub fn inspector_tab(app: &mut ScriptApp, ui: &mut Ui) {
+    pub fn inspector_head(app: &mut ScriptApp, ui: &mut Ui) {
         crate::scene_sheet::needs_project(app, ui, "Project notes are kept in an enriched project, and the browser build has none.");
     }
+    pub fn inspector_lists(_app: &mut ScriptApp, _ui: &mut Ui) {}
 }

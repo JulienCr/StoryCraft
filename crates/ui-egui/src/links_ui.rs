@@ -229,12 +229,16 @@ fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 /// The review's content; the caller sends the command it returns.
 fn content(ui: &mut Ui, lang: Language, view: &View, ctx: &RepairCtx) -> Option<Action> {
     let mut command = None;
-    ui.label(
-        RichText::new(lang.text(
-            "The script changed outside StoryCraft. Each block below could be one of several paragraphs, and something in your project points at it.",
-        ))
-        .size(11.5),
-    );
+    // Links left without a block need no such preamble: the author may have deleted the block in this very session.
+    let only_dangling = view.pending.is_empty() && !view.dangling.is_empty();
+    if !only_dangling {
+        ui.label(
+            RichText::new(lang.text(
+                "The script changed outside StoryCraft. Each block below could be one of several paragraphs, and something in your project points at it.",
+            ))
+            .size(11.5),
+        );
+    }
     for item in &view.pending {
         ui.add_space(6.0);
         card(ui, |ui| {
@@ -258,7 +262,7 @@ fn content(ui: &mut Ui, lang: Language, view: &View, ctx: &RepairCtx) -> Option<
             }
         });
     }
-    if view.pending.is_empty() {
+    if view.pending.is_empty() && !only_dangling {
         ui.label(lang.text("Nothing is waiting for your answer."));
     }
     if view.resolved > 0 {
@@ -277,24 +281,27 @@ fn content(ui: &mut Ui, lang: Language, view: &View, ctx: &RepairCtx) -> Option<
         ui.separator();
         ui.label(RichText::new(lang.text("Links left without a block")).strong());
         for d in &view.dangling {
-            let why = match d.why.as_str() {
-                "deleted" => lang.text("Block deleted"),
-                "unknown" => lang.text("Block not found"),
-                "merged" => lang.text("Merged into another block"),
-                _ => lang.text("Marked as a new block"),
-            };
-            ui.label(RichText::new(why).italics());
-            if let Some(t) = &d.old_text {
-                ui.label(short(t));
-            }
-            for l in &d.links {
-                ui.label(link_line(lang, l, ctx));
-                if l.table == NOTE_TABLE
-                    && let Some(r) = annotation_ui::repair_row(ui, lang, ctx, &l.label, true)
-                {
-                    command = Some(Action::Repair(r));
+            ui.add_space(6.0);
+            card(ui, |ui| {
+                let why = match d.why.as_str() {
+                    "deleted" => lang.text("Block deleted"),
+                    "unknown" => lang.text("Block not found"),
+                    "merged" => lang.text("Merged into another block"),
+                    _ => lang.text("Marked as a new block"),
+                };
+                ui.label(RichText::new(why).italics());
+                if let Some(t) = &d.old_text {
+                    ui.label(short(t));
                 }
-            }
+                for l in &d.links {
+                    ui.label(link_line(lang, l, ctx));
+                    if l.table == NOTE_TABLE
+                        && let Some(r) = annotation_ui::repair_row(ui, lang, ctx, &l.label, true)
+                    {
+                        command = Some(Action::Repair(r));
+                    }
+                }
+            });
         }
     }
     command

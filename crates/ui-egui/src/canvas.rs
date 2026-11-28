@@ -535,7 +535,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
             app.canvas.scroll_to_caret = false;
         }
         resp.context_menu(|ui| context_menu(app, ui));
-        let note = crate::annotation_ui::pointer(app, ui, &resp);
+        let note = crate::annotation_ui::clicked(app, ui, &resp);
         if let Some(id) = note {
             crate::annotation_ui::open(app, &id);
         } else if let Some(at) = resp.interact_pointer_pos()
@@ -562,6 +562,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
         }
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+            crate::annotation_ui::hand_over_pastille(app, ui);
         }
         crate::ai_ui::paint_cards(app, ui, &layout, &rects);
         app.canvas.page_rects = rects;

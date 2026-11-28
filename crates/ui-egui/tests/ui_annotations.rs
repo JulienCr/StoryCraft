@@ -62,8 +62,12 @@ fn app_in(dir: &Path, language: Language) -> ScriptApp {
 
 /// A window over a plain script, no project.
 fn plain_window(dir: &Path, language: Language, size: egui::Vec2) -> Window {
+    plain_window_over(dir, language, size, SCRIPT)
+}
+
+fn plain_window_over(dir: &Path, language: Language, size: egui::Vec2, script: &str) -> Window {
     let file = dir.join("rose.fountain");
-    std::fs::write(&file, SCRIPT).unwrap();
+    std::fs::write(&file, script).unwrap();
     let mut h = harness(app_in(dir, language), size);
     step(&mut h, 4);
     h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
@@ -73,7 +77,11 @@ fn plain_window(dir: &Path, language: Language, size: egui::Vec2) -> Window {
 
 /// A window over the project `Rose.storycraft` made from `SCRIPT`.
 fn project_window(dir: &Path, language: Language, size: egui::Vec2) -> Window {
-    let mut h = plain_window(dir, language, size);
+    project_window_over(dir, language, size, SCRIPT)
+}
+
+fn project_window_over(dir: &Path, language: Language, size: egui::Vec2, script: &str) -> Window {
+    let mut h = plain_window_over(dir, language, size, script);
     let root = dir.join("Rose.storycraft");
     h.state_mut().execute("ui.createProject", json!({"path": root.to_str().unwrap()})).unwrap();
     step(&mut h, 3);
@@ -228,7 +236,8 @@ fn notes_tab_lists_project_and_inline_notes_in_script_order() {
     step(&mut h, 3);
     assert!(h.query_by_label("project-early").is_none());
     assert!(["inline-first", "project-scene", "inline-late"].iter().all(|t| h.query_by_label(t).is_some()), "script notes count as open");
-    h.get_by_label("Staging").click();
+    let chip = h.get_all_by_label("Staging").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap();
+    chip.click();
     step(&mut h, 3);
     h.get_by_label("project-scene");
     assert!(h.query_by_label("inline-first").is_none(), "a category leaves the script notes out");
@@ -474,6 +483,70 @@ fn a_selection_over_two_blocks_is_refused_with_a_hint_and_a_caret_makes_a_block_
 
 // ---- screenshots ----
 
+const BAL: &str = "INT. LE JARDIN - JOUR
+
+Un jardin à la française. La Comtesse s'évente sur un banc de pierre.
+
+LA COMTESSE
+Quelle chaleur, mon cher Armand !
+
+ARMAND
+Madame la Comtesse, vous êtes en avance.
+
+INT. LE SALON - JOUR
+
+Juliette apporte un plateau.
+
+JULIETTE
+Madame désire autre chose ?
+";
+
+/// The Bal script with one note of each kind on it, the caret on Armand's line.
+fn bal_with_notes(name: &str, size: egui::Vec2) -> (Window, String) {
+    let mut h = project_window_over(&scratch(name), Language::French, size, BAL);
+    let passage = create(
+        &mut h,
+        |h| on_passage(h, "Quelle chaleur, mon cher Armand !", 7, 14),
+        "Trop cru : chercher un mot plus sec que « chaleur ».",
+        json!({}),
+    );
+    create(
+        &mut h,
+        |h| on_block(h, "Un jardin à la française. La Comtesse s'évente sur un banc de pierre."),
+        "Montrer l’impatience de la Comtesse avant sa première réplique.",
+        json!({"category": "staging"}),
+    );
+    create(
+        &mut h,
+        |h| on_scene(h, "INT. LE SALON - JOUR"),
+        "Lumière du soir, fenêtre ouverte sur le jardin.",
+        json!({"category": "production", "private": false}),
+    );
+    let general = create(
+        &mut h,
+        |h| on_scene(h, "INT. LE JARDIN - JOUR"),
+        "Garder le ton léger jusqu’au deuxième acte.",
+        json!({"category": "editorial", "private": false}),
+    );
+    h.state_mut().execute("annotation.detach", json!({"id": general})).unwrap();
+    let line = para_of(&h, "Madame désire autre chose ?");
+    h.state_mut().execute("select.range", json!({"anchor": {"para": line, "off": 0}, "focus": {"para": line, "off": 6}})).unwrap();
+    h.state_mut().execute("note.add", json!({"text": "Vérifier avec la costumière."})).unwrap();
+    h.state_mut()
+        .execute("annotation.edit", json!({"id": passage, "text": "Trop cru : chercher un mot plus sec que « chaleur », sans perdre la fatigue."}))
+        .unwrap();
+    h.state_mut()
+        .execute(
+            "annotation.edit",
+            json!({"id": passage, "text": "Trop cru : chercher un mot plus sec que « chaleur », sans perdre la fatigue du personnage."}),
+        )
+        .unwrap();
+    let at = para_of(&h, "Quelle chaleur, mon cher Armand !");
+    h.state_mut().execute("caret.set", json!({"para": at, "off": 0})).unwrap();
+    step(&mut h, 4);
+    (h, passage)
+}
+
 /// `STORYCRAFT_SHOTS=<folder> cargo test -p scriptcraft-ui-egui --test ui_annotations -- --ignored renders`
 #[test]
 #[ignore = "needs a GPU adapter; writes PNGs of the project notes"]
@@ -485,45 +558,55 @@ fn renders_the_project_notes_screenshots() {
         step(h, 4);
         h.render().expect("render").save(out.join(name)).expect("save");
     };
-    let seeded = |name: &str, size: egui::Vec2| {
-        let mut h = project_window(&scratch(name), Language::French, size);
-        let chaud = create(
-            &mut h,
-            |h| on_passage(h, "Il fait chaud.", 8, 13),
-            "Trop cru : l’été ne se dit pas comme ça. Chercher un mot plus sec.",
-            json!({}),
-        );
-        create(
-            &mut h,
-            |h| on_block(h, "Rose entre. La rose se fane sur la table."),
-            "Montrer la fatigue de Rose avant sa première réplique.",
-            json!({"category": "staging"}),
-        );
-        create(
-            &mut h,
-            |h| on_scene(h, "INT. SALON - JOUR"),
-            "Lumière du soir, fenêtre ouverte sur le jardin.",
-            json!({"category": "production", "private": false}),
-        );
-        let jereste = para_of(&h, "Je reste.");
-        h.state_mut().execute("select.range", json!({"anchor": {"para": jereste, "off": 0}, "focus": {"para": jereste, "off": 2}})).unwrap();
-        h.state_mut().execute("note.add", json!({"text": "Vérifier avec la costumière."})).unwrap();
-        h.state_mut().execute("annotation.edit", json!({"id": chaud, "text": "Trop cru : chercher un mot plus sec que « chaud »."})).unwrap();
-        h.state_mut()
-            .execute("annotation.edit", json!({"id": chaud, "text": "Trop cru : chercher un mot plus sec que « chaud », sans perdre la fatigue."}))
-            .unwrap();
-        let line = para_of(&h, "Il fait chaud.");
-        h.state_mut().execute("caret.set", json!({"para": line, "off": 0})).unwrap();
+    let big = egui::vec2(1536.0, 960.0);
+    let laptop = egui::vec2(1366.0, 768.0);
+
+    for (dark, name) in [(false, "01-onglet-notes-clair.png"), (true, "02-onglet-notes-sombre.png")] {
+        let (mut h, _) = bal_with_notes("shot-list", big);
         h.state_mut().nav_tab = 2;
-        step(&mut h, 4);
-        (h, chaud)
-    };
-    for (dark, name) in [(false, "notes-01-onglet-notes-clair.png"), (true, "notes-02-onglet-notes-sombre.png")] {
-        let (mut h, chaud) = seeded("shot", egui::vec2(1536.0, 960.0));
-        annotation_ui::open(h.state_mut(), &chaud);
+        h.state_mut().inspector_tab = INSPECTOR_NOTES;
         if dark {
             h.state_mut().execute("ui.theme.dark", json!({})).unwrap();
         }
         shot(&mut h, name);
     }
+
+    let (mut h, passage) = bal_with_notes("shot-editor", big);
+    h.state_mut().nav_tab = 2;
+    annotation_ui::open(h.state_mut(), &passage);
+    shot(&mut h, "03-editeur-avec-historique.png");
+
+    let (mut h, _) = bal_with_notes("shot-margin", big);
+    h.state_mut().inspector_tab = INSPECTOR_NOTES;
+    shot(&mut h, "04-pastille-de-marge.png");
+
+    let (mut h, _) = bal_with_notes("shot-repair", laptop);
+    let armand = para_of(&h, "Madame la Comtesse, vous êtes en avance.");
+    let cigales = create(
+        &mut h,
+        |h| on_block(h, "Madame la Comtesse, vous êtes en avance."),
+        "Ajouter un bruit de cigales.",
+        json!({"category": "staging", "private": false}),
+    );
+    let _ = (armand, cigales);
+    let from = para_of(&h, "ARMAND");
+    let to = para_of(&h, "Madame la Comtesse, vous êtes en avance.");
+    let end = h.state().session.script.paras[to].text.len();
+    h.state_mut().execute("select.range", json!({"anchor": {"para": from, "off": 0}, "focus": {"para": to, "off": end}})).unwrap();
+    h.state_mut().execute("text.delete", json!({})).unwrap();
+    let words = para_of(&h, "Quelle chaleur, mon cher Armand !");
+    h.state_mut().execute("select.range", json!({"anchor": {"para": words, "off": 7}, "focus": {"para": words, "off": 14}})).unwrap();
+    h.state_mut().execute("text.insert", json!({"text": "canicule"})).unwrap();
+    h.state_mut().execute("file.save", json!({})).unwrap();
+    let salon = para_of(&h, "Juliette apporte un plateau.");
+    h.state_mut().execute("caret.set", json!({"para": salon, "off": 0})).unwrap();
+    h.state_mut().nav_tab = 2;
+    h.state_mut().inspector_tab = INSPECTOR_NOTES;
+    step(&mut h, 4);
+    shot(&mut h, "05-liens-a-verifier-et-passages-modifies-1366x768.png");
+
+    let dir = scratch("shot-plain");
+    let mut h = plain_window_over(&dir, Language::French, laptop, BAL);
+    h.state_mut().inspector_tab = INSPECTOR_NOTES;
+    shot(&mut h, "06-fountain-simple-sans-projet-1366x768.png");
 }
