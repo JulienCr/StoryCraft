@@ -17,7 +17,7 @@ use storycraft_identity::{
 };
 use storycraft_project::{AmbiguityRow, BlockRow, Project, RetireReason, SideClass, StoredTombstone};
 
-use super::{Stamp, T_SCENE_SHEET};
+use super::{Stamp, T_ANNOTATION, T_SCENE_SHEET};
 
 /// Author table of the answers: row id is the saved block id, value says `same` or `new`.
 pub const T_CORRESPONDENCE: &str = "identity_correspondence";
@@ -466,7 +466,9 @@ fn walk(v: &Value, key: Option<&str>, depth: usize, f: &mut dyn FnMut(&str, Opti
 }
 
 fn link(table: &str, row: &str, value: &Value) -> LinkRef {
-    LinkRef { table: table.to_string(), row: row.to_string(), label: label(row, value), via: LinkVia::Block }
+    // `project.identityReview` is open to agents and `annotation.list` is not: a note is named by its id.
+    let name = if table == T_ANNOTATION { row.to_string() } else { label(row, value) };
+    LinkRef { table: table.to_string(), row: row.to_string(), label: name, via: LinkVia::Block }
 }
 
 /// Visit every string a row links through: its values, and its row id where the id is a scene id.
@@ -596,7 +598,20 @@ pub(super) fn without_open_ambiguities(rows: &[BlockRow], ambiguities: &[Ambigui
     rows.iter().filter(|r| !open.contains(r.block_id.as_str())).cloned().collect()
 }
 
+/// Whether the author's answer settles `item`: it was confirmed, or refused for the text it has now.
+fn answers(item: &ReviewItem, d: &Decision) -> bool {
+    d.same || d.fingerprints.iter().any(|f| item.fingerprints.contains(f))
+}
+
 impl Review {
+    /// The old ids still waiting for an answer: unanswered, with a paragraph that could be them. These are
+    /// the questions `to_json` lists as pending.
+    pub(super) fn open_ids(&self, script: &Script, decision: &dyn Fn(&ReviewItem) -> Option<Decision>) -> HashSet<String> {
+        let has = |id: &BlockId| script.paras.iter().any(|p| p.id == Some(*id));
+        let open = |item: &&ReviewItem| decision(item).is_none_or(|d| !answers(item, &d)) && item.candidates.iter().any(has);
+        self.items.iter().filter(open).map(|i| i.old.to_string()).collect()
+    }
+
     /// After an autosave came back with its own ids: the candidates are the paragraphs that carry the ids it named.
     pub(super) fn adopt_candidates(&mut self, script: &Script, ambiguities: &[AmbiguityRow]) {
         for a in ambiguities.iter().filter(|a| !a.resolved) {
@@ -659,7 +674,7 @@ impl Review {
                 Some(d) if d.same && script.paras.iter().any(|p| p.id == Some(item.old)) => {
                     resolved.push(json!({"old": item.old.to_string(), "decision": "same"}))
                 }
-                Some(d) if d.same || d.fingerprints.iter().any(|f| item.fingerprints.contains(f)) => {
+                Some(d) if answers(item, &d) => {
                     // Only a row that holds the block's own id dangles; a scene id still points at its scene.
                     let own: Vec<LinkRef> = item.links.iter().filter(|l| l.via == LinkVia::Block).cloned().collect();
                     if own.is_empty() {

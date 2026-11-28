@@ -152,6 +152,43 @@ fn a_scene_note_follows_the_candidate_the_author_confirms() {
     assert_eq!(s.script.paras[v.para.unwrap()].element, scriptcraft_doc::Element::SceneHeading);
 }
 
+/// `project.identityReview` is open to agents and `annotation.list` is not: the review must never carry the
+/// words of a note, in its answer or in the machine rows an open recorded.
+#[test]
+fn the_links_to_check_never_repeat_the_words_of_a_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, garden, scene_note, _) = ambiguous_garden(dir.path());
+    let review = run(&mut s, "project.identityReview", json!({}));
+    let item = review["pending"].as_array().unwrap().iter().find(|i| i["old"] == garden.as_str()).unwrap();
+    let link = item["links"].as_array().unwrap().iter().find(|l| l["table"] == "annotation").unwrap();
+    assert_eq!((link["row"].as_str(), link["label"].as_str()), (Some(scene_note.as_str()), Some(scene_note.as_str())), "named by its id: {link}");
+    assert!(!review.to_string().contains("Spring light"), "{review}");
+    let recorded = s.project.as_ref().unwrap().with_project(|p| p.side_rows("identity_review")).unwrap();
+    assert!(!recorded.is_empty());
+    assert!(!format!("{recorded:?}").contains("Spring light"), "{recorded:?}");
+}
+
+/// A question the author answered is not a question any more: the note it holds is an orphan to repair, as the
+/// panel already says, and not "ambiguous" with nothing left to answer.
+#[test]
+fn a_note_stops_being_ambiguous_once_the_author_answers_that_the_block_is_new() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, garden, scene_note, _) = ambiguous_garden(dir.path());
+    let review = run(&mut s, "project.identityReview", json!({}));
+    let item = review["pending"].as_array().unwrap().iter().find(|i| i["old"] == garden.as_str()).unwrap();
+    let candidate = item["candidates"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(view(&s, &scene_note).state, AnchorState::Ambiguous);
+
+    run(&mut s, "project.confirmBlock", json!({"old": garden, "same": false, "candidate": candidate}));
+    assert_eq!(view(&s, &scene_note).state, AnchorState::Orphaned);
+    let review = run(&mut s, "project.identityReview", json!({}));
+    let dangling = review["dangling"].as_array().unwrap().iter().find(|g| g["old"] == garden.as_str()).unwrap_or_else(|| panic!("{review}"));
+    assert_eq!(dangling["links"][0]["row"].as_str(), Some(scene_note.as_str()), "the panel agrees: {review}");
+
+    assert!(s.undo());
+    assert_eq!(view(&s, &scene_note).state, AnchorState::Ambiguous, "undoing the answer reopens the question");
+}
+
 const TWINS: &str = "INT. GARDEN - DAY\n\nBirds.\n\nINT. GARDEN - DAY\n\nBirds.\n";
 
 /// Delete the first twin scene (its heading and its action).

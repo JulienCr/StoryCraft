@@ -95,7 +95,10 @@ fn block_param(v: &Value, key: &str) -> Result<BlockId, CmdError> {
 /// The live notes of the open project, each with its standing.
 fn views(script: &Script, link: &ProjectLink) -> Result<Vec<AnnotationView>, String> {
     let rows = link.live_rows(T_ANNOTATION)?;
-    let ambiguous: HashSet<String> = link.lock().review.items.iter().map(|i| i.old.to_string()).collect();
+    let ambiguous: HashSet<String> = {
+        let g = link.lock();
+        g.review.open_ids(script, &|item| g.decision(item))
+    };
     let at: HashMap<String, usize> = script.paras.iter().enumerate().filter_map(|(i, p)| p.id.map(|id| (id.to_string(), i))).collect();
     let scene_of = |para: usize| storycraft_identity::scene_id_of(script, para).map(|s| s.0.to_string());
     let mut out: Vec<AnnotationView> = rows
