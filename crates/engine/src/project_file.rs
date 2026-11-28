@@ -402,6 +402,7 @@ fn build_rows(s: &mut Session, project: &Project, doc_id: &str, events_from: usi
             block_id: b.block_id.to_string(),
             fingerprint: b.fingerprint.as_str().to_string(),
             scene_id: b.scene_id.map(|x| x.to_string()),
+            signature: None,
         })
         .collect();
     let mut tombstones = Vec::new();

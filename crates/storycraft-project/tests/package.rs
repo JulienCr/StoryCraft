@@ -26,7 +26,7 @@ fn a_new_package_has_the_adr_layout_and_a_manifest() {
     let m = Manifest::read(&dir.path().join(MANIFEST_FILE)).unwrap();
     assert_eq!((m.format.as_str(), m.format_version, m.project_id.as_str(), m.name.as_str()), ("storycraft-project", 1, "proj-1", "Test"));
     assert_eq!(m.created_by.app, "storycraft");
-    assert_eq!(m.created_by.db_user_version, 1);
+    assert_eq!(m.created_by.db_user_version, 2);
     assert_eq!(m.documents.len(), 1);
     assert_eq!((m.documents[0].doc_id.as_str(), m.documents[0].path.as_str(), m.documents[0].sha256.clone()), (DOC, REL, None));
     assert!(!p.needs_recovery(), "a package that was just created has nothing to recover");

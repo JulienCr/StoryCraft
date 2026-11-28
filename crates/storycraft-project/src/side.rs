@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::error::{Error, Result, invalid};
 use crate::ids::{validate_name, validate_row_id};
+use crate::schema::IndexedField;
 
 /// Who writes a side table (ADR-004 decision 3); it decides which save path may touch it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +91,20 @@ pub(crate) fn read_row(conn: &Connection, table: &str, id: &str) -> Result<Optio
     let text: Option<String> =
         conn.query_row("SELECT value_json FROM side_rows WHERE tbl = ?1 AND row_id = ?2", [table, id], |r| r.get(0)).optional()?;
     Ok(text.map(|t| serde_json::from_str(&t)).transpose()?)
+}
+
+pub(crate) fn read_table(conn: &Connection, table: &str) -> Result<Vec<(String, Value)>> {
+    let mut stmt = conn.prepare("SELECT row_id, value_json FROM side_rows WHERE tbl = ?1 ORDER BY row_id")?;
+    collect_rows(&mut stmt, [table])
+}
+
+pub(crate) fn read_by_field(conn: &Connection, table: &str, field: IndexedField, value: &str) -> Result<Vec<(String, Value)>> {
+    collect_rows(&mut conn.prepare(&field.query_sql())?, [table, value])
+}
+
+fn collect_rows<P: rusqlite::Params>(stmt: &mut rusqlite::Statement<'_>, params: P) -> Result<Vec<(String, Value)>> {
+    let raw = stmt.query_map(params, |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<std::result::Result<Vec<_>, _>>()?;
+    raw.into_iter().map(|(id, json)| Ok((id, serde_json::from_str(&json)?))).collect()
 }
 
 fn write_row(conn: &Connection, table: &str, id: &str, value: &Option<Value>) -> Result<()> {
