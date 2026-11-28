@@ -35,6 +35,7 @@ générées dans le code des tests.
 | `forced-elements.fountain` | `!`, `@` (casse mixte), `.`, `~`, `> <`, `>`, dual dialogue `NOM ^`, `===`, numéro de scène `#12A#` |
 | `whitespace.fountain` | Espaces et tabulation de fin de ligne, lignes vides multiples, action indentée, lignes vides finales |
 | `poc-theatre-fr.fountain`, `poc-reordered-fr.fountain` | Copies des fixtures du POC (`poc/fixtures/`) : Boneyard sentinelle, scènes réordonnées |
+| `verse-fr.fountain` | Vers : répliques de plusieurs lignes (sauts de ligne durs dans un seul paragraphe), didascalie et vers entre parenthèses |
 | `film-en.fdx` | Export FDX de `film-en.fountain` via `scriptcraft-fdx` (vérifié à jour par un test) |
 
 Document long : `long_doc::fountain(220)` génère de façon déterministe 2452 paragraphes, 131 pages de script

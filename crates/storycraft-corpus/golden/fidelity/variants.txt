@@ -46,3 +46,7 @@
 == title-only bom: semantic_same=true written_same=true
 == title-only crlf+bom: semantic_same=true written_same=true
 == title-only no-final-newline: semantic_same=true written_same=true
+== verse-fr crlf: semantic_same=true written_same=true
+== verse-fr bom: semantic_same=true written_same=true
+== verse-fr crlf+bom: semantic_same=true written_same=true
+== verse-fr no-final-newline: semantic_same=true written_same=true

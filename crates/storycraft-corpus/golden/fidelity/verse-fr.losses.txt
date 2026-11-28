@@ -1,0 +1,10 @@
+byte_identical: false
+source_lines: 26
+written_lines: 26
+--- diff (-source +written)
+-6 @PHÈDRE
++6 PHÈDRE
+-12 @HIPPOLYTE
++12 HIPPOLYTE
+-22 @PHÈDRE
++22 PHÈDRE

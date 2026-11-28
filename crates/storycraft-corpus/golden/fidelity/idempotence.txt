@@ -10,3 +10,4 @@
 == poc-reordered-fr: idempotent=true
 == unclosed-region: idempotent=true
 == title-only: idempotent=true
+== verse-fr: idempotent=true
