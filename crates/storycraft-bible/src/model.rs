@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::alias::alias_key;
 use crate::error::{BibleError, Result, invalid};
 
 pub const T_CHARACTER: &str = "bible_character";
@@ -201,6 +202,10 @@ pub struct Character {
     /// The series sheet this episode sheet overrides, without erasing it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overrides: Option<String>,
+    /// Episode sheets only: `Some(true)` follows the shared name, `Some(false)` is a deliberate name.
+    /// `None` is a legacy row: it counts as inheriting when its name equals the shared name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherits_name: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merged_into: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -225,10 +230,20 @@ impl Character {
             standing: Standing::manual(),
             scope: None,
             overrides: None,
+            inherits_name: None,
             merged_into: None,
             merge_record: None,
             retired_at_revision: None,
             extra: Map::new(),
+        }
+    }
+
+    /// Whether this episode sheet takes its name from `shared`. The marker decides; a legacy row without
+    /// one falls back to the old heuristic (equal name), so existing projects keep their meaning.
+    pub fn inherits_name_from(&self, shared: &Character) -> bool {
+        match self.inherits_name {
+            Some(marked) => marked,
+            None => matches!((alias_key(&self.name), alias_key(&shared.name)), (Ok(a), Ok(b)) if a == b),
         }
     }
 }
