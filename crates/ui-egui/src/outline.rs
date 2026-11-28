@@ -203,7 +203,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
                         Align2::LEFT_TOP,
                         elide(heading, ((body.width() - 120.0) / 7.6) as usize),
                         FontId::new(13.0, egui::FontFamily::Name("courier-bold".into())),
-                        t.ink,
+                        t.text,
                     );
                     if let Some(s) = it["summary"].as_str().filter(|s| !s.is_empty()) {
                         p.text(

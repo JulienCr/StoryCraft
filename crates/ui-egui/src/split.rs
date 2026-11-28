@@ -80,6 +80,7 @@ pub fn active_view(app: &ScriptApp) -> View {
 
 /// Show `v` in the focused pane.
 pub fn set_view(app: &mut ScriptApp, v: View) {
+    app.placeholder = None;
     if app.split.on() && app.split.focus == 1 {
         app.split.second = v;
     } else {
@@ -91,6 +92,7 @@ pub fn set_view(app: &mut ScriptApp, v: View) {
 /// page view shows it, scrolled to the caret. With two panes and one of them a page view, that
 /// pane follows; otherwise the focused pane becomes the page view.
 pub fn show_page(app: &mut ScriptApp) {
+    app.placeholder = None;
     if app.split.on() {
         let page = [0, 1]
             .into_iter()

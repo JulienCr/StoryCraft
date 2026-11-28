@@ -241,6 +241,16 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 });
                 ui.separator();
                 check(app, ui, "Navigator", app.navigator, "ui.toggleNavigator", json!({}));
+                check(app, ui, "Inspector", app.inspector, "ui.toggleInspector", json!({}));
+                check(app, ui, "Distraction-Free Mode", !app.navigator && !app.inspector, "ui.distractionFree", json!({}));
+                ui.menu_button(lang.text("Workspace"), |ui| {
+                    for m in crate::shell::Mode::ALL {
+                        if ui.radio(crate::shell::mode(app) == m, lang.text(m.label())).clicked() {
+                            app.run("ui.mode", json!({"mode": m.id()}));
+                            ui.close();
+                        }
+                    }
+                });
                 check(app, ui, "Scene Numbers", app.session.script.settings.show_scene_numbers, "view.toggleSceneNumbers", json!({}));
                 check(app, ui, "Dark Mode", app.dark, "ui.theme.toggle", json!({}));
                 ui.separator();
@@ -367,10 +377,6 @@ pub fn toolbar(app: &mut ScriptApp, ui: &mut Ui) {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                if icons::button(ui, Icon::Navigator, lang.text("Navigator"), app.navigator).clicked() {
-                    app.run("ui.toggleNavigator", json!({}));
-                }
-                sep(ui);
                 for (icon, tip, id) in [
                     (Icon::New, lang.text("New script"), "file.new"),
                     (Icon::Open, lang.text("Open…"), "ui.open"),
@@ -467,7 +473,7 @@ pub fn toolbar(app: &mut ScriptApp, ui: &mut Ui) {
                     (Icon::Outline, lang.text("Outline"), "ui.view.outline", View::Outline),
                     (Icon::Beats, lang.text("Beat board"), "ui.view.beats", View::BeatBoard),
                 ] {
-                    if icons::button(ui, icon, lang.text(tip), crate::split::active_view(app) == v).clicked() {
+                    if icons::button(ui, icon, lang.text(tip), app.placeholder.is_none() && crate::split::active_view(app) == v).clicked() {
                         app.run(id, json!({}));
                     }
                 }
@@ -478,11 +484,6 @@ pub fn toolbar(app: &mut ScriptApp, ui: &mut Ui) {
                     app.run("ui.split", json!({}));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let (icon, tip) = if app.dark { (Icon::Sun, lang.text("Light mode")) } else { (Icon::Moon, lang.text("Dark mode")) };
-                    if icons::button(ui, icon, lang.text(tip), false).clicked() {
-                        app.run("ui.theme.toggle", json!({}));
-                    }
-                    ui.add_space(6.0);
                     if ui.small_button("+").on_hover_text(lang.text("Zoom in")).clicked() {
                         app.run("ui.zoomIn", json!({}));
                     }
@@ -585,29 +586,27 @@ pub fn status_bar(app: &mut ScriptApp, ui: &mut Ui, status: Option<String>) {
 pub fn navigator(app: &mut ScriptApp, ui: &mut Ui) {
     let lang = app.prefs.appearance.language;
     let t = app.tokens();
-    egui::Panel::left("navigator")
+    let panel = egui::Panel::left("navigator")
         .resizable(true)
-        .default_size(280.0)
-        .min_size(200.0)
+        .default_size(app.prefs.layout.navigator_width as f32)
+        .size_range(*crate::persist::PANEL_WIDTH.start() as f32..=*crate::persist::PANEL_WIDTH.end() as f32)
         .frame(
             egui::Frame::NONE
                 .fill(t.panel)
-                .inner_margin(egui::Margin { left: 10, right: 8, top: 10, bottom: 8 })
+                .inner_margin(egui::Margin { left: 10, right: 12, top: 10, bottom: 8 })
                 .stroke(egui::Stroke::new(1.0, t.chrome_line)),
         )
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(lang.text("NAVIGATOR")).size(11.0).strong().color(t.text_soft));
-            });
+            ui.label(RichText::new(lang.text("NAVIGATOR")).size(11.0).strong().color(t.text_soft));
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                for (i, name) in ["Scenes", "Characters", "Notes", "Bookmarks"].iter().enumerate() {
-                    if ui.selectable_label(app.nav_tab == i, lang.text(name)).clicked() {
-                        app.nav_tab = i;
-                    }
-                }
-            });
-            ui.separator();
+            let tabs: Vec<crate::shell::Tab> = ["Scenes", "Characters", "Notes", "Bookmarks"]
+                .iter()
+                .map(|n| crate::shell::Tab { label: lang.text(n).to_string(), badge: 0 })
+                .collect();
+            if let Some(i) = crate::shell::tab_strip(ui, &t, &tabs, app.nav_tab) {
+                app.nav_tab = i;
+            }
+            ui.add_space(6.0);
             let l = app.session.layout();
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 if app.nav_tab == 0 {
@@ -709,6 +708,7 @@ pub fn navigator(app: &mut ScriptApp, ui: &mut Ui) {
                 }
             });
         });
+    crate::shell::remember_width(&mut app.prefs.layout.navigator_width, panel.response.rect.width());
 }
 
 /// Cut `s` to `n` characters with an ellipsis.

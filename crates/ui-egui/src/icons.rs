@@ -14,6 +14,7 @@ pub enum Icon {
     Outline,
     StoryMap,
     Navigator,
+    Inspector,
     Find,
     Moon,
     Sun,
@@ -102,6 +103,11 @@ pub fn paint(ui: &Ui, icon: Icon, r: Rect, c: Color32) {
             p.rect_stroke(page(0.15, 0.2, 0.85, 0.8), 2.0, s, StrokeKind::Middle);
             p.line_segment([at(0.4, 0.2), at(0.4, 0.8)], s);
             lines(0.2, 0.34, &[0.36, 0.5, 0.64]);
+        }
+        Icon::Inspector => {
+            p.rect_stroke(page(0.15, 0.2, 0.85, 0.8), 2.0, s, StrokeKind::Middle);
+            p.line_segment([at(0.6, 0.2), at(0.6, 0.8)], s);
+            lines(0.66, 0.8, &[0.36, 0.5, 0.64]);
         }
         Icon::Find => {
             p.circle_stroke(at(0.44, 0.42), 0.2 * r.height(), s);
