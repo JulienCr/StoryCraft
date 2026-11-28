@@ -58,7 +58,7 @@ pub fn global_shortcuts(app: &mut ScriptApp, ctx: &egui::Context) {
     }
 }
 
-fn item(app: &mut ScriptApp, ui: &mut Ui, label: &str, id: &str, key: &str) {
+pub(crate) fn item(app: &mut ScriptApp, ui: &mut Ui, label: &str, id: &str, key: &str) {
     let lang = app.prefs.appearance.language;
     let enabled = if id.starts_with("ui.") { true } else { app.session.registry.get(id).is_some_and(|c| (c.enabled)(&app.session).is_none()) };
     let mut b = egui::Button::new(lang.text(label));
@@ -94,7 +94,7 @@ fn project_items(app: &mut ScriptApp, ui: &mut Ui) {
     }
 }
 
-fn check(app: &mut ScriptApp, ui: &mut Ui, label: &str, on: bool, id: &str, params: serde_json::Value) {
+pub(crate) fn check(app: &mut ScriptApp, ui: &mut Ui, label: &str, on: bool, id: &str, params: serde_json::Value) {
     let lang = app.prefs.appearance.language;
     let mut v = on;
     if ui.checkbox(&mut v, lang.text(label)).clicked() {
@@ -254,6 +254,7 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 });
                 check(app, ui, "Scene Numbers", app.session.script.settings.show_scene_numbers, "view.toggleSceneNumbers", json!({}));
                 check(app, ui, "Dark Mode", app.dark, "ui.theme.toggle", json!({}));
+                crate::ai_ui::view_menu(app, ui);
                 ui.separator();
                 item(app, ui, "Command Palette…", "ui.palette", "Mod+K");
                 item(app, ui, "Zoom In", "ui.zoomIn", "Mod+=");
@@ -339,6 +340,7 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 });
                 item(app, ui, "Dictation…", "ui.dictation", "");
                 crate::drafts::tools_menu(app, ui);
+                crate::ai_ui::tools_menu(app, ui);
             });
             ui.menu_button(lang.text("Help"), |ui| {
                 item(app, ui, "About StoryCraft", "ui.about", "");

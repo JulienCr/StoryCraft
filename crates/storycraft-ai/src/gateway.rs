@@ -186,6 +186,11 @@ impl Gateway {
         self.lock().audit.entries().to_vec()
     }
 
+    /// Replaces the journal by rows read back from the project (the persisted audit of an opened project).
+    pub fn load_audit(&self, entries: Vec<AuditEntry>) {
+        self.lock().audit = AuditLog::from_entries(entries);
+    }
+
     /// Erases the exact sent text of the rows in `range` (unix seconds), keeping every manifest.
     pub fn purge_sent_text(&self, range: impl RangeBounds<i64>) -> usize {
         self.lock().audit.purge_sent_text(range)

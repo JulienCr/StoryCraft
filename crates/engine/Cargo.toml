@@ -23,6 +23,7 @@ storycraft-fs = { workspace = true }
 storycraft-identity = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 
 # SQLite does not build for wasm32 (ADR-003 section 9.2): the web build has no project package.

@@ -14,6 +14,11 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+[features]
+# Personal builds only: the `claude -p` backend of the AI assistant (ADR-005 decision 14, star 1).
+# `cargo build --release -p scriptcraft --features claude-cli`
+claude-cli = ["scriptcraft-ui-egui/claude-cli"]
+
 [dependencies]
 scriptcraft-doc = { workspace = true }
 scriptcraft-engine = { workspace = true }

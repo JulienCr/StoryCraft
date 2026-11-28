@@ -47,6 +47,7 @@ pub struct Prefs {
     pub files: Files,
     pub speech: Speech,
     pub layout: Layout,
+    pub ai: AiPrefs,
 }
 
 /// `[appearance]`
@@ -138,6 +139,50 @@ impl Layout {
     }
 }
 
+/// How long the exact text sent to a provider stays in the project's audit journal (ADR-005 decision 9, star 7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Retention {
+    /// As long as the project exists.
+    #[default]
+    Keep,
+    /// Erase the exact text of rows older than `retention_days` days; the manifest stays.
+    PurgeOlder,
+    /// Never record the exact text.
+    ManifestOnly,
+}
+
+/// `[ai]`: the AI assistant's settings. Application level only: a project carries nothing but its ceiling, so a
+/// copied or received project brings neither these settings nor a consent (ADR-005 decision 6, D-015).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiPrefs {
+    /// Provider, model and endpoint chosen; the consents granted per project; the audit policy.
+    pub settings: storycraft_ai::settings::AppAiSettings,
+    /// Where to find the `claude` binary ("" = on the PATH).
+    pub claude_path: String,
+    /// Seconds before a request is given up (10 to 600).
+    pub timeout_secs: u32,
+    pub retention: Retention,
+    /// Age, in days, past which `Retention::PurgeOlder` erases the exact text.
+    pub retention_days: u32,
+}
+
+impl Default for AiPrefs {
+    fn default() -> Self {
+        AiPrefs { settings: Default::default(), claude_path: String::new(), timeout_secs: 120, retention: Retention::Keep, retention_days: 90 }
+    }
+}
+
+impl AiPrefs {
+    fn sanitized(mut self) -> AiPrefs {
+        self.timeout_secs = self.timeout_secs.clamp(10, 600);
+        self.retention_days = self.retention_days.clamp(1, 3650);
+        self.settings.audit.keep_sent_text = self.retention != Retention::ManifestOnly;
+        self
+    }
+}
+
 /// `[speech]`: reading aloud.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -193,6 +238,7 @@ impl Prefs {
         self.speech.rate = self.speech.rate.clamp(80, 400);
         self.speech.narrator_voice = scriptcraft_doc::voices::clean_voice_name(&self.speech.narrator_voice).unwrap_or_default();
         self.layout = self.layout.sanitized();
+        self.ai = self.ai.sanitized();
         self.editing.spell_lang =
             scriptcraft_engine::cmd::spell::normalize_lang(&self.editing.spell_lang).unwrap_or(scriptcraft_engine::cmd::spell::DEFAULT_LANG).into();
         self
@@ -236,6 +282,7 @@ pub fn parse_legacy_prefs(bytes: &[u8]) -> Result<Prefs, String> {
         },
         speech: d.speech,
         layout: d.layout,
+        ai: d.ai,
     }
     .sanitized())
 }

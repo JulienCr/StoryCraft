@@ -27,7 +27,7 @@ pub use external::{DivergedResolution, ExternalAdoption};
 pub use fault::Step;
 #[cfg(feature = "fault-injection")]
 pub use fault::{Fault, FaultMode, MigrationFault};
-pub use identity::{AmbiguityRow, BlockRow, IdentityEvent, IdentityRows, RetireReason, StoredEvent, StoredTombstone, TombstoneRow};
+pub use identity::{AmbiguityRow, BlockRow, IdentityEvent, IdentityRows, LOG_TABLES, RetireReason, StoredEvent, StoredTombstone, TombstoneRow};
 pub use ids::{path_collision_key, validate_rel_path};
 pub use manifest::{AppStamp, FORMAT_VERSION, Manifest, ManifestDoc};
 pub use project::{DB_FILE, DocInfo, DocState, Limits, MANIFEST_FILE, OpenOptions, PathCollision, Project};

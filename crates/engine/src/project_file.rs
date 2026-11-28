@@ -620,7 +620,7 @@ fn store_error(s: &mut Session, e: StoreError, script_path: &Path, doc: &str) ->
     }
 }
 
-fn refuse_in_collab(s: &Session) -> Result<(), CmdError> {
+pub(crate) fn refuse_in_collab(s: &Session) -> Result<(), CmdError> {
     if s.collab.active() {
         return Err(CmdError::Disabled("a project cannot be used while collaboration is on (leave the session first)".into()));
     }
@@ -812,12 +812,14 @@ pub(crate) fn declare_identity_tables(project: &mut Project, notes: &mut Vec<Str
     if project.is_read_only() {
         return;
     }
-    for (table, class) in [
+    let ai = crate::cmd::ai::TABLES;
+    let own = [
         (T_CORRESPONDENCE, SideClass::Author),
         (T_REVIEW, SideClass::Machine),
         (T_DOC_SETTINGS, SideClass::Author),
         (T_SCENE_SHEET, SideClass::Author),
-    ] {
+    ];
+    for (table, class) in own.into_iter().chain(ai) {
         if let Err(e) = project.declare_side_table(table, class) {
             notes.push(format!("The table {table} could not be declared: {e}"));
         }
@@ -1439,7 +1441,7 @@ fn author_patches(link: &ProjectLink, v: &Value) -> Result<Vec<SidePatch>, CmdEr
 
 /// Run `edits` on the script and `patches` on the side rows as one undo step. The text goes first:
 /// the rows apply all or nothing, and a refused step puts the script back.
-fn apply_group(
+pub(crate) fn apply_group(
     s: &mut Session,
     link: &ProjectLink,
     label: &'static str,
@@ -1633,7 +1635,7 @@ pub(crate) fn confirm_block(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"old": old.to_string(), "same": same, "changed": true}))
 }
 
-fn group_error(e: crate::GroupError<String>) -> String {
+pub(crate) fn group_error(e: crate::GroupError<String>) -> String {
     match e {
         crate::GroupError::Failed(why) => why,
         crate::GroupError::Open => "an action is in progress".into(),

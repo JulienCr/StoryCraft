@@ -19,6 +19,8 @@ pub const INSPECTOR_SCENE: usize = 0;
 pub const INSPECTOR_NOTES: usize = 2;
 /// Index of the Character tab, which hosts the bible sheet summary.
 pub const INSPECTOR_CHARACTER: usize = 1;
+/// Index of the AI tab.
+pub const INSPECTOR_AI: usize = 3;
 /// Top bar measures, in points: gap between its three groups, the least room the wordmark needs, the
 /// three icon buttons with their rule, and the links pill reduced to its count.
 const GAP: f32 = 14.0;
@@ -432,8 +434,12 @@ fn notes_tab(app: &mut ScriptApp, ui: &mut Ui) {
 
 fn inspector_tab_label(app: &ScriptApp, i: usize) -> Tab {
     let lang = app.prefs.appearance.language;
-    let links = if i == INSPECTOR_NOTES { crate::links_ui::pending(app) } else { 0 };
-    Tab { label: lang.text(INSPECTOR_TABS[i]).to_string(), badge: links }
+    let badge = match i {
+        INSPECTOR_NOTES => crate::links_ui::pending(app),
+        INSPECTOR_AI => crate::ai_ui::badge(app),
+        _ => 0,
+    };
+    Tab { label: lang.text(INSPECTOR_TABS[i]).to_string(), badge }
 }
 
 /// The right panel: tabs Scene, Character, Notes, AI.
@@ -462,7 +468,7 @@ pub fn inspector(app: &mut ScriptApp, ui: &mut Ui) {
                 INSPECTOR_SCENE => scene_tab(app, ui),
                 INSPECTOR_CHARACTER => crate::bible_ui::inspector_tab(app, ui),
                 INSPECTOR_NOTES => notes_tab(app, ui),
-                _ => soon(ui, &t, lang.text("AI assistant"), lang.text("Soon: proposals reviewed as a diff, never applied without your agreement.")),
+                _ => crate::ai_ui::inspector_tab(app, ui),
             });
         });
     remember_width(&mut app.prefs.layout.inspector_width, panel.response.rect.width());

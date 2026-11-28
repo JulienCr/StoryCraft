@@ -5,6 +5,7 @@
 //! here and everything else through the engine's command registry.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod ai_ui;
 pub mod annotations;
 pub mod beatboard;
 pub mod bible_ui;
@@ -150,6 +151,10 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.trackChanges", "Show Changes…", "Tools › Track Changes", ""),
     ("ui.compare", "Compare with Draft…", "Tools", ""),
     ("ui.compareWindow", "Compare Drafts Window", "Tools", ""),
+    ("ui.ai.ask", "Ask the Assistant…", "Tools", ""),
+    ("ui.ai.settings", "AI Settings…", "Tools", ""),
+    ("ui.ai.cancel", "Cancel AI Request", "Tools", ""),
+    ("ui.ai.provenance", "Show AI-Written Text", "View", ""),
 ];
 
 /// The application state.
@@ -261,6 +266,8 @@ pub struct ScriptApp {
     /// The scene sheet of the Inspector (SC-014).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) scene_sheet: scene_sheet::State,
+    /// The AI assistant (SC-019c).
+    pub ai: ai_ui::State,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,
     /// Status-bar message and when it was set (seconds since start).
@@ -345,6 +352,7 @@ impl ScriptApp {
             links_ui: links_ui::State::default(),
             bible_ui: bible_ui::State::default(),
             scene_sheet: scene_sheet::State::default(),
+            ai: ai_ui::State::default(),
             dialog_buttons: Vec::new(),
             host: None,
             inbox: Inbox::default(),
@@ -714,6 +722,7 @@ impl ScriptApp {
                 }
                 bible_ui::after_command(self, id);
                 scene_sheet::after_command(self, id);
+                ai_ui::after_command(self, id);
             }
             Err(_) if asked => {}
             Err(e) => self.set_status(e.to_string()),
@@ -826,6 +835,7 @@ impl ScriptApp {
                 shell::set_mode(self, m.ok_or_else(|| CmdError::Params("`mode` (writing, plan, bible, rehearsal) is required".into()))?);
             }
             "ui.palette" => self.palette.open(),
+            "ui.ai.ask" | "ui.ai.settings" | "ui.ai.cancel" | "ui.ai.provenance" => return ai_ui::command(self, id, p),
             "ui.theme.toggle" => {
                 self.dark = !self.dark;
                 self.prefs.appearance.theme = if self.dark { persist::Theme::Dark } else { persist::Theme::Light };
@@ -1194,6 +1204,7 @@ impl ScriptApp {
         chrome::status_bar(self, ui, status);
         links_ui::tick(self);
         bible_ui::tick(self);
+        ai_ui::tick(self, &ctx);
         if self.navigator {
             chrome::navigator(self, ui);
         }
@@ -1215,5 +1226,6 @@ impl ScriptApp {
         collab_ui::window(self, &ctx);
         speech::windows(self, &ctx);
         drafts::dialogs(self, &ctx);
+        ai_ui::dialogs(self, &ctx);
     }
 }

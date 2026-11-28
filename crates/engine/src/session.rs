@@ -269,6 +269,10 @@ impl Session {
     pub fn can_undo(&self) -> bool {
         !self.history.is_empty()
     }
+    /// How many steps Undo can revert.
+    pub fn undo_depth(&self) -> usize {
+        self.history.len()
+    }
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }

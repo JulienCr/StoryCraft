@@ -114,6 +114,7 @@ const ENTRIES: &[Entry] = &[
     with("View › Workspace", "Rehearsal", "ui.mode", r#"{"mode":"rehearsal"}"#),
     e("View", "Scene Numbers", "view.toggleSceneNumbers"),
     e("View", "Dark Mode", "ui.theme.toggle"),
+    e("View", "Show AI-Written Text", "ui.ai.provenance"),
     e("View", "Zoom In", "ui.zoomIn"),
     e("View", "Zoom Out", "ui.zoomOut"),
     e("View", "Actual Size", "ui.zoomReset"),
@@ -184,6 +185,12 @@ const ENTRIES: &[Entry] = &[
     e("Tools › Track Changes", "Accept All Changes", "track.acceptAll"),
     e("Tools › Track Changes", "Reject All Changes", "track.rejectAll"),
     e("Tools", "Compare with Draft…", "ui.compare"),
+    e("Tools › AI", "Ask the Assistant…", "ui.ai.ask"),
+    e("Tools › AI", "Cancel AI Request", "ui.ai.cancel"),
+    e("Tools › AI", "AI Settings…", "ui.ai.settings"),
+    with("Tools › AI › Project AI Mode", "Off", "ai.ceiling.set", r#"{"ceiling":"off"}"#),
+    with("Tools › AI › Project AI Mode", "Local only", "ai.ceiling.set", r#"{"ceiling":"local_only"}"#),
+    with("Tools › AI › Project AI Mode", "Allowed", "ai.ceiling.set", r#"{"ceiling":"allowed"}"#),
     e("Help", "About StoryCraft", "ui.about"),
 ];
 
@@ -593,7 +600,13 @@ mod tests {
     fn every_menu_command_is_a_palette_entry_or_listed() {
         let offered: BTreeSet<String> = build_items(&app()).iter().map(|i| i.id.to_string()).chain(ids().iter().map(|s| s.to_string())).collect();
         let mut seen = 0;
-        for source in [include_str!("chrome.rs"), include_str!("annotations.rs"), include_str!("drafts.rs"), include_str!("bookmarks.rs")] {
+        for source in [
+            include_str!("chrome.rs"),
+            include_str!("annotations.rs"),
+            include_str!("drafts.rs"),
+            include_str!("bookmarks.rs"),
+            include_str!("ai_ui/menu.rs"),
+        ] {
             for id in menu_command_ids(source) {
                 assert!(offered.contains(&id) || NOT_PALETTE.contains(&id.as_str()), "menu command {id} is not a palette entry");
                 seen += 1;
