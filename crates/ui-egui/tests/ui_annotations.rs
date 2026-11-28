@@ -609,6 +609,26 @@ fn a_note_changed_elsewhere_keeps_the_draft_and_offers_to_reload() {
 }
 
 #[test]
+fn a_note_deleted_elsewhere_keeps_the_draft_and_reload_closes_the_editor() {
+    let mut h = english("stale-deleted");
+    let id = create(&mut h, |h| on_block(h, "Il fait chaud."), "texte stocke", json!({}));
+    annotation_ui::open(h.state_mut(), &id);
+    step(&mut h, 3);
+    type_in_the_editor(&mut h, " et brouillon");
+    let draft = field_value(&h);
+    h.state_mut().execute("annotation.delete", json!({"id": id})).unwrap();
+    step(&mut h, 3);
+    assert!(note(&h, &id).is_none());
+    assert_eq!(field_value(&h), draft, "a delete elsewhere does not discard what was typed");
+    h.get_by_label("The note changed elsewhere");
+
+    h.get_by_label("Reload").click();
+    step(&mut h, 3);
+    assert!(h.query_by_label("The note changed elsewhere").is_none());
+    assert!(h.query_by_label("Note").is_none(), "reloading a deleted note closes the editor");
+}
+
+#[test]
 fn deleting_a_note_with_history_asks_once_when_the_editor_and_a_card_show_it() {
     let mut h = english("confirm-once");
     let id = create(&mut h, |h| on_block(h, "Tu viens ?"), "avec historique", json!({}));
