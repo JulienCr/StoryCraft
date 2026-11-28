@@ -203,6 +203,19 @@ fn escape_returns_focus_to_the_field_that_had_it() {
 }
 
 #[test]
+fn a_command_that_opens_an_editor_keeps_its_focus() {
+    let (mut h, file) = dirty_window("editor");
+    open_palette(&mut h);
+    type_text(&mut h, "rechercher et rempl");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(h.state().find.is_some(), "the find bar opened");
+    type_text(&mut h, "xy");
+    assert_eq!(h.state().find.as_ref().unwrap().find, "xy", "typing reached the find field");
+    assert!(script_text(&h).ends_with("EDITED"), "the page did not receive the text");
+    cleanup(&file);
+}
+
+#[test]
 fn an_accent_free_query_finds_an_accented_label() {
     let (mut h, file) = dirty_window("accent");
     open_palette(&mut h);

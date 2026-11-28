@@ -188,7 +188,7 @@ pub struct Palette {
     /// The widget that had keyboard focus when the palette opened.
     return_focus: Option<Id>,
     just_opened: bool,
-    restore: Option<(Id, u8)>,
+    restore: Option<Restore>,
 }
 
 impl Palette {
@@ -212,16 +212,26 @@ impl Palette {
     }
 }
 
-/// Hands the keyboard back one frame after the modal is gone: egui blocks the widgets under a modal.
+/// Runs the chosen command and returns the keyboard once the modal layer is gone: egui blocks widgets under a modal.
 pub fn restore_focus(app: &mut ScriptApp, ctx: &egui::Context) {
-    match app.palette.restore.take() {
-        Some((id, 0)) => ctx.memory_mut(|m| m.request_focus(id)),
-        Some((id, wait)) => {
-            app.palette.restore = Some((id, wait - 1));
-            ctx.request_repaint();
-        }
-        None => {}
+    let Some(mut r) = app.palette.restore.take() else { return };
+    if r.wait > 0 {
+        r.wait -= 1;
+        app.palette.restore = Some(r);
+        ctx.request_repaint();
+        return;
     }
+    ctx.memory_mut(|m| m.request_focus(r.focus));
+    if let Some((id, params)) = r.run {
+        app.run(id, params);
+    }
+}
+
+/// What happens once the modal layer is gone: the focus to return, then the chosen command.
+struct Restore {
+    focus: Id,
+    run: Option<(&'static str, Value)>,
+    wait: u8,
 }
 
 /// An entry as shown now: translated, with its enablement and what it would run.
@@ -427,11 +437,9 @@ pub fn show(app: &mut ScriptApp, ctx: &egui::Context) {
     }
     if close {
         app.palette.open = false;
-        let back = app.palette.return_focus.take().unwrap_or_else(|| crate::canvas::canvas_id_for(app.split.focus.min(1)));
-        app.palette.restore = Some((back, 1));
-    }
-    if let Some((id, params)) = run {
-        app.run(id, params);
+        let page = crate::canvas::canvas_id_for(app.split.focus.min(1));
+        let back = app.palette.return_focus.take().unwrap_or(page);
+        app.palette.restore = Some(Restore { focus: if run.is_some() { page } else { back }, run: run.take(), wait: 1 });
     }
 }
 
