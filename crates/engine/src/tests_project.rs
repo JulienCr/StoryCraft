@@ -594,6 +594,39 @@ And a second block.
 }
 
 #[test]
+fn restoring_the_journaled_text_keeps_the_edits_typed_since_the_interrupted_save() {
+    let d = dir();
+    let (mut s, root, _) = diverged_session(
+        d.path(),
+        "Written by someone else.
+",
+    );
+    let doc = link(&s).doc_id();
+    type_at(&mut s, 1, " LATER");
+
+    let done = run(&mut s, "file.save", json!({"restoreJournaledText": true}));
+    let kept = PathBuf::from(done["sessionText"].as_str().expect("the edits typed since are kept"));
+    assert!(kept.starts_with(root.join("backups/diverged").join(&doc)) && kept.extension().is_some_and(|e| e == "fountain"));
+    assert!(std::fs::read_to_string(&kept).unwrap().contains("OURS LATER"));
+    assert!(s.status.contains(kept.to_str().unwrap()), "{}", s.status);
+}
+
+#[test]
+fn a_disk_copy_that_cannot_be_kept_stops_the_restore_before_anything_changes() {
+    let d = dir();
+    let theirs = "Written by someone else.
+";
+    let (mut s, root, script_path) = diverged_session(d.path(), theirs);
+    let doc = link(&s).doc_id();
+    std::fs::create_dir_all(root.join("backups/diverged")).unwrap();
+    std::fs::write(root.join("backups/diverged").join(&doc), "in the way").unwrap();
+
+    assert!(s.run("file.save", &json!({"restoreJournaledText": true})).is_err());
+    assert_eq!(std::fs::read_to_string(&script_path).unwrap(), theirs, "the disk file is unchanged");
+    assert_eq!(store(&root).pending_save(&doc).unwrap().map(|p| p.state), Some("diverged".to_string()), "the journal is still pending");
+}
+
+#[test]
 fn a_failed_write_while_restoring_the_journaled_text_leaves_the_disk_file_and_its_copy() {
     let d = dir();
     let theirs = "Written by someone else.

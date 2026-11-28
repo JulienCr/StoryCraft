@@ -941,8 +941,8 @@ fn prepare_restore(s: &mut Session, g: &mut Inner) -> Result<Restoring, CmdError
         Err(e) => return Err(failed(e)),
     };
     let (session_text, session_script) = keep_session_edits(s, g)?;
-    let journaled = g.journaled.take();
     let done = g.project.resolve_diverged_keep_file(&doc_id).map_err(failed)?;
+    let journaled = g.journaled.take();
     let (bytes, encoding) = match journaled {
         Some(j) => (j.bytes, j.encoding),
         None => {

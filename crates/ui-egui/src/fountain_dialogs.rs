@@ -136,7 +136,7 @@ pub fn answer(app: &mut ScriptApp, choice: usize) {
 
 /// An open has no window text to restore: its journal rows are gone with the process that wrote them.
 fn is_open(id: &str) -> bool {
-    id.ends_with("open")
+    id == "file.open"
 }
 
 /// The buttons of a state, in answer order; the last one always cancels. `command` is the one that stopped.

@@ -250,6 +250,32 @@ fn the_diverged_dialog_offers_to_restore_the_text_of_the_interrupted_save() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_diverged_open_offers_only_to_keep_the_file_on_disk() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = scratch("diverged-open");
+    let (mut h, root) = project_window(&dir);
+    type_end(h.state_mut(), " OURS");
+    let script = root.join("scripts/night.fountain");
+    let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&script).unwrap();
+    assert!(h.state_mut().execute("ui.save", json!({})).is_err());
+    drop(held);
+    h.state_mut().session.dirty = false;
+    h.state_mut().execute("ui.closeProject", json!({})).unwrap();
+    std::fs::write(
+        &script,
+        "Written by someone else.
+",
+    )
+    .unwrap();
+
+    assert!(h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap()})).is_err());
+    step(&mut h, 3);
+    assert_eq!(buttons(&h), ["Keep the file on disk", "Cancel"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn after_a_lossy_save_the_original_copy_stays_until_the_author_deletes_it() {
     let dir = scratch("pristine");
