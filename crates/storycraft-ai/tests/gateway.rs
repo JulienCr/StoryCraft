@@ -224,6 +224,31 @@ fn daily_counters_roll_over_when_the_day_changes() {
     assert!(run(&g, &p, &req).is_ok(), "a new day starts from zero");
 }
 
+/// Rolls the day while its own request is in flight, then reports `usage`.
+struct RollingDay<'a>(&'a Gateway, Usage);
+
+impl AiProvider for RollingDay<'_> {
+    fn info(&self) -> ProviderInfo {
+        info(Locality::Remote)
+    }
+
+    fn complete(&self, _: &AiRequest, _: &CancelToken) -> Result<ProviderOutput, ProviderError> {
+        self.0.roll_day(20_001);
+        Ok(ProviderOutput { response: WireResponse::parse(GOOD)?, usage: Some(self.1.clone()), diagnostics: vec![], denied_tool_requests: 0 })
+    }
+}
+
+#[test]
+fn a_request_settling_after_a_day_rollover_leaves_the_new_days_counters_alone() {
+    let g = gateway_with_consent();
+    g.set_budget(Some(Budget::new(10_000, 10, 100_000)));
+    g.roll_day(20_000);
+    let usage = Usage { input_tokens: Some(7), output_tokens: Some(3) };
+    run(&g, &RollingDay(&g, usage), &request(&doc(), TaskKind::Rewrite)).expect("answered");
+    let after = g.budget_snapshot().expect("budget");
+    assert_eq!((after.used_requests(), after.used_tokens()), (0, 0), "the old day's request is not counted on the new day");
+}
+
 struct Denying;
 
 impl AiProvider for Denying {

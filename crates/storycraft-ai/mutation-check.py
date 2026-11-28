@@ -114,10 +114,13 @@ MUTATIONS = [
     (
         "request counted when it ends instead of when it is admitted",
         [
-            (B, "        self.used_requests += 1;\n        self.used_tokens += estimate;\n        Ok(())", "        Ok(())"),
-            (B, "    pub fn settle(&mut self, estimate: u64, usage: Option<&Usage>) {", "    pub fn settle(&mut self, estimate: u64, usage: Option<&Usage>) {\n        self.used_requests += 1;\n        self.used_tokens += estimate;"),
+            (B, "        self.used_requests += 1;\n        self.used_tokens += estimate;\n        Ok(self.epoch)", "        Ok(self.epoch)"),
+            (B, "    pub fn settle(&mut self, estimate: u64, epoch: u64, usage: Option<&Usage>) {", "    pub fn settle(&mut self, estimate: u64, epoch: u64, usage: Option<&Usage>) {\n        self.used_requests += 1;\n        self.used_tokens += estimate;"),
         ],
     ),
+    ("a settlement from an earlier day corrupts the new day", [(B, "        if epoch != self.epoch {\n            return;\n        }\n", "")]),
+    ("pipe readers are joined after a kill", [(C, "    drop(writer);\n    let status = outcome?;", "    let _ = out_rx.recv();\n    let status = outcome?;")]),
+    ("pipe readers are awaited without a bound", [(C, "out_rx.recv_timeout(remaining())", "out_rx.recv()")]),
     # --- star 14: retry ---
     ("every provider error is retried", [(G, "let retry = matches!(error, ProviderError::HttpStatus(status) if is_retryable_status(status));", "let retry = true;")]),
     ("a second retry is allowed", [(G, "if !(retry && attempt == 1) {", "if !retry {")]),

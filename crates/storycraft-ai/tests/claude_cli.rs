@@ -317,6 +317,28 @@ fn a_hung_cli_times_out_and_is_killed() {
 }
 
 #[test]
+fn a_descendant_holding_the_pipes_cannot_stretch_a_timeout() {
+    let h = Harness::new(json!({ "orphan_ms": 8_000, "sleep_ms": 30_000 }));
+    let mut req = request(&doc(), TaskKind::Rewrite);
+    req.limits.timeout = Duration::from_millis(300);
+    let started = Instant::now();
+    let out = h.cli().complete(&req, &CancelToken::default());
+    assert_eq!(out.err(), Some(ProviderError::Timeout));
+    assert!(started.elapsed() < Duration::from_secs(4), "the call returned without waiting for the descendant");
+}
+
+#[test]
+fn a_descendant_outliving_an_exited_cli_cannot_stretch_the_wait_for_its_output() {
+    let h = Harness::new(json!({ "orphan_ms": 8_000 }));
+    let mut req = request(&doc(), TaskKind::Rewrite);
+    req.limits.timeout = Duration::from_millis(300);
+    let started = Instant::now();
+    let out = h.cli().complete(&req, &CancelToken::default());
+    assert_eq!(out.err(), Some(ProviderError::Timeout));
+    assert!(started.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
 fn cancellation_stops_a_running_cli() {
     let h = Harness::new(json!({ "sleep_ms": 30_000 }));
     let req = request(&doc(), TaskKind::Rewrite);

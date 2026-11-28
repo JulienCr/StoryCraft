@@ -1,7 +1,7 @@
 //! Fake `claude` CLI for tests. Never contacts anything: it replays a scenario file chosen by the test.
 //!
 //! Scenario file (JSON, path in `FAKE_CLAUDE_SCENARIO`): `capture`, `stdout_file`, `stderr`, `exit_code`,
-//! `sleep_ms` (before output), `flood_bytes`, `sleep_after_ms` (after output). `FAKE_CLAUDE_OMIT_FLAGS` (comma list) hides flags from `--help`.
+//! `sleep_ms` (before output), `orphan_ms` (a descendant keeping the pipes open), `flood_bytes`, `sleep_after_ms` (after output). `FAKE_CLAUDE_OMIT_FLAGS` (comma list) hides flags from `--help`.
 
 use std::io::{Read, Write};
 
@@ -25,6 +25,11 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("--version") => {
             println!("2.1.332 (Claude Code)");
+            return;
+        }
+        Some("--orphan") => {
+            let ms = args.get(1).and_then(|v| v.parse().ok()).unwrap_or(0);
+            std::thread::sleep(std::time::Duration::from_millis(ms));
             return;
         }
         Some("--help") => {
@@ -53,6 +58,10 @@ fn main() {
         let env_names: Vec<String> = std::env::vars().map(|(k, _)| k).collect();
         let record = serde_json::json!({ "args": args, "stdin": stdin_text, "cwd": cwd, "cwd_entries": cwd_entries, "env_names": env_names });
         let _ = std::fs::write(path, record.to_string());
+    }
+    if let Some(ms) = scenario["orphan_ms"].as_u64() {
+        let exe = std::env::current_exe().unwrap_or_default();
+        let _ = std::process::Command::new(exe).args(["--orphan", &ms.to_string()]).spawn();
     }
     if let Some(ms) = scenario["sleep_ms"].as_u64() {
         std::thread::sleep(std::time::Duration::from_millis(ms));

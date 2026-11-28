@@ -5,8 +5,8 @@ use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -300,6 +300,9 @@ fn read_capped(mut source: impl Read, cap: usize, exceeded: Option<Arc<AtomicBoo
     buf
 }
 
+/// Extra wait for the readers once the child has exited, so a slow flush is not mistaken for a stuck pipe.
+const PIPE_GRACE: Duration = Duration::from_millis(500);
+
 fn kill(child: &mut Child) {
     // On Windows this ends the process only, not its descendants (see ADR-005 on tree kill).
     let _ = child.kill();
@@ -318,11 +321,19 @@ fn run_bounded(mut cmd: Command, stdin: &[u8], timeout: Duration, cancel: &Cance
         }
     });
     let exceeded = Arc::new(AtomicBool::new(false));
-    let out_reader = child.stdout.take().map(|s| {
+    let (out_tx, out_rx) = mpsc::channel();
+    let (err_tx, err_rx) = mpsc::channel();
+    if let Some(s) = child.stdout.take() {
         let flag = Arc::clone(&exceeded);
-        thread::spawn(move || read_capped(s, max_stdout, Some(flag)))
-    });
-    let err_reader = child.stderr.take().map(|s| thread::spawn(move || read_capped(s, STDERR_CAP, None)));
+        thread::spawn(move || {
+            let _ = out_tx.send(read_capped(s, max_stdout, Some(flag)));
+        });
+    }
+    if let Some(s) = child.stderr.take() {
+        thread::spawn(move || {
+            let _ = err_tx.send(read_capped(s, STDERR_CAP, None));
+        });
+    }
 
     let deadline = Instant::now() + timeout;
     let outcome = loop {
@@ -342,11 +353,14 @@ fn run_bounded(mut cmd: Command, stdin: &[u8], timeout: Duration, cancel: &Cance
     if outcome.is_err() {
         kill(&mut child);
     }
-    let _ = writer.join();
-    let stdout = out_reader.and_then(|h| h.join().ok()).unwrap_or_default();
-    let stderr = err_reader.and_then(|h| h.join().ok()).unwrap_or_default();
-    if exceeded.load(Ordering::SeqCst) && outcome.is_ok() {
+    drop(writer);
+    let status = outcome?;
+    // A descendant holding the pipes open must not outlive the deadline: bound the wait and abandon the readers.
+    let remaining = || deadline.saturating_duration_since(Instant::now()).max(PIPE_GRACE);
+    let stdout = out_rx.recv_timeout(remaining()).map_err(|_| ProviderError::Timeout)?;
+    let stderr = err_rx.recv_timeout(remaining()).map_err(|_| ProviderError::Timeout)?;
+    if exceeded.load(Ordering::SeqCst) {
         return Err(ProviderError::OutputTooLarge { limit: max_stdout });
     }
-    outcome.map(|status| ProcOutput { status, stdout, stderr })
+    Ok(ProcOutput { status, stdout, stderr })
 }

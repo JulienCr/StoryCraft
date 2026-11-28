@@ -65,7 +65,7 @@ impl Inner {
         request: &AiRequest,
         estimate: u64,
         first_attempt: bool,
-    ) -> Result<(), GatewayError> {
+    ) -> Result<u64, GatewayError> {
         match self.ceiling {
             AiCeiling::Off => return Err(GatewayError::AiOff),
             AiCeiling::LocalOnly if locality != Locality::Local => return Err(GatewayError::LocalOnly(key.provider_id.clone())),
@@ -79,10 +79,10 @@ impl Inner {
         if first_attempt && let Some(busy) = request.pack.exclusion_scenes().into_iter().find(|s| self.in_flight.contains(s)) {
             return Err(GatewayError::SceneBusy(busy));
         }
-        if let Some(budget) = &mut self.budget {
-            budget.reserve(estimate)?;
+        match &mut self.budget {
+            Some(budget) => Ok(budget.reserve(estimate)?),
+            None => Ok(0),
         }
-        Ok(())
     }
 }
 
@@ -101,6 +101,7 @@ impl Drop for SceneGuard<'_> {
 struct Admission<'a> {
     index: usize,
     estimate: u64,
+    budget_epoch: u64,
     guard: Option<SceneGuard<'a>>,
 }
 
@@ -150,7 +151,12 @@ impl Gateway {
     }
 
     pub fn set_budget(&self, budget: Option<Budget>) {
-        self.lock().budget = budget;
+        let mut inner = self.lock();
+        let previous = inner.budget.as_ref().map_or(0, Budget::epoch);
+        inner.budget = budget.map(|mut b| {
+            b.set_epoch(previous + 1);
+            b
+        });
     }
 
     /// Rolls the daily counters when `day` differs from the last one (see `Budget::roll_to`).
@@ -199,7 +205,7 @@ impl Gateway {
             };
             _scene_guard = _scene_guard.or(admission.guard);
             match provider.complete(request, cancel) {
-                Ok(output) => return self.finish(admission.index, admission.estimate, request, &info, output),
+                Ok(output) => return self.finish(admission.index, (admission.estimate, admission.budget_epoch), request, &info, output),
                 Err(error) => {
                     self.set_result(admission.index, AuditResult::Failed(error.to_string()));
                     let retry = matches!(error, ProviderError::HttpStatus(status) if is_retryable_status(status));
@@ -233,11 +239,14 @@ impl Gateway {
         let mut entry = self.entry_for(info, request, payload, attempt);
         let estimate = entry.estimated_tokens;
         let mut inner = self.lock();
-        if let Err(refusal) = inner.preflight(&key, info.locality, request, estimate, attempt == 1) {
-            entry.result = AuditResult::Refused(refusal.to_string());
-            inner.audit.push(entry);
-            return Err(refusal);
-        }
+        let budget_epoch = match inner.preflight(&key, info.locality, request, estimate, attempt == 1) {
+            Ok(epoch) => epoch,
+            Err(refusal) => {
+                entry.result = AuditResult::Refused(refusal.to_string());
+                inner.audit.push(entry);
+                return Err(refusal);
+            }
+        };
         if inner.audit_policy.keep_sent_text {
             entry.sent_text = SentText::Kept(payload.to_string());
         }
@@ -247,7 +256,7 @@ impl Gateway {
             inner.in_flight.extend(scenes.iter().cloned());
             SceneGuard { gateway: self, scenes }
         });
-        Ok(Admission { index, estimate, guard })
+        Ok(Admission { index, estimate, budget_epoch, guard })
     }
 
     fn entry_for(&self, info: &ProviderInfo, request: &AiRequest, payload: &str, attempt: u8) -> AuditEntry {
@@ -281,7 +290,7 @@ impl Gateway {
     fn finish(
         &self,
         index: usize,
-        estimate: u64,
+        reservation: (u64, u64),
         request: &AiRequest,
         info: &ProviderInfo,
         output: crate::provider::ProviderOutput,
@@ -289,7 +298,7 @@ impl Gateway {
         {
             let mut inner = self.lock();
             if let Some(budget) = &mut inner.budget {
-                budget.settle(estimate, output.usage.as_ref());
+                budget.settle(reservation.0, reservation.1, output.usage.as_ref());
             }
             if let Some(entry) = inner.audit.entry_mut(index) {
                 entry.usage = output.usage.clone();
