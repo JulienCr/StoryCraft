@@ -31,6 +31,18 @@ enum Why {
     Ambiguous,
 }
 
+/// Why a paragraph of a script edited outside the session gets a fresh id.
+#[derive(Clone, Copy)]
+enum Fix {
+    Missing,
+    /// The id of a live block, carried by several paragraphs.
+    Repeated(BlockId),
+    /// An id the document never had.
+    Foreign(BlockId),
+    /// A retired id whose text is not the retired text.
+    Retired(BlockId),
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
     Fresh,
@@ -82,8 +94,8 @@ impl Identity {
     /// replaced, missing ids are revived from a matching retired block or minted, and what
     /// disappeared is retired. A failing command must not call this.
     pub fn complete(&mut self, old: &mut Script, new: &mut Script, cause: Cause) {
-        if self.live.len() != old.paras.len() {
-            self.resync(old, new);
+        if !self.live.matches(old.paras.iter().map(|p| p.id)) {
+            self.resync(old, new, cause);
         }
         let (ol, nl) = (old.paras.len(), new.paras.len());
         let lim = ol.min(nl);
@@ -103,28 +115,127 @@ impl Identity {
         self.complete_window(old, new, cause, pre.saturating_sub(1), ol - suf + margin, nl - suf + margin);
     }
 
-    /// `old` was edited outside the session: stamp what lacks an id (or repeats one) and align
-    /// the live set. `new` receives the same ids where the paragraph count did not change.
-    fn resync(&mut self, old: &mut Script, new: &mut Script) {
-        let mut seen = IdSet::default();
-        let mut bad = Vec::new();
+    /// `old` was edited outside the session, so it no longer carries the ids the registry saw.
+    /// Nothing is attached by guesswork: a repeated id keeps no copy (an ambiguity), an id the
+    /// document never had is refused, a retired one returns only with its exact text, and a
+    /// block that vanished is retired. After a command, `new` follows where it still carries the
+    /// old ids; a history or remote script keeps the ids it carries.
+    fn resync(&mut self, old: &mut Script, new: &mut Script, cause: Cause) {
+        let mut copies: IdMap<usize> = IdMap::default();
+        for id in old.paras.iter().filter_map(|p| p.id) {
+            *copies.entry(id).or_default() += 1;
+        }
+        let mut kept = IdSet::default();
+        let mut revived = Vec::new();
+        let mut fixes: Vec<(usize, Fix)> = Vec::new();
         for (i, p) in old.paras.iter().enumerate() {
-            match p.id {
-                Some(id) if seen.insert(id) => {}
-                _ => bad.push(i),
+            let Some(id) = p.id else {
+                fixes.push((i, Fix::Missing));
+                continue;
+            };
+            let single = copies[&id] == 1;
+            match (single, self.live.contains(&id), self.tombs.get(&id)) {
+                (false, true, _) => fixes.push((i, Fix::Repeated(id))),
+                (true, true, _) => {
+                    kept.insert(id);
+                }
+                (true, false, Some(t)) if t.fingerprint == Fingerprint::of(&p.text) => {
+                    kept.insert(id);
+                    revived.push(id);
+                }
+                (_, false, Some(_)) => fixes.push((i, Fix::Retired(id))),
+                (_, false, None) => fixes.push((i, Fix::Foreign(id))),
             }
         }
-        for &i in &bad {
-            let id = self.fresh(&seen);
-            seen.insert(id);
-            old.paras[i].id = Some(id);
-            if new.paras.len() == old.paras.len() && new.paras[i].id.is_none() {
-                new.paras[i].id = Some(id);
+
+        let mut taken = IdSet::default();
+        let mut repairs: Vec<(usize, Option<BlockId>, BlockId)> = Vec::new();
+        for &(i, _) in &fixes {
+            let fresh = self.fresh(&taken);
+            taken.insert(fresh);
+            repairs.push((i, old.paras[i].id, fresh));
+        }
+        let mut repeated: Vec<(BlockId, Vec<BlockId>, usize)> = Vec::new();
+        let mut ev: Vec<EventKind> = Vec::new();
+        for ((i, fix), &(_, _, fresh)) in fixes.iter().zip(&repairs) {
+            match *fix {
+                Fix::Missing => {}
+                Fix::Foreign(refused) => ev.push(EventKind::Foreign { refused, fresh }),
+                Fix::Retired(id) => ev.push(EventKind::Conflict { id, other: None, kind: ConflictKind::RetiredIdChanged }),
+                Fix::Repeated(id) => match repeated.iter_mut().find(|r| r.0 == id) {
+                    Some(r) => r.1.push(fresh),
+                    None => repeated.push((id, vec![fresh], *i)),
+                },
             }
         }
-        self.live = seen;
-        if !bad.is_empty() {
-            self.push(EventKind::LateStamp { count: bad.len() });
+        let mut retired: Vec<Tombstone> = Vec::new();
+        for (id, candidates, first) in &repeated {
+            let p = &old.paras[*first];
+            // Copies that disagree: no text may claim the id back, or order would pick the original.
+            let agree = old.paras.iter().filter(|q| q.id == Some(*id)).all(|q| q.text == p.text);
+            retired.push(Tombstone {
+                id: *id,
+                fingerprint: if agree { Fingerprint::of(&p.text) } else { Fingerprint::unknown() },
+                reason: Retirement::Ambiguous,
+                prev: first.checked_sub(1).and_then(|k| old.paras[k].id),
+                next: old.paras.get(first + 1).and_then(|q| q.id),
+                text_len: if agree { p.text.len() } else { 0 },
+                seq: 0,
+            });
+            self.ambiguities.push(Ambiguity { old: Some(*id), candidates: candidates.clone() });
+            ev.push(EventKind::Ambiguous { old: Some(*id), candidates: candidates.clone() });
+        }
+        let repeated_ids: IdSet = repeated.iter().map(|r| r.0).collect();
+        let mut lost: Vec<BlockId> = self.live.iter().copied().filter(|id| !kept.contains(id) && !repeated_ids.contains(id)).collect();
+        lost.sort();
+        for id in lost {
+            ev.push(EventKind::Deleted { id });
+            retired.push(Tombstone {
+                id,
+                fingerprint: Fingerprint::unknown(),
+                reason: Retirement::Deleted,
+                prev: None,
+                next: None,
+                text_len: 0,
+                seq: 0,
+            });
+        }
+        for &id in &revived {
+            ev.push(EventKind::Revived { id, how: Revival::Fingerprint });
+            self.unretire(id);
+        }
+
+        // `new` carries the old ids too: it follows the repair, or forgets an id that was replaced.
+        let replaced: IdSet = repairs.iter().filter_map(|r| r.1).collect();
+        // Undo, redo and remote scripts carry authoritative ids: only a command's copy follows the repair.
+        let follows = cause == Cause::Command;
+        let at: HashMap<usize, (Option<BlockId>, BlockId)> = if follows && new.paras.len() == old.paras.len() {
+            repairs.iter().map(|&(i, prior, fresh)| (i, (prior, fresh))).collect()
+        } else {
+            HashMap::new()
+        };
+        for (k, p) in new.paras.iter_mut().enumerate() {
+            match (p.id, at.get(&k)) {
+                (id, Some(&(prior, fresh))) if id == prior => p.id = Some(fresh),
+                (Some(id), _) if follows && replaced.contains(&id) => p.id = None,
+                _ => {}
+            }
+        }
+        for &(i, _, fresh) in &repairs {
+            old.paras[i].id = Some(fresh);
+        }
+
+        self.live.clear();
+        self.live.extend(old.paras.iter().filter_map(|p| p.id));
+        if !repairs.is_empty() {
+            self.push(EventKind::LateStamp { count: repairs.len() });
+        }
+        for kind in ev {
+            self.push(kind);
+        }
+        for mut t in retired {
+            t.seq = self.events.len() as u64;
+            self.retire(t);
         }
     }
 

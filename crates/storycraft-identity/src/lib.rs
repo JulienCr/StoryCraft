@@ -18,13 +18,13 @@ pub use reconcile::{
     decode_saved_signature, encode_saved_signature, normalize, reconcile,
 };
 
-use ids::{IdMap, IdSet};
+use ids::{IdMap, IdSet, LiveIds};
 
 /// The identity state of one open document.
 pub struct Identity {
     id_gen: Box<dyn IdGen>,
     /// The ids of the script as of the last observation.
-    live: IdSet,
+    live: LiveIds,
     tombs: IdMap<Tombstone>,
     tombs_by_fingerprint: std::collections::HashMap<Fingerprint, Vec<BlockId>>,
     events: Vec<Event>,
@@ -46,7 +46,7 @@ impl Identity {
     pub fn with_gen(id_gen: Box<dyn IdGen>) -> Self {
         Identity {
             id_gen,
-            live: IdSet::default(),
+            live: LiveIds::default(),
             tombs: IdMap::default(),
             tombs_by_fingerprint: Default::default(),
             events: Vec::new(),
@@ -98,6 +98,12 @@ impl Identity {
             Some(old) => self.retire(Tombstone { fingerprint, seq, ..old }),
             None => self.retire(Tombstone { id, fingerprint, reason: Retirement::Deleted, prev: None, next: None, text_len: 0, seq }),
         }
+    }
+
+    /// Whether `script` carries exactly the ids the registry last saw. It holds after `open` and
+    /// after every `complete`; when it does not, the next `complete` repairs the script first.
+    pub fn observes(&self, script: &Script) -> bool {
+        self.live.matches(script.paras.iter().map(|p| p.id))
     }
 
     /// The journal since the document was opened.

@@ -40,6 +40,11 @@ impl Fingerprint {
         }
         Fingerprint(s)
     }
+    /// The fingerprint of a block whose text the registry never saw: no paragraph text hashes to it.
+    pub(crate) fn unknown() -> Self {
+        Fingerprint(format!("v1:{}", "0".repeat(64)))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -149,3 +154,106 @@ impl Hasher for IdHasher {
 
 pub(crate) type IdMap<V> = std::collections::HashMap<BlockId, V, BuildHasherDefault<IdHasher>>;
 pub(crate) type IdSet = std::collections::HashSet<BlockId, BuildHasherDefault<IdHasher>>;
+
+/// The ids of the script as of the last observation, with an order-independent digest of them.
+/// The digest is how a script edited behind the registry's back is noticed in one cheap pass.
+#[derive(Default)]
+pub(crate) struct LiveIds {
+    set: IdSet,
+    sum: (u64, u64),
+}
+
+fn mix64(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+fn digest_of(id: BlockId) -> (u64, u64) {
+    let (lo, hi) = (id.0 as u64, (id.0 >> 64) as u64);
+    let a = mix64(lo.wrapping_add(hi.wrapping_mul(0x9E37_79B9_7F4A_7C15)));
+    (a, mix64(a ^ hi))
+}
+
+fn add(a: (u64, u64), b: (u64, u64)) -> (u64, u64) {
+    (a.0.wrapping_add(b.0), a.1.wrapping_add(b.1))
+}
+
+impl LiveIds {
+    pub fn contains(&self, id: &BlockId) -> bool {
+        self.set.contains(id)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &BlockId> {
+        self.set.iter()
+    }
+
+    pub fn clear(&mut self) {
+        self.set.clear();
+        self.sum = (0, 0);
+    }
+
+    pub fn insert(&mut self, id: BlockId) -> bool {
+        let added = self.set.insert(id);
+        if added {
+            self.sum = add(self.sum, digest_of(id));
+        }
+        added
+    }
+
+    pub fn remove(&mut self, id: &BlockId) -> bool {
+        let removed = self.set.remove(id);
+        if removed {
+            let d = digest_of(*id);
+            self.sum = (self.sum.0.wrapping_sub(d.0), self.sum.1.wrapping_sub(d.1));
+        }
+        removed
+    }
+
+    pub fn extend(&mut self, ids: impl IntoIterator<Item = BlockId>) {
+        for id in ids {
+            self.insert(id);
+        }
+    }
+
+    /// Whether `ids` are, as a multiset, exactly the ids held: same count, same digest. A missing
+    /// id (`None`), a repeated id or an id swapped for another all make it false.
+    pub fn matches(&self, ids: impl Iterator<Item = Option<BlockId>>) -> bool {
+        let (mut n, mut sum) = (0usize, (0u64, 0u64));
+        for id in ids {
+            let Some(id) = id else { return false };
+            n += 1;
+            sum = add(sum, digest_of(id));
+        }
+        n == self.set.len() && sum == self.sum
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(v: &[u128]) -> Vec<Option<BlockId>> {
+        v.iter().map(|&n| Some(BlockId(n))).collect()
+    }
+
+    #[test]
+    fn the_digest_follows_every_mutation() {
+        let mut live = LiveIds::default();
+        assert!(live.matches(ids(&[]).into_iter()));
+        assert!(live.insert(BlockId(1)));
+        assert!(!live.insert(BlockId(1)), "a second insert changes nothing");
+        assert!(live.matches(ids(&[1]).into_iter()));
+        live.extend([BlockId(2), BlockId(3), BlockId(2)]);
+        assert!(live.matches(ids(&[3, 1, 2]).into_iter()), "order does not matter");
+        assert!(live.remove(&BlockId(2)));
+        assert!(!live.remove(&BlockId(2)), "a second remove changes nothing");
+        assert!(live.matches(ids(&[1, 3]).into_iter()));
+        assert!(!live.matches(ids(&[1, 1]).into_iter()) && !live.matches(ids(&[1, 2]).into_iter()));
+        assert!(!live.matches([Some(BlockId(1)), None].into_iter()));
+        live.clear();
+        assert!(live.matches(ids(&[]).into_iter()));
+        live.insert(BlockId(9));
+        assert!(live.matches(ids(&[9]).into_iter()));
+    }
+}
