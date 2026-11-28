@@ -8,6 +8,10 @@ description = "ScriptCraft egui front end (Final Draft-style page view, navigato
 [lints]
 workspace = true
 
+[features]
+# Recording of `ScriptApp::run` calls for the palette tests; never on in a shipped build.
+test-hooks = []
+
 [dependencies]
 scriptcraft-geom = { workspace = true }
 scriptcraft-doc = { workspace = true }
@@ -29,5 +33,6 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = { workspace = true }
 
 [dev-dependencies]
+scriptcraft-ui-egui = { path = ".", features = ["test-hooks"] }
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }
 serde_json = { workspace = true }

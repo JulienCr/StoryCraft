@@ -269,6 +269,22 @@ fn build_items(app: &ScriptApp) -> Vec<Item> {
     items
 }
 
+/// `text` cut with an ellipsis to fit `width` points; empty when there is no room at all.
+fn elide(painter: &egui::Painter, text: &str, font: &egui::FontId, width: f32) -> String {
+    let fits = |t: &str| painter.layout_no_wrap(t.to_string(), font.clone(), egui::Color32::WHITE).size().x <= width;
+    if fits(text) {
+        return text.to_string();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    while chars.pop().is_some() {
+        let cut: String = chars.iter().collect::<String>() + "…";
+        if fits(&cut) {
+            return cut;
+        }
+    }
+    String::new()
+}
+
 /// What choosing each entry would run now: `(menu path, command id, params, enabled)`.
 pub fn commands(app: &ScriptApp) -> Vec<(String, &'static str, Value, bool)> {
     build_items(app).into_iter().map(|i| (i.path, i.id, i.params, i.disabled.is_none())).collect()
@@ -362,9 +378,14 @@ pub fn show(app: &mut ScriptApp, ctx: &egui::Context) {
                 let small = egui::TextStyle::Small.resolve(ui.style());
                 let at = rect.left_center() + vec2(8.0, 0.0);
                 let label = ui.painter().text(at, Align2::LEFT_CENTER, &it.label, font, main);
-                let path_at = egui::pos2(label.right() + 12.0, rect.center().y);
-                ui.painter().text(path_at, Align2::LEFT_CENTER, &it.path, small.clone(), weak);
-                ui.painter().text(rect.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, &it.shortcut, small, weak);
+                let side = match (pos == selected, it.disabled.is_some()) {
+                    (true, _) => main.gamma_multiply(0.8),
+                    (false, _) => weak,
+                };
+                let keys = ui.painter().text(rect.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, &it.shortcut, small.clone(), side);
+                let room = keys.left() - label.right() - 24.0;
+                let path = elide(ui.painter(), &it.path, &small, room);
+                ui.painter().text(egui::pos2(label.right() + 12.0, rect.center().y), Align2::LEFT_CENTER, path, small, side);
             }
         });
     });

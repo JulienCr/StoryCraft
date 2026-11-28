@@ -3154,6 +3154,7 @@ dependencies = [
  "scriptcraft-geom",
  "scriptcraft-layout",
  "scriptcraft-spell",
+ "scriptcraft-ui-egui",
  "serde",
  "serde_json",
 ]

@@ -208,7 +208,9 @@ fn click_menu_path(h: &mut Window, path: &str) -> bool {
         {
             let matches = |l: &str| {
                 l.strip_prefix(name).is_some_and(|rest| {
-                    rest.is_empty() || rest.strip_prefix(' ').is_some_and(|k| !k.contains(' ') && k.contains(['+', '⌘', '⌥', '⇧', '⏵']))
+                    name == "Undo" && l.starts_with("Undo ")
+                        || rest.is_empty()
+                        || rest.strip_prefix(' ').is_some_and(|k| !k.contains(' ') && k.contains(['+', '⌘', '⌥', '⇧', '⏵']))
                 })
             };
             let nodes: Vec<_> = h.root().children_recursive().filter(|n| n.accesskit_node().label().is_some_and(|l| matches(&l))).collect();
@@ -220,31 +222,70 @@ fn click_menu_path(h: &mut Window, path: &str) -> bool {
     true
 }
 
-fn english_window() -> Window {
+/// The sample script with everything the menus gate on: tracked changes, a note, an alternate
+/// line, undo and redo history, locked pages. The bookmark and omitted-scene items swap places in
+/// the menu by state, so those two are set up only for the entry that needs them.
+fn prepared_window(path: &str) -> Window {
     let mut app = ScriptApp::new(Session::sample());
     app.dialogs = false;
     app.canvas.blink = false;
     let mut h = harness(app);
     step(&mut h, 4);
+    let app = h.state_mut();
+    let dialogue = app.session.script.paras.iter().position(|p| p.element == scriptcraft_doc::Element::Dialogue).unwrap();
+    // The caret goes where Dual Dialogue is allowed: a cue right after another dialogue block.
+    let paras = &app.session.script.paras;
+    let second = (1..paras.len()).find(|k| {
+        paras[*k].element == scriptcraft_doc::Element::Character
+            && matches!(paras[k - 1].element, scriptcraft_doc::Element::Dialogue | scriptcraft_doc::Element::Parenthetical)
+    });
+    let second = second.expect("the sample has two consecutive dialogue blocks");
+    let mut run = |id: &str, params: serde_json::Value| app.execute(id, params).unwrap_or_else(|e| panic!("{id}: {e}"));
+    run("caret.set", json!({"para": 0, "off": 0}));
+    run("track.toggle", json!({"on": true}));
+    run("text.insert", json!({"text": "one "}));
+    run("caret.set", json!({"para": dialogue, "off": 0}));
+    run("note.add", json!({"text": "a note"}));
+    run("alt.add", json!({"text": "another way to say it"}));
+    run("page.lock", json!({}));
+    run("caret.set", json!({"para": 0, "off": 0}));
+    run("bookmark.add", json!({}));
+    run("caret.set", json!({"para": dialogue, "off": 0}));
+    if path.ends_with("Remove Bookmark") {
+        run("bookmark.add", json!({}));
+    }
+    if path.ends_with("Restore Omitted Scene") {
+        run("scene.omit", json!({}));
+    }
+    run("scene.numberAll", json!({}));
+    run("edit.undo", json!({}));
+    let caret = if path.ends_with("Dual Dialogue") { second } else { dialogue };
+    run("caret.set", json!({"para": caret, "off": 0}));
+    step(&mut h, 3);
     h
 }
 
 /// Menu items that call a handler directly instead of `ScriptApp::run`; the palette runs the
 /// `ui.*` command that wraps the same handler.
-const DIRECT: &[&str] = &["Tools › Script Notes › Add Script Note…"];
+const DIRECT: &str = "Tools › Script Notes › Add Script Note…";
 
 /// Every palette entry runs exactly the `(command, params)` its menu item runs.
 #[test]
 fn each_entry_dispatches_what_its_menu_item_dispatches() {
-    let n = scriptcraft_ui_egui::palette::commands(english_window().state()).len();
+    let paths: Vec<String> = scriptcraft_ui_egui::palette::commands(prepared_window("").state()).into_iter().map(|c| c.0).collect();
     let (mut compared, mut skipped) = (0, Vec::new());
-    for i in 0..n {
-        let mut h = english_window();
+    for (i, path) in paths.iter().enumerate() {
+        let mut h = prepared_window(path);
         let (path, id, params, enabled) = scriptcraft_ui_egui::palette::commands(h.state()).swap_remove(i);
         h.state_mut().run_log = Some(Vec::new());
         let shown = click_menu_path(&mut h, &path);
         let log = h.state_mut().run_log.take().unwrap_or_default();
-        if log.is_empty() && DIRECT.contains(&path.as_str()) {
+        if path == DIRECT {
+            assert_eq!(id, "ui.addNote");
+            assert!(h.state().note_editor.is_some(), "the menu opened the note editor");
+            let mut p = prepared_window(&path);
+            p.state_mut().run(id, params);
+            assert!(p.state().note_editor.is_some(), "the palette command opens the same editor");
             continue;
         }
         if log.is_empty() {
@@ -255,6 +296,6 @@ fn each_entry_dispatches_what_its_menu_item_dispatches() {
         assert_eq!(log.last(), Some(&(id.to_string(), params)), "`{path}`: the menu ran something else");
         compared += 1;
     }
-    assert!(compared > 70, "only {compared} entries compared; skipped: {skipped:?}");
-    eprintln!("skipped: {skipped:?}");
+    assert_eq!(skipped, ["File › Close Project"], "only the entry that needs an open project may be skipped");
+    assert!(compared > 90, "only {compared} entries compared");
 }

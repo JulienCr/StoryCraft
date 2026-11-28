@@ -235,6 +235,8 @@ pub struct ScriptApp {
     /// The Ctrl+K command palette.
     pub palette: palette::Palette,
     /// Every `(command, params)` that [`ScriptApp::run`] received, when a test turns recording on.
+    #[cfg(feature = "test-hooks")]
+    #[doc(hidden)]
     pub run_log: Option<Vec<(String, Value)>>,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,
@@ -311,6 +313,7 @@ impl ScriptApp {
             fountain: fountain_dialogs::State::default(),
             project_ui: project_ui::State::default(),
             palette: palette::Palette::default(),
+            #[cfg(feature = "test-hooks")]
             run_log: None,
             dialog_buttons: Vec::new(),
             host: None,
@@ -648,6 +651,7 @@ impl ScriptApp {
 
     /// Run and ignore the result (menus, buttons).
     pub fn run(&mut self, id: &str, params: Value) {
+        #[cfg(feature = "test-hooks")]
         if let Some(log) = &mut self.run_log {
             log.push((id.to_string(), params.clone()));
         }
