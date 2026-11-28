@@ -380,6 +380,30 @@ mod tests {
     }
 
     #[test]
+    fn panel_widths_and_tabs_are_clamped_at_their_edges() {
+        let with = |navigator_width: f64, inspector_width: f64, tab: u8| {
+            Prefs {
+                layout: Layout { navigator_width, inspector_width, navigator_tab: tab, inspector_tab: tab, ..Default::default() },
+                ..Default::default()
+            }
+            .sanitized()
+            .layout
+        };
+        let l = with(180.0, 520.0, 3);
+        assert_eq!((l.navigator_width, l.inspector_width, l.navigator_tab, l.inspector_tab), (180.0, 520.0, 3, 3), "the limits are kept");
+        let l = with(179.0, 521.0, 4);
+        assert_eq!(
+            (l.navigator_width, l.inspector_width, l.navigator_tab, l.inspector_tab),
+            (180.0, 520.0, 3, 3),
+            "one past the limits is pulled back"
+        );
+        let l = with(f64::NAN, f64::INFINITY, 0);
+        assert_eq!((l.navigator_width, l.inspector_width), (240.0, 290.0), "a width that is not a number falls back to the default");
+        assert_eq!(Prefs::default().layout, Layout::default());
+        assert!(Layout::default().navigator_open && Layout::default().inspector_open);
+    }
+
+    #[test]
     fn prefs_recovery_backups() {
         let dir = tmp("state");
         let folders = scriptcraft_control_key::Folders {

@@ -383,3 +383,32 @@ pub fn remember_width(stored: &mut f64, width: f32) {
         *stored = w.clamp(*crate::persist::PANEL_WIDTH.start(), *crate::persist::PANEL_WIDTH.end());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panel_width_is_remembered_to_the_pixel_and_kept_in_range() {
+        let mut w = 290.0;
+        remember_width(&mut w, 290.4);
+        assert_eq!(w, 290.0, "less than a pixel of drift is not a change");
+        remember_width(&mut w, 291.0);
+        assert_eq!(w, 291.0);
+        remember_width(&mut w, 179.0);
+        assert_eq!(w, 180.0, "min - 1");
+        remember_width(&mut w, 521.0);
+        assert_eq!(w, 520.0, "max + 1");
+        remember_width(&mut w, f32::NAN);
+        assert_eq!(w, 520.0, "NaN is ignored");
+    }
+
+    #[test]
+    fn mode_ids_round_trip_and_unknown_ones_are_refused() {
+        for m in Mode::ALL {
+            assert_eq!(Mode::parse(m.id()), Some(m));
+        }
+        assert_eq!(Mode::parse("page"), None);
+        assert_eq!(Mode::parse(""), None);
+    }
+}
