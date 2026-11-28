@@ -348,6 +348,16 @@ fn paint_cells(p: &egui::Painter, origin: Pos2, z: f32, text: &str, st: scriptcr
     }
 }
 
+/// Paint a line's display-only suffix on the cell right after its text; `page_min` is the page's top-left.
+fn paint_suffix(p: &egui::Painter, page_min: Pos2, z: f32, line: &scriptcraft_layout::Line, color: Color32) {
+    if line.suffix.is_empty() {
+        return;
+    }
+    let x = line.x + line.text.chars().count() as f32 * CHAR_W;
+    let pos = page_min + vec2(x * z, line.y * z + 0.5 * z);
+    paint_cells(p, pos, z, &line.suffix, scriptcraft_doc::Style::PLAIN, color);
+}
+
 fn paint_page(ui: &Ui, app: &ScriptApp, l: &Layout, i: usize, pr: Rect, bad: &[(usize, usize, usize)]) {
     let lang = app.prefs.appearance.language;
     let t = app.tokens();
@@ -404,11 +414,7 @@ fn paint_page(ui: &Ui, app: &ScriptApp, l: &Layout, i: usize, pr: Rect, bad: &[(
                 }
             }
         }
-        if !line.suffix.is_empty() {
-            let x = line.x + line.text.chars().count() as f32 * CHAR_W;
-            let pos = pr.min + vec2(x * z, line.y * z + 0.5 * z);
-            paint_cells(p, pos, z, &line.suffix, scriptcraft_doc::Style::PLAIN, t.ink_soft);
-        }
+        paint_suffix(p, pr.min, z, line, t.ink_soft);
     }
     if page.title_page && !app.session.speed {
         p.text(
@@ -674,14 +680,21 @@ mod emoji_tests {
     use super::*;
 
     fn text_x(text: &str, z: f32) -> Vec<(String, f32)> {
+        painted(|p| paint_cells(p, pos2(10.0, 10.0), z, text, scriptcraft_doc::Style::PLAIN, Color32::BLACK))
+    }
+
+    fn painted(paint: impl FnOnce(&egui::Painter)) -> Vec<(String, f32)> {
         let ctx = egui::Context::default();
         let mut fonts = egui::FontDefinitions::default();
         fonts.font_data.insert("courier-badi".into(), std::sync::Arc::new(egui::FontData::from_static(scriptcraft_fonts::REGULAR)));
         fonts.families.insert(FontFamily::Name("courier".into()), vec!["courier-badi".into()]);
         crate::theme::add_emoji_fallback(&mut fonts);
         ctx.set_fonts(fonts);
+        let mut paint = Some(paint);
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            paint_cells(ui.painter(), pos2(10.0, 10.0), z, text, scriptcraft_doc::Style::PLAIN, Color32::BLACK);
+            if let Some(f) = paint.take() {
+                f(ui.painter());
+            }
         });
         out.textures_delta.clear();
         let mut found = Vec::new();
@@ -691,6 +704,27 @@ mod emoji_tests {
             }
         }
         found
+    }
+
+    #[test]
+    fn suffix_is_painted_on_the_cell_after_the_text() {
+        let line = Line {
+            kind: LineKind::Body,
+            element: None,
+            x: 108.0,
+            y: 200.0,
+            text: "ANNA".into(),
+            suffix: " (CONT'D)".into(),
+            spans: Vec::new(),
+            para: None,
+            start: 0,
+            end: 4,
+        };
+        for z in [1.0, 2.0] {
+            let xs = painted(|p| paint_suffix(p, pos2(50.0, 30.0), z, &line, Color32::BLACK));
+            let at = xs.iter().find(|(t, _)| t == " (CONT'D)").map(|(_, x)| *x);
+            assert_eq!(at, Some(50.0 + (108.0 + 4.0 * CHAR_W) * z));
+        }
     }
 
     #[test]

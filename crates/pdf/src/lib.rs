@@ -89,6 +89,14 @@ fn draws(x: f32, baseline: f32, text: &str) -> Vec<Draw<'_>> {
         .collect()
 }
 
+/// Draw calls for a line's display-only suffix, which starts on the cell right after its text.
+fn suffix_draws(line: &scriptcraft_layout::Line) -> Vec<Draw<'_>> {
+    if line.suffix.trim().is_empty() {
+        return Vec::new();
+    }
+    draws(line.x + line.text.chars().count() as f32 * CHAR_W, line.baseline(), &line.suffix)
+}
+
 /// Export an existing layout of `script`.
 pub fn export_layout(script: &Script, l: &Layout) -> Result<Vec<u8>, PdfError> {
     export_pages(script, l, &(0..l.pages.len()).collect::<Vec<_>>())
@@ -143,12 +151,9 @@ pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<
                     }
                 }
             }
-            if !line.suffix.trim().is_empty() {
-                let x = line.x + line.text.chars().count() as f32 * CHAR_W;
-                for d in draws(x, line.baseline(), &line.suffix) {
-                    let f = if d.emoji { emoji.clone() } else { face(Style::PLAIN) };
-                    surface.draw_text(Point::from_xy(d.x, d.y), f, d.size, d.text, false, TextDirection::Auto);
-                }
+            for d in suffix_draws(line) {
+                let f = if d.emoji { emoji.clone() } else { face(Style::PLAIN) };
+                surface.draw_text(Point::from_xy(d.x, d.y), f, d.size, d.text, false, TextDirection::Auto);
             }
         }
         surface.finish();
@@ -211,6 +216,26 @@ mod tests {
         // ZWJ and VS16 take a cell and draw nothing.
         let j = draws(0.0, 0.0, "\u{2764}\u{FE0F}b");
         assert_eq!(j.iter().map(|d| (d.text, d.x)).collect::<Vec<_>>(), [("\u{2764}", j[0].x), ("b", 2.0 * CHAR_W)]);
+    }
+
+    #[test]
+    fn suffix_is_drawn_on_the_cell_after_the_text() {
+        let line = scriptcraft_layout::Line {
+            kind: scriptcraft_layout::LineKind::Body,
+            element: None,
+            x: 108.0,
+            y: 200.0,
+            text: "ANNA".into(),
+            suffix: " (CONT'D)".into(),
+            spans: Vec::new(),
+            para: None,
+            start: 0,
+            end: 4,
+        };
+        let d = suffix_draws(&line);
+        assert_eq!(d.len(), 1);
+        assert_eq!((d[0].text, d[0].x, d[0].y), (" (CONT'D)", 108.0 + 4.0 * CHAR_W, line.baseline()));
+        assert!(suffix_draws(&scriptcraft_layout::Line { suffix: String::new(), ..line }).is_empty());
     }
 
     #[test]
