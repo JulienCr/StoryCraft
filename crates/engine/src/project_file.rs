@@ -21,45 +21,23 @@ use storycraft_project::{
 
 mod review;
 mod scene_sheet;
+mod settings;
 use review::{Decision, Plan as ReviewPlan, Retire, Review};
 pub use review::{T_CORRESPONDENCE, T_REVIEW};
 pub(crate) use scene_sheet::set_sheet as set_scene_sheet;
 pub use scene_sheet::{SceneSheet, T_SCENE_SHEET};
+use settings::{apply_stored_settings, settings_row};
 
 use crate::fountain_file::{Mode, Pending, Plan, SaveOpts, Source, Stop, failed, open_error, pend, plan_from_source, plan_new_file};
 use crate::fountain_file::{open_result, refresh_source, requested_encoding, same_path, warnings_status};
 use crate::{CmdError, CmdResult, Session, SideEffect, p};
 
-/// Author side table of per-document settings: the row id is the doc id, the value `{"spellLang": "en"}`.
+/// Author side table of per-document settings: the row id is the doc id (see `settings` for the value).
 pub const T_DOC_SETTINGS: &str = "doc_settings";
 
-/// The `doc_settings` row that `script` calls for (none when it keeps the defaults).
-fn settings_row(script: &Script) -> Option<Value> {
-    let st = &script.settings;
-    let mut row = serde_json::Map::new();
-    if !st.spell_lang.is_empty() {
-        row.insert("spellLang".into(), json!(st.spell_lang));
-    }
-    if let Some(style) = st.theatre {
-        row.insert("theatre".into(), json!(style.id()));
-    }
-    (!row.is_empty()).then_some(Value::Object(row))
-}
-
-/// Put what a `doc_settings` row holds into `settings`: the spelling language (none when absent
-/// or unsupported) and the theatre profile, whose paper and formats are derived from its style.
-fn apply_stored_settings(settings: &mut scriptcraft_doc::Settings, row: Option<Value>) {
-    let get = |key: &str| row.as_ref().and_then(|r| r.get(key)).and_then(Value::as_str).unwrap_or("");
-    settings.spell_lang = crate::cmd::spell::normalize_lang(get("spellLang")).unwrap_or("").to_string();
-    settings.theatre = scriptcraft_doc::TheatreStyle::parse(get("theatre"));
-    if settings.theatre.is_some() {
-        scriptcraft_doc::Template::TheatreFr.apply(settings);
-    }
-}
-
-/// What a `.fountain` file cannot keep of `script`; the project stores the spelling language and the theatre profile itself.
-fn project_native(script: &Script) -> NativeFields {
-    NativeFields { spell_lang: false, theatre: false, ..native_fields(script) }
+/// What a `.fountain` file cannot keep of `script` and the project does not store itself: the project keeps the settings, the spelling language and the theatre profile.
+pub(crate) fn project_native(script: &Script) -> NativeFields {
+    NativeFields { settings_customized: false, spell_lang: false, theatre: false, ..native_fields(script) }
 }
 
 /// Seconds between two rotating copies of the previous text (ADR-003 section 13).

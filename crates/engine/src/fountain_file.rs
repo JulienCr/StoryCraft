@@ -696,9 +696,8 @@ fn choose_mode(s: &mut Session, target: &Path, v: &Value) -> Result<Mode, CmdErr
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn plan_new_file(s: &mut Session, target: &Path, original: &Path, v: &Value) -> Result<(Vec<u8>, Encoding), CmdError> {
     let opts = SaveOpts::from(v)?;
-    // The new file belongs to a project, which keeps the spelling language and the theatre profile in its own store.
-    let mut native = native_fields(&s.script);
-    (native.spell_lang, native.theatre) = (false, false);
+    // The new file belongs to a project, which keeps the settings in its own store.
+    let native = crate::project_file::project_native(&s.script);
     if !native.is_empty() && !opts.allow_native {
         return Err(pend(s, Pending::NativeFields { path: target.to_path_buf(), native }));
     }
