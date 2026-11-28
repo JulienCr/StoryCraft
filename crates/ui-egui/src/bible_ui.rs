@@ -201,11 +201,13 @@ mod native {
         format!("{prefix}-{now:x}-{:x}", COUNTER.fetch_add(1, Ordering::Relaxed))
     }
 
-    /// The patches of one action, run as one undo step. `false` when the bible or the engine refused:
-    /// the reason is then shown on the sheet.
-    pub(crate) fn act(app: &mut ScriptApp, patches: Result<Vec<SidePatch>, BibleError>, select: Option<EntityRef>) -> bool {
+    /// Plan one action on the live bible and run it as one undo step. A field being typed in is written
+    /// first, so the plan sees it. `false` when the bible or the engine refused: the sheet says why.
+    pub(crate) fn act(app: &mut ScriptApp, plan: impl FnOnce(&Bible) -> Result<Vec<SidePatch>, BibleError>, select: Option<EntityRef>) -> bool {
+        flush_drafts(app);
+        let Some(bible) = loaded(app) else { return false };
         let lang = app.prefs.appearance.language;
-        let patches = match patches {
+        let patches = match plan(&bible) {
             Ok(p) => p,
             Err(e) => {
                 app.bible_ui.notice = Some(refusal(lang, &e));
@@ -248,10 +250,9 @@ mod native {
     }
 
     /// The only place a [`HumanConfirmation`] is built: the click on « Confirmer au canon ».
-    pub(crate) fn promote_to_canon(app: &mut ScriptApp, bible: &Bible, kind: EntryKind, id: &str) {
-        let author = app.session.script.title.get("author").map(str::trim).filter(|a| !a.is_empty()).unwrap_or("author");
-        let patches = HumanConfirmation::by(author).and_then(|by| bible.promote(kind, id, &by));
-        act(app, patches, None);
+    pub(crate) fn promote_to_canon(app: &mut ScriptApp, kind: EntryKind, id: &str) {
+        let author = app.session.script.title.get("author").map(str::trim).filter(|a| !a.is_empty()).unwrap_or("author").to_string();
+        act(app, |bible| HumanConfirmation::by(author).and_then(|by| bible.promote(kind, id, &by)), None);
     }
 
     /// The label and look of a status: Canon is solid, anything else waits for the author and is dashed.

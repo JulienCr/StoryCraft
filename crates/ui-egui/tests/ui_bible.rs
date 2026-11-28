@@ -366,3 +366,221 @@ fn open_writing(h: &mut Window) {
     h.state_mut().execute("ui.mode", json!({"mode": "writing"})).unwrap();
     step(h, 3);
 }
+
+/// Make a character through the creation form; its sheet is then on screen.
+fn new_character(h: &mut Window, name: &str) {
+    open_bible(h);
+    h.state_mut().nav_tab = 1;
+    step(h, 3);
+    click(h, "+ Character");
+    type_into(h, "Name", name);
+    click(h, "Create");
+}
+
+/// Run a bible action planned from the live bible, as one `bible.apply`.
+fn apply(h: &mut Window, plan: impl FnOnce(&storycraft_bible::Bible) -> storycraft_bible::Result<Vec<storycraft_project::SidePatch>>) {
+    let patches = plan(&live_bible(h)).unwrap();
+    h.state_mut().execute("bible.apply", json!({"patches": patches})).unwrap();
+    step(h, 3);
+}
+
+fn live_bible(h: &Window) -> storycraft_bible::Bible {
+    h.state().session.bible().unwrap().unwrap()
+}
+
+#[test]
+fn identity_fields_are_written_when_they_lose_the_keyboard_as_one_undo_step() {
+    let dir = scratch("identity");
+    let (mut h, _) = project_window(&dir, Language::English);
+    new_character(&mut h, "Camille");
+    type_into(&mut h, "Who this character is", "Une pianiste.");
+    assert_eq!(live_bible(&h).resolve_name("Camille").unwrap().description, "", "still being typed");
+    click(&mut h, "Delete");
+    assert!(names(&h).is_empty(), "the click elsewhere first wrote the field, then deleted the sheet");
+    undo(&mut h);
+    assert_eq!(live_bible(&h).resolve_name("Camille").unwrap().description, "Une pianiste.", "the description was its own step");
+    undo(&mut h);
+    assert_eq!(live_bible(&h).resolve_name("Camille").unwrap().description, "");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_deleted_place_stays_restorable_after_a_reopen() {
+    let dir = scratch("deleted");
+    let (mut h, root) = project_window(&dir, Language::English);
+    open_bible(&mut h);
+    h.state_mut().nav_tab = 1;
+    step(&mut h, 3);
+    click(&mut h, "+ Place");
+    type_into(&mut h, "Name", "Le jardin");
+    click(&mut h, "Create");
+    click(&mut h, "Delete");
+    assert_eq!(live_bible(&h).locations().count(), 0);
+    h.state_mut().execute("file.save", json!({})).unwrap();
+    h.state_mut().execute("ui.closeProject", json!({})).unwrap();
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap()})).unwrap();
+    open_bible(&mut h);
+    h.state_mut().nav_tab = 1;
+    step(&mut h, 3);
+    click(&mut h, "DELETED (1)");
+    click(&mut h, "Restore");
+    assert_eq!(live_bible(&h).locations().map(|l| l.name.clone()).collect::<Vec<_>>(), ["Le jardin"]);
+    assert!(h.query_by_label("DELETED (1)").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_dangling_source_and_a_broken_row_are_listed_in_the_bible_view() {
+    let dir = scratch("problems");
+    let (mut h, _) = project_window(&dir, Language::English);
+    new_character(&mut h, "Camille");
+    let fact = storycraft_bible::Fact::new("f-1", EntityRef::character(live_bible(&h).resolve_name("Camille").unwrap().id.clone()), "eyes", "green");
+    let mut fact = fact;
+    fact.source.scene = Some(storycraft_bible::SceneRef("gone-scene".into()));
+    apply(&mut h, |b| b.create_fact(fact));
+    h.get_by_label_contains("points at a scene that is no longer in the script");
+    h.get_by_label("To check (1)");
+    // A relation to a character who was deleted afterwards is a broken row the bible reports too.
+    new_character(&mut h, "Marc");
+    let ids: Vec<String> = live_bible(&h).characters().map(|c| c.id.clone()).collect();
+    let relation = storycraft_bible::Relation::new("r-1", EntityRef::character(&ids[0]), EntityRef::character(&ids[1]), "knows");
+    apply(&mut h, |b| b.create_relation(relation));
+    h.get_all_by_label("Delete").next().expect("the sheet's own button comes first").click();
+    step(&mut h, 3);
+    h.get_by_label("To check (2)");
+    h.get_by_label_contains("relation r-1 points at");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn episode_sheets_are_shown_on_the_shared_sheet_and_a_rename_reports_the_one_it_leaves() {
+    let dir = scratch("episodes");
+    let (mut h, _) = project_window(&dir, Language::English);
+    new_character(&mut h, "Rose");
+    let rose = live_bible(&h).resolve_name("Rose").unwrap().id.clone();
+    apply(&mut h, |b| b.override_character(&rose, "ep-2", "c-rose-ep2", |c| c.name = "La Baronne".into()));
+    h.get_by_label("Episode sheets");
+    h.get_by_label_contains("ep-2 · La Baronne · Has its own name");
+    click(&mut h, "Rename…");
+    type_focused(&mut h, "Camille");
+    h.get_by_label("Episode sheets left as they are");
+    h.get_by_label("La Baronne (episode ep-2) keeps its own name.");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_rename_to_a_name_another_character_holds_is_refused_in_the_dialog() {
+    let dir = scratch("taken");
+    let (mut h, _) = project_window(&dir, Language::English);
+    new_character(&mut h, "Rose");
+    new_character(&mut h, "Marc");
+    h.state_mut().nav_tab = 1;
+    step(&mut h, 3);
+    h.get_by_label("Rose").click();
+    step(&mut h, 3);
+    click(&mut h, "Rename…");
+    type_focused(&mut h, "Marc");
+    h.get_by_label_contains("already belongs to another character");
+    assert!(h.get_by_label("Rename").accesskit_node().is_disabled(), "nothing can be applied");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn without_a_project_the_characters_tab_keeps_listing_the_script_cues() {
+    let dir = scratch("cues");
+    let file = dir.join("plain.fountain");
+    std::fs::write(&file, SCRIPT).unwrap();
+    let mut h = harness(app_in(&dir, Language::English), egui::vec2(1280.0, 800.0));
+    step(&mut h, 4);
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    h.state_mut().nav_tab = 1;
+    h.state_mut().inspector_tab = 1;
+    step(&mut h, 3);
+    h.get_by_label("ROSE");
+    h.get_by_label("The bible needs a project");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const COMTESSE_SCRIPT: &str = "INT. LE JARDIN - JOUR\n\nUn jardin à la française. La Comtesse s'évente sur un banc de pierre ; on dirait que la comtesse a trop chaud.\n\nLA COMTESSE\nQuelle chaleur, mon cher Armand !\n\nARMAND\nMadame la Comtesse, vous êtes en avance.\n\nLA COMTESSE\nJe suis toujours en avance sur mes regrets.\n\nINT. LE SALON - JOUR\n\nJuliette apporte un plateau. La Comtesse se tait.\n\nJULIETTE\nMadame désire autre chose ?\n\nINT. LA CAVE - NUIT\n\nArmand descend l'escalier.\n";
+
+/// A French window over a project whose bible holds the mock-up's cast, built with the bible's own operations.
+fn comtesse_window(dir: &Path, size: egui::Vec2) -> Window {
+    use storycraft_bible::{Character, Fact, Location, Relation, Source, Standing};
+    let file = dir.join("bal.fountain");
+    std::fs::write(&file, COMTESSE_SCRIPT).unwrap();
+    let mut h = harness(app_in(dir, Language::French), size);
+    step(&mut h, 4);
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    h.state_mut().execute("ui.createProject", json!({"path": dir.join("Bal.storycraft").to_str().unwrap()})).unwrap();
+    let scene = |h: &Window, i| storycraft_bible::scene_ref_of(&h.state().session.script, i);
+    let (first, second) = (scene(&h, 0), scene(&h, 1));
+    let apply = |h: &mut Window, build: &dyn Fn(&storycraft_bible::Bible) -> Vec<storycraft_project::SidePatch>| {
+        let bible = h.state().session.bible().unwrap().unwrap();
+        h.state_mut().execute("bible.apply", json!({"patches": build(&bible)})).unwrap();
+    };
+    let mut comtesse = Character::new("c-comtesse", "La Comtesse");
+    comtesse.aliases = vec!["Madame de Valmont".into(), "Hélène".into(), "Comtesse".into()];
+    comtesse.description = "Maîtresse de maison, elle maîtrise les apparences.".into();
+    comtesse.arcs =
+        vec!["Acte I · Le masque : elle maîtrise les apparences".into(), "Acte II · La fissure : trois ans plus tard, elle perd le contrôle".into()];
+    for c in [comtesse, Character::new("c-armand", "Armand"), Character::new("c-juliette", "Juliette"), Character::new("c-comte", "Le Comte")] {
+        apply(&mut h, &|b| b.create_character(c.clone()).unwrap());
+    }
+    for (id, name) in [("l-jardin", "Le jardin"), ("l-salon", "Le salon"), ("l-cave", "La cave")] {
+        apply(&mut h, &|b| b.create_location(Location::new(id, name)).unwrap());
+    }
+    let me = EntityRef::character("c-comtesse");
+    for (id, predicate, value) in [("f-age", "Âge", "54 ans"), ("f-role", "Fonction", "Maîtresse de maison")] {
+        apply(&mut h, &|b| b.create_fact(Fact::new(id, me.clone(), predicate, value)).unwrap());
+    }
+    let relations = [
+        ("r-armand", "c-armand", "ancien amant", first, None, true),
+        ("r-juliette", "c-juliette", "servante et confidente", second, None, true),
+        ("r-comte", "c-comte", "mari disparu", None, Some("Note n° 3"), false),
+    ];
+    for (id, other, nature, scene, reference, canon) in relations {
+        let mut r = Relation::new(id, me.clone(), EntityRef::character(other), nature);
+        r.source = Source { scene, reference: reference.map(str::to_string), version: None };
+        if !canon {
+            r.standing = Standing { status: CanonStatus::Hypothesis, provenance: storycraft_bible::Provenance::Manual, confirmed_by: None };
+        }
+        apply(&mut h, &|b| b.create_relation(r.clone()).unwrap());
+    }
+    step(&mut h, 3);
+    h
+}
+
+/// `STORYCRAFT_SHOTS=<folder> cargo test -p scriptcraft-ui-egui --test ui_bible -- --ignored renders`
+#[test]
+#[ignore = "needs a GPU adapter; writes PNGs of the bible screens"]
+fn renders_the_bible_screenshots() {
+    let out = PathBuf::from(std::env::var("STORYCRAFT_SHOTS").expect("set STORYCRAFT_SHOTS to an output folder"));
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = scratch("render");
+    let mut h = comtesse_window(&dir, egui::vec2(1536.0, 960.0));
+    let shot = |h: &mut Window, name: &str| {
+        h.state_mut().set_status("");
+        step(h, 4);
+        h.render().expect("render").save(out.join(name)).expect("save");
+    };
+    h.state_mut().nav_tab = 1;
+    h.state_mut().inspector_tab = 1;
+    scriptcraft_ui_egui::bible_ui::open_sheet(h.state_mut(), EntityRef::character("c-comtesse"));
+    step(&mut h, 4);
+    shot(&mut h, "bible-01-fiche.png");
+
+    click(&mut h, "Renommer…");
+    type_focused(&mut h, "Madame de Valmont");
+    shot(&mut h, "bible-02-renommer.png");
+    click(&mut h, "Annuler");
+
+    open_writing(&mut h);
+    let cue = h.state().session.script.paras.iter().position(|p| p.element == Element::Character).unwrap();
+    h.state_mut().session.sel = Selection::caret(Pos::new(cue, 3));
+    shot(&mut h, "bible-03-inspecteur-personnage.png");
+
+    h.state_mut().execute("ui.theme.dark", json!({})).unwrap();
+    scriptcraft_ui_egui::bible_ui::open_sheet(h.state_mut(), EntityRef::character("c-comtesse"));
+    shot(&mut h, "bible-04-fiche-sombre.png");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -119,7 +119,7 @@ pub(crate) fn tab(app: &mut ScriptApp, ui: &mut Ui) {
             ui.label(RichText::new(lang.text("This name has no sheet in the bible.")).size(12.0).color(t.text_soft));
             ui.add_space(6.0);
             if ui.button(lang.text("Create the sheet")).clicked() {
-                create_from_cue(app, &bible, &name);
+                create_from_cue(app, &name);
             }
         }
         Subject::Nobody => hint(ui, &t, lang),
@@ -211,6 +211,7 @@ mod tests {
 
     fn script() -> Script {
         let mut s = Script::new();
+        s.paras.clear();
         for (element, text) in [
             (Element::SceneHeading, "INT. CUISINE - JOUR"),
             (Element::Action, "Clara coupe des oignons."),

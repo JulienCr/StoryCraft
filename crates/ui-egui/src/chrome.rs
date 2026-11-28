@@ -606,6 +606,7 @@ pub fn status_bar(app: &mut ScriptApp, ui: &mut Ui, status: Option<String>) {
 }
 
 /// Index of the Navigator's Characters tab, which lists the bible.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) const NAV_CHARACTERS: usize = 1;
 
 pub fn navigator(app: &mut ScriptApp, ui: &mut Ui) {

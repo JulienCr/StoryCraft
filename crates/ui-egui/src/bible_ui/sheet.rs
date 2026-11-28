@@ -72,23 +72,24 @@ pub(crate) fn flush(app: &mut ScriptApp) {
 }
 
 fn commit_field(app: &mut ScriptApp, id: &str, field: &'static str, text: &str) {
-    let Some(bible) = super::loaded(app) else { return };
     let lines = |s: &str| s.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect::<Vec<_>>();
-    let patches = if bible.character(id).is_some() {
-        bible.update_character(id, |c| match field {
-            "description" => c.description = text.to_string(),
-            "goals" => c.goals = text.to_string(),
-            "voice" => c.voice = text.to_string(),
-            _ => c.arcs = lines(text),
-        })
-    } else {
-        bible.update_location(id, |l| match field {
-            "name" => l.name = text.trim().to_string(),
-            "place_type" => l.place_type = text.trim().to_string(),
-            _ => l.description = text.to_string(),
-        })
+    let plan = |bible: &Bible| {
+        if bible.character(id).is_some() {
+            bible.update_character(id, |c| match field {
+                "description" => c.description = text.to_string(),
+                "goals" => c.goals = text.to_string(),
+                "voice" => c.voice = text.to_string(),
+                _ => c.arcs = lines(text),
+            })
+        } else {
+            bible.update_location(id, |l| match field {
+                "name" => l.name = text.trim().to_string(),
+                "place_type" => l.place_type = text.trim().to_string(),
+                _ => l.description = text.to_string(),
+            })
+        }
     };
-    act(app, patches, None);
+    act(app, plan, None);
 }
 
 /// A text field on a sheet: the current value until it is typed in, then the draft, written when it
@@ -182,7 +183,7 @@ pub(crate) fn view(app: &mut ScriptApp, ui: &mut Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.add_space(22.0);
         if app.bible_ui.forms.create.is_some() {
-            create_card(app, ui, &t, &bible);
+            create_card(app, ui, &t);
             ui.add_space(14.0);
         }
         let sheet = app.bible_ui.selected.clone();
@@ -244,7 +245,7 @@ fn empty(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens) {
     });
 }
 
-fn create_card(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Arc<Bible>) {
+fn create_card(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens) {
     let lang = app.prefs.appearance.language;
     let Some(mut form) = app.bible_ui.forms.create.take() else { return };
     let (mut done, mut cancel) = (false, false);
@@ -276,15 +277,17 @@ fn create_card(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Arc<Bible>)
     if done {
         let aliases: Vec<String> = form.aliases.split(',').map(str::trim).filter(|a| !a.is_empty()).map(str::to_string).collect();
         let id = mint_id(if form.kind == EntityKind::Character { "c" } else { "l" });
-        let (patches, made) = match form.kind {
+        let name = form.name.trim().to_string();
+        let (made, kind) = (if form.kind == EntityKind::Character { EntityRef::character(&id) } else { EntityRef::location(&id) }, form.kind);
+        let plan = |bible: &Bible| match kind {
             EntityKind::Character => {
-                let mut c = Character::new(id.clone(), form.name.trim());
+                let mut c = Character::new(id, name);
                 c.aliases = aliases;
-                (bible.create_character(c), EntityRef::character(id))
+                bible.create_character(c)
             }
-            EntityKind::Location => (bible.create_location(Location::new(id.clone(), form.name.trim())), EntityRef::location(id)),
+            EntityKind::Location => bible.create_location(Location::new(id, name)),
         };
-        if act(app, patches, Some(made)) {
+        if act(app, plan, Some(made)) {
             return;
         }
     }
@@ -329,23 +332,23 @@ fn character_sheet(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Arc<Bib
         title_row(app, ui, t, &c.name, "Character", &c.standing, |app, ui| {
             if ui.button(lang.text("Delete")).clicked() {
                 let at = app.session.project_revision().unwrap_or(0);
-                if act(app, bible.delete_character(id, at), None) {
+                if act(app, |b| b.delete_character(id, at), None) {
                     select(app, None);
                 }
             }
             if ui.button(lang.text("Rename…")).clicked() {
                 app.bible_ui.rename = Some(super::rename::Dialog::new(id, &c.name));
             }
-            promote_button(app, ui, bible, EntryKind::Character, id, &c.standing);
+            promote_button(app, ui, EntryKind::Character, id, &c.standing);
         });
         notice(app, ui, t);
 
         section(ui, t, lang.text("Aliases"));
         let removable: Vec<String> = c.aliases.clone();
         if let Some(gone) = chips(ui, t, lang, &removable) {
-            act(app, bible.remove_alias(id, &gone), None);
+            act(app, |b| b.remove_alias(id, &gone), None);
         }
-        alias_form(app, ui, lang, |app, text| act(app, bible.add_alias(id, text), None));
+        alias_form(app, ui, lang, |app, text| act(app, |b| b.add_alias(id, text), None));
 
         section(ui, t, lang.text("Identity"));
         labelled(ui, t, lang.text("Description"));
@@ -371,19 +374,19 @@ fn location_sheet(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Arc<Bibl
         title_row(app, ui, t, &l.name, "Place", &l.standing, |app, ui| {
             if ui.button(lang.text("Delete")).clicked() {
                 let at = app.session.project_revision().unwrap_or(0);
-                if act(app, bible.retire(EntryKind::Location, id, at), None) {
+                if act(app, |b| b.retire(EntryKind::Location, id, at), None) {
                     select(app, None);
                 }
             }
-            promote_button(app, ui, bible, EntryKind::Location, id, &l.standing);
+            promote_button(app, ui, EntryKind::Location, id, &l.standing);
         });
         notice(app, ui, t);
 
         section(ui, t, lang.text("Aliases"));
         if let Some(gone) = chips(ui, t, lang, &l.aliases) {
-            act(app, bible.update_location(id, |x| x.aliases.retain(|a| *a != gone)), None);
+            act(app, |b| b.update_location(id, |x| x.aliases.retain(|a| *a != gone)), None);
         }
-        alias_form(app, ui, lang, |app, text| act(app, bible.update_location(id, |x| x.aliases.push(text.to_string())), None));
+        alias_form(app, ui, lang, |app, text| act(app, |b| b.update_location(id, |x| x.aliases.push(text.to_string())), None));
 
         section(ui, t, lang.text("Identity"));
         labelled(ui, t, lang.text("Name"));
@@ -391,7 +394,7 @@ fn location_sheet(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Arc<Bibl
         labelled(ui, t, lang.text("Kind of place"));
         field(app, ui, id, "place_type", &l.place_type, 1, lang.text("A garden, a cellar, a train"));
         labelled(ui, t, lang.text("Setting"));
-        setting_picker(app, ui, lang, bible, id, l.setting);
+        setting_picker(app, ui, lang, id, l.setting);
         labelled(ui, t, lang.text("Description"));
         field(app, ui, id, "description", &l.description, 3, lang.text("What this place looks like"));
 
@@ -405,7 +408,7 @@ fn labelled(ui: &mut Ui, t: &Tokens, text: &str) {
     ui.label(RichText::new(text).size(12.5).strong().color(t.text_soft));
 }
 
-fn setting_picker(app: &mut ScriptApp, ui: &mut Ui, lang: Language, bible: &Bible, id: &str, current: Option<Setting>) {
+fn setting_picker(app: &mut ScriptApp, ui: &mut Ui, lang: Language, id: &str, current: Option<Setting>) {
     let name = |s: Option<Setting>| match s {
         None => lang.text("Not set"),
         Some(Setting::Interior) => lang.text("Interior"),
@@ -419,7 +422,7 @@ fn setting_picker(app: &mut ScriptApp, ui: &mut Ui, lang: Language, bible: &Bibl
         }
     });
     if next != current {
-        act(app, bible.update_location(id, |l| l.setting = next), None);
+        act(app, |b| b.update_location(id, |l| l.setting = next), None);
     }
 }
 
@@ -462,13 +465,13 @@ fn alias_form(app: &mut ScriptApp, ui: &mut Ui, lang: Language, add: impl FnOnce
 }
 
 /// « Confirmer au canon » on anything the author has not confirmed yet.
-fn promote_button(app: &mut ScriptApp, ui: &mut Ui, bible: &Bible, kind: EntryKind, id: &str, standing: &Standing) {
+fn promote_button(app: &mut ScriptApp, ui: &mut Ui, kind: EntryKind, id: &str, standing: &Standing) {
     if standing.status == CanonStatus::Canonical {
         return;
     }
     let lang = app.prefs.appearance.language;
     if ui.button(lang.text("Confirm as canon")).on_hover_text(lang.text("Only you can make something canon")).clicked() {
-        promote_to_canon(app, bible, kind, id);
+        promote_to_canon(app, kind, id);
     }
 }
 
@@ -486,12 +489,12 @@ fn entries(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Arc<Bible>, me:
         ui.label(soft(t, lang.text("No facts yet.")));
     }
     for f in &facts {
-        row(app, ui, t, bible, EntryKind::Fact, &f.id, &f.standing, &f.source, |ui| {
+        row(app, ui, t, EntryKind::Fact, &f.id, &f.standing, &f.source, |ui| {
             ui.label(RichText::new(lang.format("{label}:", &[("label", f.predicate.clone())])).strong());
             ui.label(&f.value);
         });
     }
-    fact_form(app, ui, lang, bible, me);
+    fact_form(app, ui, lang, me);
 
     let mut relations: Vec<Relation> = bible.relations_of(me).into_iter().cloned().collect();
     relations.sort_by(|a, b| a.id.cmp(&b.id));
@@ -501,7 +504,7 @@ fn entries(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Arc<Bible>, me:
     }
     for r in &relations {
         let other = if r.from == *me { &r.to } else { &r.from };
-        row(app, ui, t, bible, EntryKind::Relation, &r.id, &r.standing, &r.source, |ui| {
+        row(app, ui, t, EntryKind::Relation, &r.id, &r.standing, &r.source, |ui| {
             ui.label(RichText::new(entity_name(bible, other)).strong());
             ui.label(&r.nature);
         });
@@ -510,18 +513,7 @@ fn entries(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Arc<Bible>, me:
 }
 
 /// One fact or relation: what it says, its badge, its source and the actions that fit its status.
-#[allow(clippy::too_many_arguments)]
-fn row(
-    app: &mut ScriptApp,
-    ui: &mut Ui,
-    t: &Tokens,
-    bible: &Bible,
-    kind: EntryKind,
-    id: &str,
-    standing: &Standing,
-    source: &Source,
-    says: impl FnOnce(&mut Ui),
-) {
+fn row(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, kind: EntryKind, id: &str, standing: &Standing, source: &Source, says: impl FnOnce(&mut Ui)) {
     let lang = app.prefs.appearance.language;
     egui::Frame::NONE.stroke(egui::Stroke::new(1.0, t.chrome_line)).corner_radius(RADIUS).inner_margin(egui::Margin::symmetric(10, 6)).show(
         ui,
@@ -547,14 +539,14 @@ fn row(
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.small_button(lang.text("Delete")).clicked() {
                         let at = app.session.project_revision().unwrap_or(0);
-                        act(app, bible.retire(kind, id, at), None);
+                        act(app, |b| b.retire(kind, id, at), None);
                     }
                     if standing.status == CanonStatus::Canonical {
                         if ui.small_button(lang.text("Mark as hypothesis")).clicked() {
-                            act(app, bible.set_status(kind, id, CanonStatus::Hypothesis), None);
+                            act(app, |b| b.set_status(kind, id, CanonStatus::Hypothesis), None);
                         }
                     } else if ui.small_button(lang.text("Confirm as canon")).on_hover_text(lang.text("Only you can make something canon")).clicked() {
-                        promote_to_canon(app, bible, kind, id);
+                        promote_to_canon(app, kind, id);
                     }
                 });
             });
@@ -563,7 +555,7 @@ fn row(
     ui.add_space(3.0);
 }
 
-fn fact_form(app: &mut ScriptApp, ui: &mut Ui, lang: Language, bible: &Bible, me: &EntityRef) {
+fn fact_form(app: &mut ScriptApp, ui: &mut Ui, lang: Language, me: &EntityRef) {
     let mut form = std::mem::take(&mut app.bible_ui.forms.fact);
     let mut submit = false;
     ui.horizontal_wrapped(|ui| {
@@ -579,7 +571,7 @@ fn fact_form(app: &mut ScriptApp, ui: &mut Ui, lang: Language, bible: &Bible, me
         let mut fact = Fact::new(mint_id("f"), me.clone(), form.predicate.trim(), form.value.trim());
         fact.standing = hypothesis_standing(form.hypothesis);
         fact.source.reference = Some(form.source.trim().to_string()).filter(|s| !s.is_empty());
-        if act(app, bible.create_fact(fact), None) {
+        if act(app, |b| b.create_fact(fact), None) {
             form = FactForm::default();
         }
     }
@@ -614,7 +606,7 @@ fn relation_form(app: &mut ScriptApp, ui: &mut Ui, lang: Language, bible: &Bible
         let mut relation = Relation::new(mint_id("r"), me.clone(), other, form.nature.trim());
         relation.standing = hypothesis_standing(form.hypothesis);
         relation.source.reference = Some(form.source.trim().to_string()).filter(|s| !s.is_empty());
-        if act(app, bible.create_relation(relation), None) {
+        if act(app, |b| b.create_relation(relation), None) {
             form = RelationForm::default();
         }
     }

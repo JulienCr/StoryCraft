@@ -137,7 +137,7 @@ fn without_sheet(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Bible) {
             ui.label(&name);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.small_button(lang.text("Create the sheet")).clicked() {
-                    create_from_cue(app, bible, &name);
+                    create_from_cue(app, &name);
                 }
             });
         });
@@ -145,10 +145,10 @@ fn without_sheet(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Bible) {
 }
 
 /// A sheet for a name the script already speaks for, opened in the Bible mode.
-pub(crate) fn create_from_cue(app: &mut ScriptApp, bible: &Bible, cue: &str) {
+pub(crate) fn create_from_cue(app: &mut ScriptApp, cue: &str) {
     let id = mint_id("c");
     let made = EntityRef::character(&id);
-    if act(app, bible.create_character(Character::new(id, title_case(cue))), Some(made.clone())) {
+    if act(app, |b| b.create_character(Character::new(id, title_case(cue))), Some(made.clone())) {
         open_sheet(app, made);
     }
 }
@@ -173,11 +173,11 @@ fn deleted(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Bible) {
                 ui.label(RichText::new(&name).color(t.text_soft));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.small_button(lang.text("Restore")).clicked() {
-                        let patches = match r.kind {
-                            EntityKind::Character => bible.restore_character(&r.id),
-                            EntityKind::Location => bible.restore(EntryKind::Location, &r.id),
+                        let plan = |b: &Bible| match r.kind {
+                            EntityKind::Character => b.restore_character(&r.id),
+                            EntityKind::Location => b.restore(EntryKind::Location, &r.id),
                         };
-                        if act(app, patches, Some(r.clone())) {
+                        if act(app, plan, Some(r.clone())) {
                             open_sheet(app, r.clone());
                         }
                     }
