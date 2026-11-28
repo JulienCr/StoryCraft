@@ -18,13 +18,13 @@ pub use reconcile::{
     decode_saved_signature, encode_saved_signature, normalize, reconcile,
 };
 
-use ids::{IdMap, IdSet};
+use ids::{IdMap, IdSet, LiveIds};
 
 /// The identity state of one open document.
 pub struct Identity {
     id_gen: Box<dyn IdGen>,
     /// The ids of the script as of the last observation.
-    live: IdSet,
+    live: LiveIds,
     tombs: IdMap<Tombstone>,
     tombs_by_fingerprint: std::collections::HashMap<Fingerprint, Vec<BlockId>>,
     events: Vec<Event>,
@@ -46,7 +46,7 @@ impl Identity {
     pub fn with_gen(id_gen: Box<dyn IdGen>) -> Self {
         Identity {
             id_gen,
-            live: IdSet::default(),
+            live: LiveIds::default(),
             tombs: IdMap::default(),
             tombs_by_fingerprint: Default::default(),
             events: Vec::new(),
