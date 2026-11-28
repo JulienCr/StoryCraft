@@ -51,3 +51,27 @@ fn a_move_that_relocates_nothing_adds_no_report() {
     assert!(status.starts_with("Saved "), "{status}");
     assert!(!status.contains("Comments or notes"), "{status}");
 }
+
+#[test]
+fn the_palette_moves_the_caret_scene_up_and_down_and_greys_out_at_the_ends() {
+    let mut app = ScriptApp::new(Session::new(Default::default()));
+    app.prefs.appearance.language = Language::English;
+    let file = scratch("palette").join("script.fountain");
+    std::fs::write(&file, PLAIN).unwrap();
+    app.execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    let entry = |app: &ScriptApp, label: &str| {
+        scriptcraft_ui_egui::palette::commands(app).into_iter().find(|c| c.0.ends_with(label)).unwrap_or_else(|| panic!("no palette entry {label}"))
+    };
+    let headings = |app: &ScriptApp| app.session.script.scenes().iter().map(|s| s.heading.clone()).collect::<Vec<_>>();
+
+    app.execute("scene.goto", json!({"index": 0})).unwrap();
+    assert!(!entry(&app, "Move Scene Up").3, "the first scene cannot go up");
+    let (_, id, params, enabled) = entry(&app, "Move Scene Down");
+    assert!(enabled);
+    app.execute(id, params).unwrap();
+    assert_eq!(headings(&app), ["INT. GARDEN - DAY", "INT. KITCHEN - NIGHT", "EXT. STREET - DAY"]);
+    let (_, id, params, enabled) = entry(&app, "Move Scene Up");
+    assert!(enabled, "the kitchen is second now, and the caret followed it");
+    app.execute(id, params).unwrap();
+    assert_eq!(headings(&app)[0], "INT. KITCHEN - NIGHT");
+}

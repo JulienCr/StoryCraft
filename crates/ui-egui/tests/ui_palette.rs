@@ -315,6 +315,9 @@ fn prepared_window(path: &str) -> Window {
 /// `ui.*` command that wraps the same handler.
 const DIRECT: &str = "Tools › Script Notes › Add Script Note…";
 
+/// Palette entries that deliberately have no menu item (their behaviour is tested in `ui_move_save.rs`).
+const PALETTE_ONLY: &[&str] = &["Document › Move Scene Up", "Document › Move Scene Down"];
+
 /// Every palette entry runs exactly the `(command, params)` its menu item runs.
 #[test]
 fn each_entry_dispatches_what_its_menu_item_dispatches() {
@@ -332,6 +335,10 @@ fn each_entry_dispatches_what_its_menu_item_dispatches() {
             let mut p = prepared_window(&path);
             p.state_mut().run(id, params);
             assert!(p.state().note_editor.is_some(), "the palette command opens the same editor");
+            continue;
+        }
+        if PALETTE_ONLY.contains(&path.as_str()) {
+            assert!(!shown && log.is_empty(), "`{path}` is palette-only");
             continue;
         }
         if log.is_empty() {

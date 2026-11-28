@@ -35,7 +35,9 @@ fn outline_move_with_a_stale_scene_guard_is_refused_and_changes_nothing() {
     let (before, depth) = (ids(&s.script), s.undo_depth());
 
     for guard in [json!(second), json!("00000000-0000-7000-8000-000000000000"), json!(""), json!(7)] {
-        for (id, params) in [("outline.move", json!({"from": 0, "to": 2, "scene": guard})), ("scene.move", json!({"from": 0, "to": 2, "scene": guard}))] {
+        for (id, params) in
+            [("outline.move", json!({"from": 0, "to": 2, "scene": guard})), ("scene.move", json!({"from": 0, "to": 2, "scene": guard}))]
+        {
             let e = s.run(id, &params).unwrap_err();
             assert!(matches!(e, CmdError::Params(_)), "{id} {guard}: {e}");
         }
@@ -105,7 +107,11 @@ fn move_up_and_down_are_one_undo_step_each_and_end_stops_are_refused() {
 fn twin_project(dir: &Path) -> (Session, PathBuf, String, String) {
     let (mut s, root) = project_with(dir, TWINS);
     let b = scene_id(&s, 1);
-    run(&mut s, "scene.setSheet", json!({"scene": b, "objective": "Find the birds", "turning_point": "They flew", "extra_characters": ["c-a", "c-b"]}));
+    run(
+        &mut s,
+        "scene.setSheet",
+        json!({"scene": b, "objective": "Find the birds", "turning_point": "They flew", "extra_characters": ["c-a", "c-b"]}),
+    );
     create(&mut s, json!({"kind": "scene", "scene": b}), "Spring light");
     let on_body = create_on(&mut s, 3, "Which birds?");
     let picture = dir.join("plan.png");
