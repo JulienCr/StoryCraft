@@ -1,0 +1,1 @@
+{"type":"result","subtype":"success","is_error":false,"structured_output":{"proposals":[{"kind":"rewrite","target":"S99","expected_text":"Le code","replacement":"Le code est 0000.","rationale":"Cible inventée.","statement":"fact","citations":[{"span":"S99","quote":"Le code"}]}]}}

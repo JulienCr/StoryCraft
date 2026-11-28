@@ -12,8 +12,9 @@ Un ADR fige **un** choix d'architecture à fort impact, avec ses options écart�
 | [ADR-002](ADR-002-lossless-fountain.md) | Fountain sans perte, politique d'export | Accepté | SC-006 |
 | [ADR-003](ADR-003-project-package.md) | Paquet de projet local, SQLite, sauvegarde atomique et recovery | Accepté | SC-008a |
 | [ADR-004](ADR-004-command-undo.md) | Annulation transversale (texte, identité, bible, notes, propositions IA) | Accepté | SC-008b |
+| [ADR-005](ADR-005-ai-providers-permissions.md) | Fournisseurs IA (`claude -p`, OpenAI-compatible, API Claude), consentement, clés, permissions, pipeline de propositions | Proposé | SC-019a |
 
-ADR-005 à ADR-008 : voir la liste de [07-DECISIONS.md](../spec/07-DECISIONS.md) ; aucun n'est commencé.
+ADR-006 à ADR-008 : voir la liste de [07-DECISIONS.md](../spec/07-DECISIONS.md) ; aucun n'est commencé.
 
 ## Statuts
 

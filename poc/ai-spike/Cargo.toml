@@ -1,0 +1,34 @@
+[package]
+name = "storycraft-ai-spike"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+description = "Spike for ADR-005: AiProvider trait, proposal validation pipeline, and a claude -p adapter tested against a fake CLI"
+
+[lib]
+name = "storycraft_ai_spike"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fake-claude"
+path = "src/bin/fake_claude.rs"
+
+[[bin]]
+name = "provider-probe"
+path = "src/bin/provider_probe.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# Standalone on purpose: out of the root workspace and out of the root Cargo.lock.
+[workspace]
