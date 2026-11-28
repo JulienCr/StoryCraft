@@ -36,13 +36,14 @@ pub struct State {
 }
 
 /// Keep the state the engine stopped on, when `id` failed with one and dialogs are allowed.
-pub(crate) fn capture(app: &mut ScriptApp, id: &str, params: &Value) {
+/// Returns true when a dialog now asks the question.
+pub(crate) fn capture(app: &mut ScriptApp, id: &str, params: &Value) -> bool {
     if !app.dialogs {
-        return;
+        return false;
     }
-    if let Some(pending) = app.session.pending.take() {
-        app.fountain.waiting = Some(Waiting { id: id.to_string(), params: params.clone(), pending });
-    }
+    let Some(pending) = app.session.pending.take() else { return false };
+    app.fountain.waiting = Some(Waiting { id: id.to_string(), params: params.clone(), pending });
+    true
 }
 
 /// After a successful open: show what the reader could not read.

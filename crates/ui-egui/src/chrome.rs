@@ -305,12 +305,19 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 check(app, ui, "(MORE) and (CONT'D) at Page Breaks", st.more_contd, "settings.set", json!({"moreContd": !st.more_contd}));
                 check(app, ui, "Automatic Character (CONT'D)", st.auto_contd, "settings.set", json!({"autoContd": !st.auto_contd}));
                 check(app, ui, "Print Title Page", st.title_page, "settings.set", json!({"titlePage": !st.title_page}));
+                ui.separator();
+                ui.menu_button(lang.text("Spelling Language"), |ui| {
+                    let current = scriptcraft_engine::cmd::spell::language(&app.session);
+                    for (code, name) in [("fr", "Français"), ("en", "English")] {
+                        check(app, ui, name, current == code, "spell.setLanguage", json!({"lang": code}));
+                    }
+                });
             });
             ui.menu_button(lang.text("Production"), |ui| production_menu(app, ui));
             ui.menu_button(lang.text("Tools"), |ui| {
                 item(app, ui, "Next Misspelling", "spell.next", "Mod+;");
                 check(app, ui, "Check Spelling as You Type", app.spelling, "ui.toggleSpelling", json!({}));
-                ui.label(egui::RichText::new(lang.text("Spelling checks English words only; Russian words are skipped.")).small().weak());
+                ui.label(egui::RichText::new(lang.text("Spelling follows the script's language; Russian words are skipped.")).small().weak());
                 crate::annotations::tools_menu(app, ui);
                 ui.separator();
                 ui.menu_button("Read Aloud", |ui| {
@@ -564,7 +571,7 @@ pub fn status_bar(app: &mut ScriptApp, ui: &mut Ui, status: Option<String>) {
                 ui.label(soft("·".into()));
                 ui.label(soft(lang.format("Scene {scene} of {scenes}", &[("scene", (scene).to_string()), ("scenes", (scenes).to_string())])));
                 ui.label(soft("·".into()));
-                ui.label(soft(lang.format("{count} words", &[("count", (app.session.script.word_count()).to_string())])));
+                ui.label(soft(lang.count(app.session.script.word_count(), "{n} word", "{n} words")));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let state = if app.session.dirty {
                         lang.text("Edited")
@@ -576,7 +583,8 @@ pub fn status_bar(app: &mut ScriptApp, ui: &mut Ui, status: Option<String>) {
                     ui.label(soft(lang.text(state).into()));
                     crate::collab_ui::status_badge(app, ui);
                     if let Some(s) = status {
-                        ui.label(RichText::new(lang.status(&s)).size(12.0).color(t.text));
+                        let text = lang.status(&s);
+                        ui.add(egui::Label::new(RichText::new(&text).size(12.0).color(t.text)).truncate()).on_hover_text(text);
                     }
                 });
             });

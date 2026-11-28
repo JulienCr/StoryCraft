@@ -40,7 +40,9 @@ impl NativeFields {
 /// The native data `script` holds. A `.fountain` save never writes it silently: the caller must
 /// offer FDX or the enriched project instead.
 pub fn native_fields(script: &Script) -> NativeFields {
-    let mut n = NativeFields { settings_customized: script.settings != Settings::default(), ..NativeFields::default() };
+    // The spelling language is a preference: a `.fountain` falls back to the application's.
+    let settings = Settings { spell_lang: String::new(), ..script.settings.clone() };
+    let mut n = NativeFields { settings_customized: settings != Settings::default(), ..NativeFields::default() };
     for p in &script.paras {
         n.production_tags += p.tagged.len();
         n.alternates += p.alternates.len();

@@ -145,6 +145,8 @@ const ENTRIES: &[Entry] = &[
     pick("Document", "(MORE) and (CONT'D) at Page Breaks", more_contd),
     pick("Document", "Automatic Character (CONT'D)", auto_contd),
     pick("Document", "Print Title Page", print_title_page),
+    with("Document › Spelling Language", "Français", "spell.setLanguage", r#"{"lang":"fr"}"#),
+    with("Document › Spelling Language", "English", "spell.setLanguage", r#"{"lang":"en"}"#),
     pick("Production", "Lock Pages", lock_pages),
     e("Production", "Re-lock Pages", "page.relock"),
     pick("Production", "Lock Scene Numbers", lock_numbers),

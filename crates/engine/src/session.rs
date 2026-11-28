@@ -104,6 +104,8 @@ pub struct Session {
     pub ignored_words: std::collections::BTreeSet<String>,
     /// The user's own dictionary (lowercase); the app loads and saves it.
     pub user_words: std::collections::BTreeSet<String>,
+    /// The application's spell-check language, used while the script sets none (see `cmd::spell::language`).
+    pub app_spell_lang: String,
     /// The last multi-paragraph copy: the text put on the clipboard and the paragraphs, so
     /// pasting it back keeps every element, style and flag.
     pub clip: Option<(String, Vec<scriptcraft_doc::Para>)>,
@@ -155,6 +157,7 @@ impl Session {
             pending_style: None,
             ignored_words: Default::default(),
             user_words: Default::default(),
+            app_spell_lang: String::new(),
             clip: None,
             side_effects: None,
             history: Vec::new(),

@@ -23,8 +23,8 @@ pub struct CanvasState {
     suggest_items: Vec<String>,
     pub suggest_shown: bool,
     pub caret_screen: Option<Rect>,
-    /// Misspellings for a layout (by pointer) and dictionary size: (para, start, end).
-    spell_cache: Option<(u64, usize, std::sync::Arc<Vec<(usize, usize, usize)>>)>,
+    /// Misspellings for a script revision, dictionary size and language: (para, start, end).
+    spell_cache: Option<(u64, usize, &'static str, std::sync::Arc<Vec<(usize, usize, usize)>>)>,
     /// When the user last typed, clicked or moved the caret (the caret shows solid, then blinks).
     pub last_activity: f64,
     /// Blink the caret (off for screenshots and tests).
@@ -61,7 +61,7 @@ impl Default for CanvasState {
 impl CanvasState {
     /// The misspellings the page view last underlined: (paragraph, start, end).
     pub fn underlined(&self) -> &[(usize, usize, usize)] {
-        self.spell_cache.as_ref().map_or(&[], |(_, _, v)| v.as_slice())
+        self.spell_cache.as_ref().map_or(&[], |(_, _, _, v)| v.as_slice())
     }
 }
 
@@ -110,14 +110,16 @@ fn misspellings(app: &mut ScriptApp) -> std::sync::Arc<Vec<(usize, usize, usize)
     }
     let id = app.session.revision();
     let dict = app.session.ignored_words.len() + app.session.user_words.len();
-    if let Some((i, d, v)) = &app.canvas.spell_cache
+    let lang = scriptcraft_engine::cmd::spell::language(&app.session);
+    if let Some((i, d, l, v)) = &app.canvas.spell_cache
         && *i == id
         && *d == dict
+        && *l == lang
     {
         return v.clone();
     }
     let v = std::sync::Arc::new(scriptcraft_engine::cmd::spell::misspellings(&app.session, None));
-    app.canvas.spell_cache = Some((id, dict, v.clone()));
+    app.canvas.spell_cache = Some((id, dict, lang, v.clone()));
     v
 }
 
@@ -524,7 +526,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
             }
             app.canvas.spell_target = bad.iter().find(|m| m.0 == pos.para && m.1 <= pos.off && pos.off <= m.2).map(|&(pa, a, b)| {
                 let w = app.session.script.para(pa).and_then(|p| p.text.get(a..b)).unwrap_or("").to_string();
-                (pa, a, b, scriptcraft_engine::cmd::spell::default_speller().suggest(&w, 6))
+                (pa, a, b, scriptcraft_engine::cmd::spell::session_speller(&app.session).suggest(&w, 6))
             });
             app.canvas.scroll_to_caret = false;
         }

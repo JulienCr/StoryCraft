@@ -54,6 +54,12 @@ impl Language {
         render(self.catalog(), key, values)
     }
 
+    /// `n` with its noun: the `one` key for a singular count (0 and 1 in French), else `many`; both carry `{n}`.
+    pub fn count(self, n: usize, one: &str, many: &str) -> String {
+        let singular = if self == Self::French { n < 2 } else { n == 1 };
+        self.format(if singular { one } else { many }, &[("n", n.to_string())])
+    }
+
     pub fn status(self, message: &str) -> String {
         for (caption, key, name) in [
             ("Opened ", "Opened {name}", "name"),
@@ -114,6 +120,16 @@ mod tests {
 
     fn placeholders(template: &str) -> BTreeSet<&str> {
         template.split('{').skip(1).filter_map(|s| s.split_once('}').map(|(name, _)| name)).collect()
+    }
+
+    #[test]
+    fn counts_pick_the_singular_or_plural_key() {
+        let (one, many) = ("{n} page", "{n} pages");
+        assert_eq!(Language::English.count(1, one, many), "1 page");
+        assert_eq!(Language::English.count(0, one, many), "0 pages");
+        assert_eq!(Language::French.count(1, one, many), "1 page");
+        assert_eq!(Language::French.count(0, one, many), "0 page");
+        assert_eq!(Language::French.count(2, one, many), "2 pages");
     }
 
     #[test]

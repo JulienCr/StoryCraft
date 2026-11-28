@@ -359,6 +359,47 @@ fn canvas_misspellings_and_suggestions_use_the_french_default() {
 }
 
 #[test]
+fn spelling_language_resolves_script_then_application_then_french() {
+    let mut s = Session::new(scriptcraft_doc::Script::new());
+    let text = "INT. KITCHEN - DAY\n\nShe checks the barometer twice.";
+    run(&mut s, "file.load", json!({"name": "en.fountain", "text": text}));
+    assert_eq!(cmd::spell::language(&s), "fr", "nothing set: French");
+    assert!(!cmd::spell::misspellings(&s, None).is_empty(), "English text is flagged by the French checker");
+    s.app_spell_lang = "en".into();
+    assert_eq!(cmd::spell::language(&s), "en", "the application default applies");
+    assert!(cmd::spell::misspellings(&s, None).is_empty());
+    run(&mut s, "spell.setLanguage", json!({"lang": "fr"}));
+    assert_eq!(cmd::spell::language(&s), "fr", "the script wins over the application");
+    assert!(!cmd::spell::misspellings(&s, None).is_empty());
+    assert_eq!(run(&mut s, "spell.check", json!({"lang": "en"}))["count"], 0, "an explicit lang param still wins");
+    run(&mut s, "spell.setLanguage", json!({"lang": "default"}));
+    assert_eq!(cmd::spell::language(&s), "en");
+    s.app_spell_lang = "klingon".into();
+    assert_eq!(cmd::spell::language(&s), "fr", "an unsupported code falls through");
+    assert!(s.run("spell.setLanguage", &json!({"lang": "de"})).is_err());
+}
+
+#[test]
+fn spelling_language_survives_a_save_and_open() {
+    let mut s = Session::new(scriptcraft_doc::Script::new());
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    let e = run(&mut s, "document.export", json!({"format": "fdx"}));
+    let mut t = Session::new(scriptcraft_doc::Script::new());
+    run(&mut t, "file.load", json!({"name": "x.fdx", "data": e["data"]}));
+    assert_eq!(t.script.settings.spell_lang, "en");
+    assert_eq!(cmd::spell::language(&t), "en");
+}
+
+#[test]
+fn the_bundled_sample_is_english_and_not_underlined() {
+    let s = Session::sample();
+    assert_eq!(cmd::spell::language(&s), "en");
+    let english = cmd::spell::misspellings(&s, None).len();
+    let french = cmd::spell::misspellings_in(&s, None, scriptcraft_spell::french()).len();
+    assert!(english < 10 && french > 10 * english, "english {english}, french {french}");
+}
+
+#[test]
 fn decomposed_words_match_the_user_dictionary() {
     let mut s = Session::new(scriptcraft_doc::Script::new());
     run(&mut s, "file.load", json!({"name": "fr.fountain", "text": "Le Zaphe\u{301}ron passe."}));

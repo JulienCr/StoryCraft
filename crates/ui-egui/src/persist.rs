@@ -75,11 +75,13 @@ pub struct Editing {
     pub element_list_on_enter: bool,
     /// The author name put on new script notes.
     pub note_author: String,
+    /// Spell-check language of scripts that set none (`"fr"` or `"en"`).
+    pub spell_lang: String,
 }
 
 impl Default for Editing {
     fn default() -> Self {
-        Editing { spelling: true, element_list_on_enter: true, note_author: String::new() }
+        Editing { spelling: true, element_list_on_enter: true, note_author: String::new(), spell_lang: "fr".into() }
     }
 }
 
@@ -191,6 +193,8 @@ impl Prefs {
         self.speech.rate = self.speech.rate.clamp(80, 400);
         self.speech.narrator_voice = scriptcraft_doc::voices::clean_voice_name(&self.speech.narrator_voice).unwrap_or_default();
         self.layout = self.layout.sanitized();
+        self.editing.spell_lang =
+            scriptcraft_engine::cmd::spell::normalize_lang(&self.editing.spell_lang).unwrap_or(scriptcraft_engine::cmd::spell::DEFAULT_LANG).into();
         self
     }
 }
@@ -223,6 +227,7 @@ pub fn parse_legacy_prefs(bytes: &[u8]) -> Result<Prefs, String> {
             spelling: old.spelling.unwrap_or(d.editing.spelling),
             element_list_on_enter: old.enter_picker.unwrap_or(d.editing.element_list_on_enter),
             note_author: String::new(),
+            spell_lang: d.editing.spell_lang.clone(),
         },
         files: Files {
             recent: old.recent,
@@ -401,6 +406,17 @@ mod tests {
         assert_eq!((l.navigator_width, l.inspector_width), (240.0, 290.0), "a width that is not a number falls back to the default");
         assert_eq!(Prefs::default().layout, Layout::default());
         assert!(Layout::default().navigator_open && Layout::default().inspector_open);
+    }
+
+    #[test]
+    fn spell_lang_default_is_additive_and_sanitized() {
+        let old: Prefs = serde_json::from_str(r#"{"editing":{"spelling":false}}"#).unwrap();
+        assert_eq!(old.sanitized().editing.spell_lang, "fr", "a profile saved before the setting existed gets French");
+        let mut p = Prefs::default();
+        p.editing.spell_lang = "EN-us".into();
+        assert_eq!(p.clone().sanitized().editing.spell_lang, "en");
+        p.editing.spell_lang = "xx".into();
+        assert_eq!(p.sanitized().editing.spell_lang, "fr");
     }
 
     #[test]

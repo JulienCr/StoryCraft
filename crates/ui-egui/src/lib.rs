@@ -624,6 +624,7 @@ impl ScriptApp {
         if id != "scene.setSummary" {
             self.flush_summary_draft();
         }
+        let waiting_before = self.fountain.waiting.is_some();
         // Replacing a script with unsaved changes asks first (interactive windows only).
         if self.dialogs
             && self.session.dirty
@@ -662,9 +663,7 @@ impl ScriptApp {
             }
             self.session.run(id, &params)
         };
-        if r.is_err() {
-            fountain_dialogs::capture(self, id, &params);
-        }
+        let asked = r.is_err() && (fountain_dialogs::capture(self, id, &params) || (!waiting_before && self.fountain.waiting.is_some()));
         match &r {
             Ok(_) => {
                 self.after_file(id);
@@ -680,6 +679,9 @@ impl ScriptApp {
                 if !id.starts_with("ui.") && !matches!(id, "document.inspect" | "document.stats" | "smarttype.suggest") && !id.starts_with("beat.") {
                     split::follow_caret(self);
                 }
+                if matches!(id, "file.new" | "file.sample" | "template.new") {
+                    self.status = None;
+                }
                 if !self.session.status.is_empty() {
                     let s = std::mem::take(&mut self.session.status);
                     self.set_status(s);
@@ -688,6 +690,7 @@ impl ScriptApp {
                     links_ui::after_open(self);
                 }
             }
+            Err(_) if asked => {}
             Err(e) => self.set_status(e.to_string()),
         }
         r
@@ -1058,6 +1061,9 @@ impl ScriptApp {
         ctx.set_visuals(self.tokens().visuals());
         let now = ctx.input(|i| i.time);
         self.autosave(now);
+        if self.session.app_spell_lang != self.prefs.editing.spell_lang {
+            self.session.app_spell_lang.clone_from(&self.prefs.editing.spell_lang);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         self.tick_prefs(ctx);
         self.drain_inbox(ctx);
