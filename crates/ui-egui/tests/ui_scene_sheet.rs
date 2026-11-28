@@ -200,6 +200,19 @@ fn a_draft_the_engine_refuses_stays_on_screen_until_the_author_decides() {
 }
 
 #[test]
+fn closing_with_a_refused_draft_asks_first_even_when_nothing_else_is_unsaved() {
+    let dir = scratch("refused-close");
+    let (mut h, _) = project_window(&dir);
+    type_into(&mut h, CONFLICT, "The pot is empty");
+    let para = h.state().session.script.scenes()[0].para;
+    h.state_mut().session.script.paras.remove(para);
+    h.state_mut().session.dirty = false;
+    let close_now = h.state_mut().close_requested();
+    assert!(!close_now && h.state().confirm_close, "the typed text would be lost with the window");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_sheet_survives_a_save_and_a_reopen() {
     let dir = scratch("reopen");
     let (mut h, root) = project_window(&dir);

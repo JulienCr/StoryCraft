@@ -1166,7 +1166,7 @@ impl ScriptApp {
     /// The close button was pressed: `true` to close now, `false` to ask first.
     pub fn close_requested(&mut self) -> bool {
         self.flush_drafts();
-        if self.session.dirty && !self.quit_requested {
+        if (self.session.dirty || scene_sheet::has_refused(self)) && !self.quit_requested {
             self.confirm_close = true;
             return false;
         }

@@ -169,6 +169,11 @@ mod native {
         }
     }
 
+    /// Whether the engine refused text the author typed and has not yet retried or discarded.
+    pub fn has_refused(app: &ScriptApp) -> bool {
+        !app.scene_sheet.refused.is_empty()
+    }
+
     /// The drafts the engine refused, with what to do about each. Shown until each is written or discarded.
     fn refused_notice(app: &mut ScriptApp, ui: &mut Ui) {
         let (t, lang) = (app.tokens(), app.prefs.appearance.language);
@@ -441,6 +446,9 @@ mod web {
     pub fn sync(_app: &mut ScriptApp) {}
     pub fn after_command(_app: &mut ScriptApp, _id: &str) {}
     pub fn flush(_app: &mut ScriptApp) {}
+    pub fn has_refused(_app: &ScriptApp) -> bool {
+        false
+    }
     pub fn objective_of(_app: &ScriptApp, _para: usize) -> Option<String> {
         None
     }
