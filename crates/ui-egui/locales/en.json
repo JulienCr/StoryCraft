@@ -155,6 +155,8 @@
   "Keep the file on disk": "Keep the file on disk",
   "Keep the old identifier: the links follow this paragraph": "Keep the old identifier: the links follow this paragraph",
   "Keeping the file as it is on disk first puts the text of the interrupted save in the project's backups folder.": "Keeping the file as it is on disk first puts the text of the interrupted save in the project's backups folder.",
+  "Restore the text of the interrupted save": "Restore the text of the interrupted save",
+  "Restoring the text of the interrupted save writes it over the file; the file as it is on disk is copied to the same folder first.": "Restoring the text of the interrupted save writes it over the file; the file as it is on disk is copied to the same folder first.",
   "Kept the identity of the block": "Kept the identity of the block",
   "LOCATIONS": "LOCATIONS",
   "Language": "Language",

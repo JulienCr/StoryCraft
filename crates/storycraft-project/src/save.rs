@@ -486,6 +486,12 @@ impl Project {
             .ok_or_else(|| Error::UnknownDocument(doc_id.into()))
     }
 
+    /// The identity rows of the journaled save of `doc_id`, as they were built when it was journaled; `None` without a journal.
+    /// Read before the journal is given up: they are the ids of the journaled text.
+    pub fn pending_identity_rows(&self, doc_id: &str) -> Result<Option<IdentityRows>> {
+        Ok(self.journal_for(doc_id)?.map(|j| j.rows))
+    }
+
     pub(crate) fn journal_for(&self, doc_id: &str) -> Result<Option<Journal>> {
         let row = self
             .conn

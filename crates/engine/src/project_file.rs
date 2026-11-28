@@ -48,6 +48,8 @@ struct Journaled {
     session_rev: u64,
     keep_pristine: bool,
     events_upto: usize,
+    /// The save is a diverged restore: finishing it must reload the window from the file.
+    restore: Option<Restoring>,
 }
 
 /// An autosave found at open, waiting for the author.
@@ -73,6 +75,8 @@ struct Inner {
     overlay: BTreeMap<(String, String), Row>,
     pristine: Option<PathBuf>,
     journaled: Option<Journaled>,
+    /// A restore whose journal was given up but whose save has not committed: a retry finishes it. The revision is the session's when it was kept.
+    unfinished_restore: Option<(Restoring, u64)>,
     events_saved: usize,
     offer: Option<AutosaveOffer>,
     notes: Vec<String>,
@@ -716,6 +720,7 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
             overlay: BTreeMap::new(),
             pristine: None,
             journaled: None,
+            unfinished_restore: None,
             events_saved: 0,
             offer: offer.clone(),
             notes: notes.clone(),
@@ -813,6 +818,7 @@ pub(crate) fn create(s: &mut Session, v: &Value) -> CmdResult {
             overlay: BTreeMap::new(),
             pristine: None,
             journaled: None,
+            unfinished_restore: None,
             events_saved: events_upto,
             offer: None,
             notes: Vec::new(),
@@ -896,13 +902,9 @@ fn keep_copy(at: &Path, bytes: &[u8]) -> Result<String, CmdError> {
     Ok(at.display().to_string())
 }
 
-/// The author keeps the file on disk over a diverged journal: the journaled text goes to `backups/diverged/`
-/// and the session reloads the disk version, ids as `open` gives them. Unsaved text edits are replaced.
-fn keep_disk_file(s: &mut Session, g: &mut Inner, v: &Value) -> CmdResult {
-    let (doc_id, path) = (g.doc_id.clone(), g.script_path.clone());
-    // Read first: a file that cannot be opened stops here, with the journal still in place.
-    let (_, doc) = read_disk(s, &path, v)?;
-    // Edits made after the interrupted save are in no journal: keep them, native data included, before the session is replaced.
+/// Edits made after the interrupted save are in no journal: keep them, native data included, before the session is replaced.
+/// Returns the paths of the text copy and of the whole-script copy, when written.
+fn keep_session_edits(s: &Session, g: &Inner) -> Result<(Option<String>, Option<String>), CmdError> {
     let (mut session_text, mut session_script) = (None, None);
     if s.dirty
         && let Some(src) = &s.source
@@ -910,7 +912,7 @@ fn keep_disk_file(s: &mut Session, g: &mut Inner, v: &Value) -> CmdResult {
         let text = any_bytes(&src.doc, &s.script);
         let text_moved = g.journaled.as_ref().is_none_or(|j| j.bytes != text);
         let native = !native_fields(&s.script).is_empty();
-        let stem = g.root.join("backups/diverged").join(&doc_id).join(format!("session-{:013x}", now_ms()));
+        let stem = g.root.join("backups/diverged").join(&g.doc_id).join(format!("session-{:013x}", now_ms()));
         if text_moved {
             session_text = Some(keep_copy(&stem.with_extension("fountain"), &text)?);
         }
@@ -919,16 +921,91 @@ fn keep_disk_file(s: &mut Session, g: &mut Inner, v: &Value) -> CmdResult {
             session_script = Some(keep_copy(&stem.with_extension("json"), &json)?);
         }
     }
+    Ok((session_text, session_script))
+}
+
+/// Everything a diverged restore keeps before the journaled text is written over the file.
+#[derive(Clone)]
+struct Restoring {
+    bytes: Vec<u8>,
+    encoding: Encoding,
+    /// The identity rows of the journaled save, read before the journal was given up.
+    rows: IdentityRows,
+    events_upto: Option<usize>,
+    disk_copy: Option<String>,
+    interrupted_save: String,
+    session_text: Option<String>,
+    session_script: Option<String>,
+}
+
+/// The author restores the journaled text over a diverged file. The file on disk and the edits made since are
+/// copied to `backups/diverged/` first; the journal is then given up, so the guarded save that follows is a plain one.
+fn prepare_restore(s: &mut Session, g: &mut Inner) -> Result<Restoring, CmdError> {
+    let (doc_id, path) = (g.doc_id.clone(), g.script_path.clone());
+    let disk_copy = match std::fs::read(&path) {
+        Ok(bytes) => {
+            let at = g.root.join("backups/diverged").join(&doc_id).join(format!("disk-{:013x}.fountain", now_ms()));
+            Some(keep_copy(&at, &bytes)?)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(failed(e)),
+    };
+    let (session_text, session_script) = keep_session_edits(s, g)?;
+    let rows =
+        g.project.pending_identity_rows(&doc_id).map_err(failed)?.ok_or_else(|| CmdError::Failed("the interrupted save has no journal".into()))?;
+    let done = g.project.resolve_diverged_keep_file(&doc_id).map_err(failed)?;
+    let journaled = g.journaled.take();
+    let events_upto = journaled.as_ref().map(|j| j.events_upto);
+    let (bytes, encoding) = match journaled {
+        Some(j) => (j.bytes, j.encoding),
+        None => {
+            let bytes = std::fs::read(&done.journal_copy).map_err(failed)?;
+            let encoding = SourceDoc::open(&bytes).map_err(|e| CmdError::Failed(format!("the journaled text cannot be read: {e:?}")))?.encoding();
+            (bytes, encoding)
+        }
+    };
+    Ok(Restoring {
+        bytes,
+        encoding,
+        rows,
+        events_upto,
+        disk_copy,
+        interrupted_save: done.journal_copy.display().to_string(),
+        session_text,
+        session_script,
+    })
+}
+
+/// The session shows `doc` (the file as it is now) with the ids the project stores for it; `rev` is the revision they belong to.
+fn reload_from_file(
+    s: &mut Session,
+    g: &mut Inner,
+    doc: SourceDoc,
+    previous: Option<&Path>,
+    state: &storycraft_project::DocState,
+    notes: &mut Vec<String>,
+) -> Stamp {
+    let (rev, opened) = (state.revision, stamped(&g.project, &g.doc_id, &doc, &state.rows, true, previous, notes));
+    let review::Opened { script, stamp, review, found, retire, settled, .. } = opened;
+    review::record(&mut g.project, &g.doc_id.clone(), rev, &found, notes);
+    (g.review, g.retire, g.settled) = (review, retire, settled);
+    s.reset_script(script);
+    s.source = Some(Source { path: Some(g.script_path.clone()), doc });
+    s.path = Some(g.script_path.clone());
+    stamp
+}
+
+/// The author keeps the file on disk over a diverged journal: the journaled text goes to `backups/diverged/`
+/// and the session reloads the disk version, ids as `open` gives them. Unsaved text edits are replaced.
+fn keep_disk_file(s: &mut Session, g: &mut Inner, v: &Value) -> CmdResult {
+    let (doc_id, path) = (g.doc_id.clone(), g.script_path.clone());
+    // Read first: a file that cannot be opened stops here, with the journal still in place.
+    let (_, doc) = read_disk(s, &path, v)?;
+    let (session_text, session_script) = keep_session_edits(s, g)?;
     let done = g.project.resolve_diverged_keep_file(&doc_id).map_err(failed)?;
     let state = g.project.doc_state(&doc_id).map_err(failed)?;
     let mut notes = Vec::new();
-    let opened = stamped(&g.project, &doc_id, &doc, &state.rows, true, done.adoption.previous_copy.as_deref(), &mut notes);
-    let review::Opened { script, stamp, review, found, retire, settled, .. } = opened;
-    review::record(&mut g.project, &doc_id, state.revision, &found, &mut notes);
-    (g.review, g.retire, g.settled) = (review, retire, settled);
-    s.reset_script(script);
-    s.source = Some(Source { path: Some(path.clone()), doc });
-    s.path = Some(path.clone());
+    let stamp = reload_from_file(s, g, doc, done.adoption.previous_copy.as_deref(), &state, &mut notes);
     (g.revision, g.journaled, g.events_saved) = (state.revision, None, 0);
     s.dirty = !g.pending().is_empty();
     let copy = done.journal_copy.display().to_string();
@@ -940,6 +1017,43 @@ fn keep_disk_file(s: &mut Session, g: &mut Inner, v: &Value) -> CmdResult {
         "path": path.display().to_string(), "revision": g.revision, "written": false, "outcome": "keptDiskFile",
         "interruptedSave": copy, "sessionText": session_text, "sessionScript": session_script, "notes": notes, "idsKept": stamp.kept, "idsFresh": stamp.fresh,
     }))
+}
+
+/// `Project::save` removed the autosave file; an offer nobody answered is still the only copy of the crashed work.
+/// Returns the sentence to add to the status when it could not be kept.
+fn keep_pending_autosave(s: &Session, g: &Inner) -> Option<String> {
+    let (offer, dir) = (g.offer.as_ref()?, s.autosave_dir.as_ref()?);
+    storycraft_project::autosave::write(dir, &offer.found.record).err().map(|e| format!("; the pending autosave could not be kept: {e}"))
+}
+
+/// The journaled text is on disk: the window shows it, ids as the project stored them, and names the copies.
+fn finish_restore(s: &mut Session, g: &mut Inner, r: &Restoring, revision: i64) -> Value {
+    let path = g.script_path.clone();
+    g.unfinished_restore = None;
+    let mut notes = Vec::new();
+    let state = g.project.doc_state(&g.doc_id).ok();
+    let stamp = match (crate::io::read_bytes(&path).ok().and_then(|b| SourceDoc::open_with_encoding(&b, r.encoding).ok()), &state) {
+        (Some(doc), Some(state)) => Some(reload_from_file(s, g, doc, None, state, &mut notes)),
+        _ => None,
+    };
+    if stamp.is_some() {
+        // The reload started a new identity event stream.
+        g.events_saved = 0;
+    }
+    s.dirty = !g.pending().is_empty();
+    let kept = r.disk_copy.as_deref().map_or("the file on disk was missing".to_string(), |c| format!("the file that was on disk is kept in {c}"));
+    s.status = format!("Restored the text of the interrupted save over {}; {kept}", path.display());
+    if let Some(c) = r.session_text.as_ref().or(r.session_script.as_ref()) {
+        s.status.push_str(&format!(", and the edits made since in {c}"));
+    }
+    if let Some(why) = keep_pending_autosave(s, g) {
+        s.status.push_str(&why);
+    }
+    json!({
+        "path": path.display().to_string(), "revision": revision, "written": true, "outcome": "restoredJournaledText",
+        "diskCopy": r.disk_copy, "interruptedSave": r.interrupted_save, "sessionText": r.session_text, "sessionScript": r.session_script,
+        "notes": notes, "idsKept": stamp.map(|x| x.kept), "idsFresh": stamp.map(|x| x.fresh),
+    })
 }
 
 /// `project.save` and `file.save` while a project is open.
@@ -955,18 +1069,40 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params("a project saves into its own folder; use file.exportFountain for a copy elsewhere".into()));
     }
     let mut kept: Vec<PathBuf> = Vec::new();
+    let mut restoring: Option<Restoring> = None;
+    let mut typed_since = (None, None);
+    if let Some((r, at)) = g.unfinished_restore.clone() {
+        let mut r = r;
+        if at != s.revision() {
+            let (text, script) = keep_session_edits(s, &g)?;
+            (r.session_text, r.session_script) = (text.or(r.session_text), script.or(r.session_script));
+            g.unfinished_restore = Some((r.clone(), s.revision()));
+        }
+        restoring = Some(r);
+    }
     if g.journaled.is_some() || g.project.pending_save(&doc_id).map_err(failed)?.is_some() {
         match g.project.recover() {
             Ok(r) if r.actions.iter().any(|(_, a)| *a == RecoveryAction::Diverged) => {
                 if p::bool(v, "keepDiskFile").unwrap_or(false) {
                     return keep_disk_file(s, &mut g, v);
                 }
-                return Err(pend(s, Pending::ProjectDiverged { path: script_path, doc: doc_id }));
+                if !p::bool(v, "restoreJournaledText").unwrap_or(false) {
+                    return Err(pend(s, Pending::ProjectDiverged { path: script_path, doc: doc_id }));
+                }
+                let r = prepare_restore(s, &mut g)?;
+                g.unfinished_restore = Some((r.clone(), s.revision()));
+                restoring = Some(r);
             }
             Ok(_) => {}
             Err(e) => return Err(store_error(s, e, &script_path, &doc_id)),
         }
-        if let Some(j) = g.journaled.take() {
+        // A retried restore reloads the window: what was typed since the failed attempt must be kept first.
+        if restoring.is_none() && g.journaled.as_ref().is_some_and(|j| j.restore.is_some() && j.session_rev != s.revision()) {
+            typed_since = keep_session_edits(s, &g)?;
+        }
+        if restoring.is_none()
+            && let Some(j) = g.journaled.take()
+        {
             refresh_source(s, &script_path, &j.bytes, j.encoding);
             g.revision = j.new_revision;
             g.checkpoint(&j.patches);
@@ -974,6 +1110,12 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             g.events_saved = j.events_upto;
             if j.keep_pristine {
                 g.pristine = Some(root.join(pristine_rel(&doc_id)));
+            }
+            if let Some(r) = &j.restore {
+                let revision = g.revision;
+                let (session_text, session_script) =
+                    (typed_since.0.or_else(|| r.session_text.clone()), typed_since.1.or_else(|| r.session_script.clone()));
+                return Ok(finish_restore(s, &mut g, &Restoring { session_text, session_script, ..r.clone() }, revision));
             }
             if s.revision() == j.session_rev {
                 s.dirty = false;
@@ -989,31 +1131,38 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
         kept.extend(a.adopted_copy);
     }
     let native = native_fields(&s.script);
-    if !native.is_empty() && !opts.allow_native {
+    if restoring.is_none() && !native.is_empty() && !opts.allow_native {
         return Err(pend(s, Pending::NativeFields { path: script_path, native }));
     }
-    let planned = match &s.source {
-        Some(src) => {
+    let planned = match (&restoring, &s.source) {
+        (Some(r), _) => Ok((r.bytes.clone(), r.encoding, false, "restoredJournaledText", 0)),
+        (None, Some(src)) => {
             let at = root.join(pristine_rel(&doc_id));
             plan_from_source(&src.doc, &s.script, Mode::InPlace, &opts, &script_path, &at).map(|plan| match plan {
                 Plan::Skip => (src.doc.original_bytes().to_vec(), src.doc.encoding(), false, "unchanged", 0),
                 Plan::Write { bytes, encoding, kind, blocks, pristine, .. } => (bytes, encoding, pristine, kind, blocks),
             })
         }
-        None => Err(Stop::Failed("the project's script has no source to patch".into())),
+        (None, None) => Err(Stop::Failed("the project's script has no source to patch".into())),
     };
     let (bytes, encoding, keep_pristine, kind, blocks) = match planned {
         Ok(x) => x,
         Err(Stop::Pending(p)) => return Err(pend(s, *p)),
         Err(Stop::Failed(m)) => return Err(CmdError::Failed(m)),
     };
-    let was_written = s.source.as_ref().is_none_or(|x| x.doc.original_bytes() != bytes.as_slice());
-    let read = readback(&bytes, &[encoding], &s.script);
-    let plan = g.plan(&s.script);
-    let built = build_rows(s, &g.project, &doc_id, g.events_saved, true, &read, &plan)?;
+    let was_written = restoring.is_some() || s.source.as_ref().is_none_or(|x| x.doc.original_bytes() != bytes.as_slice());
+    let (rows, events_upto) = match &restoring {
+        Some(r) => (r.rows.clone(), r.events_upto.unwrap_or(g.events_saved)),
+        None => {
+            let read = readback(&bytes, &[encoding], &s.script);
+            let plan = g.plan(&s.script);
+            let built = build_rows(s, &g.project, &doc_id, g.events_saved, true, &read, &plan)?;
+            (built.rows, built.events_upto)
+        }
+    };
     let mut patches = g.pending();
     patches.extend(g.stale_answers());
-    let req = SaveRequest::new(bytes.clone(), built.rows).with_patches(patches.clone());
+    let req = SaveRequest::new(bytes.clone(), rows).with_patches(patches.clone());
     let backup_before = g.last_backup.is_none_or(|t| t.elapsed() >= BACKUP_EVERY);
     let base = g.revision;
     match g.project.save(&doc_id, base, &req, &SaveOptions { backup_before, keep_pristine }) {
@@ -1025,23 +1174,23 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             g.revision = out.revision;
             g.checkpoint(&patches);
             g.after_save();
-            g.events_saved = built.events_upto;
+            g.events_saved = events_upto;
             if keep_pristine {
                 g.pristine = Some(root.join(pristine_rel(&doc_id)));
             }
             s.dirty = false;
             s.status = format!("Saved {} (project, revision {})", script_path.display(), out.revision);
+            if let Some(r) = &restoring {
+                return Ok(finish_restore(s, &mut g, r, out.revision));
+            }
             if let Some(c) = &g.pristine {
                 s.status.push_str(&format!("; the original is kept in {}", c.display()));
             }
             for k in &kept {
                 s.status.push_str(&format!("; their version is kept in {}", k.display()));
             }
-            // `Project::save` removed the autosave file; an offer nobody answered is still the only copy of the crashed work.
-            if let (Some(offer), Some(dir)) = (&g.offer, &s.autosave_dir)
-                && let Err(e) = storycraft_project::autosave::write(dir, &offer.found.record)
-            {
-                s.status.push_str(&format!("; the pending autosave could not be kept: {e}"));
+            if let Some(why) = keep_pending_autosave(s, &g) {
+                s.status.push_str(&why);
             }
             Ok(json!({
                 "path": script_path.display().to_string(), "revision": out.revision, "written": was_written, "outcome": kind,
@@ -1052,6 +1201,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
         Err(e) => {
             // A journal that committed will be finished by the next recovery, whatever stopped this save.
             if matches!(e, StoreError::TargetBusy { .. }) || g.project.pending_save(&doc_id).ok().flatten().is_some() {
+                g.unfinished_restore = None;
                 g.journaled = Some(Journaled {
                     bytes,
                     encoding,
@@ -1059,7 +1209,8 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
                     patches,
                     session_rev: s.revision(),
                     keep_pristine,
-                    events_upto: built.events_upto,
+                    events_upto,
+                    restore: restoring.clone(),
                 });
             }
             Err(store_error(s, e, &script_path, &doc_id))
