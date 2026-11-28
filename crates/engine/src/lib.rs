@@ -197,3 +197,5 @@ mod tests_project;
 mod tests_structure;
 #[cfg(test)]
 mod tests_typing;
+#[cfg(test)]
+mod tests_verse;

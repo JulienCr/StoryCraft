@@ -58,8 +58,10 @@ pub fn fragment(s: &Session, a: Pos, b: Pos) -> Vec<Para> {
 fn clip(s: &mut Session) -> Value {
     let (a, b) = s.sel.ordered();
     if a.para == b.para {
-        s.clip = None;
-        return json!({"text": s.script.text_between(a, b), "paragraphs": 1});
+        let text = s.script.text_between(a, b);
+        // A selection across hard line breaks pastes back as the same lines, not as paragraphs.
+        s.clip = text.contains('\n').then(|| (text.clone(), fragment(s, a, b)));
+        return json!({"text": text, "paragraphs": 1});
     }
     let paras = fragment(s, a, b);
     let mut frag = Script::from_paras(paras.clone()).unwrap_or_default();
