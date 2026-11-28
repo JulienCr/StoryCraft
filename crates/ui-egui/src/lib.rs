@@ -7,6 +7,7 @@
 
 pub mod annotations;
 pub mod beatboard;
+pub mod bible_ui;
 pub mod bookmarks;
 mod canvas;
 pub mod cards;
@@ -254,6 +255,8 @@ pub struct ScriptApp {
     pub run_log: Option<Vec<(String, Value)>>,
     /// The links-to-check window (SC-005b).
     pub links_ui: links_ui::State,
+    /// The story bible screens (SC-013b).
+    pub bible_ui: bible_ui::State,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,
     /// Status-bar message and when it was set (seconds since start).
@@ -336,6 +339,7 @@ impl ScriptApp {
             #[cfg(feature = "test-hooks")]
             run_log: None,
             links_ui: links_ui::State::default(),
+            bible_ui: bible_ui::State::default(),
             dialog_buttons: Vec::new(),
             host: None,
             inbox: Inbox::default(),
@@ -626,6 +630,9 @@ impl ScriptApp {
             self.flush_summary_draft();
         }
         let waiting_before = self.fountain.waiting.is_some();
+        if id != "bible.apply" {
+            bible_ui::flush_drafts(self);
+        }
         // Replacing a script with unsaved changes asks first (interactive windows only).
         if self.dialogs
             && self.session.dirty
@@ -690,6 +697,7 @@ impl ScriptApp {
                 if matches!(id, "file.open" | "file.load") {
                     links_ui::after_open(self);
                 }
+                bible_ui::after_command(self, id);
             }
             Err(_) if asked => {}
             Err(e) => self.set_status(e.to_string()),
@@ -1169,6 +1177,7 @@ impl ScriptApp {
         let status = self.status.as_ref().map(|(s, _)| s.clone());
         chrome::status_bar(self, ui, status);
         links_ui::tick(self);
+        bible_ui::tick(self);
         if self.navigator {
             chrome::navigator(self, ui);
         }

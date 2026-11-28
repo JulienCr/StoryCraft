@@ -31,6 +31,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = { workspace = true }
+storycraft-bible = { workspace = true }
+storycraft-project = { workspace = true }
 
 [dev-dependencies]
 scriptcraft-ui-egui = { path = ".", features = ["test-hooks"] }

@@ -15,6 +15,8 @@ use crate::{ScriptApp, View};
 pub const INSPECTOR_TABS: [&str; 4] = ["Scene", "Character", "Notes", "AI"];
 /// Index of the Notes tab, which hosts the links review.
 pub const INSPECTOR_NOTES: usize = 2;
+/// Index of the Character tab, which hosts the bible sheet summary.
+pub const INSPECTOR_CHARACTER: usize = 1;
 /// Top bar measures, in points: gap between its three groups, the least room the wordmark needs, the
 /// three icon buttons with their rule, and the links pill reduced to its count.
 const GAP: f32 = 14.0;
@@ -325,10 +327,10 @@ pub fn placeholder(app: &mut ScriptApp, ui: &mut Ui, m: Mode) {
     for pane in 0..2 {
         ui.memory_mut(|mem| mem.surrender_focus(crate::canvas::canvas_id_for(pane)));
     }
-    let (title, line) = match m {
-        Mode::Rehearsal => ("Rehearsal", "Soon: the cast of each scene and who is on stage."),
-        _ => ("Bible", "Soon: characters, places, and what is canon or only a hypothesis."),
-    };
+    if m == Mode::Bible {
+        return crate::bible_ui::view(app, ui);
+    }
+    let (title, line) = ("Rehearsal", "Soon: the cast of each scene and who is on stage.");
     let area = ui.max_rect();
     let card = Rect::from_center_size(area.center() - vec2(0.0, 40.0), vec2(420.0_f32.min(area.width() - 32.0).max(120.0), 110.0));
     ui.scope_builder(UiBuilder::new().max_rect(card), |ui| soon(ui, &t, lang.text(title), lang.text(line)));
@@ -448,7 +450,7 @@ pub fn inspector(app: &mut ScriptApp, ui: &mut Ui) {
             ui.add_space(6.0);
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match app.inspector_tab {
                 0 => scene_tab(app, ui),
-                1 => soon(ui, &t, lang.text("Character sheet"), lang.text("Soon: the Bible entry of the character under the caret.")),
+                INSPECTOR_CHARACTER => crate::bible_ui::inspector_tab(app, ui),
                 INSPECTOR_NOTES => notes_tab(app, ui),
                 _ => soon(ui, &t, lang.text("AI assistant"), lang.text("Soon: proposals reviewed as a diff, never applied without your agreement.")),
             });

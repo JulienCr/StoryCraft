@@ -3158,6 +3158,8 @@ dependencies = [
  "scriptcraft-ui-egui",
  "serde",
  "serde_json",
+ "storycraft-bible",
+ "storycraft-project",
 ]
 
 [[package]]
