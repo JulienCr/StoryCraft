@@ -537,13 +537,7 @@ impl SourceDoc {
     /// The replacement of the units `units` by the canonical text of `new_paras`; boneyards and
     /// free blocks of the span are put in front of it.
     #[cfg_attr(not(feature = "fault-injection"), allow(unused_variables, unused_mut))]
-    fn render_run<'a>(
-        &'a self,
-        new_paras: &[&Para],
-        units: Range<usize>,
-        fault: Option<PatchFault>,
-        tight: bool,
-    ) -> Result<Run<'a>, PatchError> {
+    fn render_run<'a>(&'a self, new_paras: &[&Para], units: Range<usize>, fault: Option<PatchFault>, tight: bool) -> Result<Run<'a>, PatchError> {
         let (idx, body) = (&self.index, self.text.as_str());
         let (first, last) = (&idx.units[units.start], &idx.units[units.end - 1]);
         let span = idx.segs[first.segs.start].range.start..idx.segs[last.segs.end - 1].range.end;

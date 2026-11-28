@@ -968,8 +968,8 @@ pub mod locked;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_verse;
-#[cfg(test)]
 mod tests_page;
 #[cfg(test)]
 mod tests_title;
+#[cfg(test)]
+mod tests_verse;
