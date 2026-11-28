@@ -99,24 +99,27 @@ pub fn transport(anchor: &Anchor, at: Range<usize>, changes: &[TextChange], new_
     if sorted.iter().any(|c| c.start > c.end) || sorted.windows(2).any(|w| w[0].end > w[1].start) {
         return Transport::Lost;
     }
-    let (mut start, mut end) = (at.start as isize, at.end as isize);
+    let (mut start, mut end) = (Some(at.start), Some(at.end));
     for c in &sorted {
-        let delta = c.new_len as isize - (c.end - c.start) as isize;
+        let (old_len, new_len) = (c.end - c.start, c.new_len);
+        let shift = |v: Option<usize>| v.and_then(|v| v.checked_add(new_len)?.checked_sub(old_len));
         if c.end <= at.start {
-            start += delta;
-            end += delta;
+            start = shift(start);
+            end = shift(end);
         } else if c.start >= at.end {
             continue;
         } else if c.start >= at.start && c.end <= at.end {
-            end += delta;
+            end = shift(end);
         } else {
             return Transport::Lost;
         }
     }
-    let (Ok(start), Ok(end)) = (usize::try_from(start), usize::try_from(end)) else { return Transport::Lost };
+    let (Some(start), Some(end)) = (start, end) else { return Transport::Lost };
     match Anchor::selection(&anchor.doc_id, block_id, new_text, start, end) {
-        Ok(next) if next == *anchor => Transport::Unchanged,
-        Ok(next) => Transport::Moved(Box::new(next)),
+        Ok(next) => {
+            let next = Anchor { extra: anchor.extra.clone(), ..next };
+            if next == *anchor { Transport::Unchanged } else { Transport::Moved(Box::new(next)) }
+        }
         Err(_) => Transport::Lost,
     }
 }

@@ -25,7 +25,7 @@ use crate::{CmdError, CmdResult, Session, p};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnchorState {
     Resolved,
-    /// The block is waiting for an answer in "Liens a verifier", or the passage fits several places.
+    /// The block is waiting for an answer in the "Links to check" review, or the passage fits several places.
     Ambiguous,
     /// The block or scene is gone: the note keeps its dead id and waits for a repair.
     Orphaned,
@@ -69,11 +69,14 @@ impl AnnotationView {
     }
 }
 
-/// Notes by kind, for what an export leaves out.
+/// Notes by kind, for what an export leaves out. A row this version cannot read counts in all three
+/// fields: an export must assume the worst of a note it cannot see.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AnnotationCounts {
     pub total: usize,
     pub private: usize,
+    /// Rows a newer version wrote that this one cannot read; they are never rewritten.
+    pub unreadable: usize,
 }
 
 fn enum_param<T: DeserializeOwned>(v: &Value, key: &str) -> Result<Option<T>, CmdError> {
@@ -154,8 +157,10 @@ impl Session {
     pub fn annotation_counts(&self) -> Option<Result<AnnotationCounts, String>> {
         let link = self.project.as_ref()?;
         Some(link.live_rows(T_ANNOTATION).map(|rows| {
-            let notes: Vec<Annotation> = rows.iter().filter_map(|(_, r)| Annotation::from_row(r)).collect();
-            AnnotationCounts { total: notes.len(), private: notes.iter().filter(|n| n.private).count() }
+            let notes: Vec<Option<Annotation>> = rows.iter().map(|(_, r)| Annotation::from_row(r)).collect();
+            let unreadable = notes.iter().filter(|n| n.is_none()).count();
+            let private = notes.iter().flatten().filter(|n| n.private).count() + unreadable;
+            AnnotationCounts { total: notes.len(), private, unreadable }
         }))
     }
 }
@@ -167,6 +172,18 @@ fn open(s: &Session) -> Result<ProjectLink, CmdError> {
         return Err(CmdError::Disabled("this project cannot keep notes (it was opened read-only)".into()));
     }
     Ok(link)
+}
+
+/// Refuse a change that would push one save past the store's row limit: the save would be refused whole
+/// and every later one with it, until the author undid work.
+fn check_room(link: &ProjectLink) -> Result<(), CmdError> {
+    let max = link.with_project(|pr| pr.limits().max_side_rows);
+    if link.pending_patches().len() >= max {
+        return Err(CmdError::Failed(format!(
+            "{max} project changes are waiting to be saved, which is the most one save takes: save the project first"
+        )));
+    }
+    Ok(())
 }
 
 /// The anchor a command names: `{"kind": "document" | "scene" (scene) | "block" (block) | "selection"}`.
@@ -228,6 +245,7 @@ fn replace(s: &mut Session, link: &ProjectLink, label: &'static str, row: Value,
     if value.as_ref() == Some(&row) {
         return Ok(json!({"id": id, "changed": false}));
     }
+    check_room(link)?;
     apply_group(s, link, label, vec![SidePatch { table: T_ANNOTATION.into(), id: id.into(), expect: Some(row), value }], &[])?;
     Ok(json!({"id": id, "changed": true}))
 }
@@ -235,6 +253,7 @@ fn replace(s: &mut Session, link: &ProjectLink, label: &'static str, row: Value,
 /// `annotation.create`.
 pub(crate) fn create(s: &mut Session, v: &Value) -> CmdResult {
     let link = open(s)?;
+    check_room(&link)?;
     let anchor = anchor_param(s, &link, v.get("anchor").ok_or_else(|| CmdError::Params("`anchor` is required".into()))?)?;
     let new = NewAnnotation {
         anchor,
@@ -268,7 +287,8 @@ pub(crate) fn edit(s: &mut Session, v: &Value) -> CmdResult {
 pub(crate) fn set_status(s: &mut Session, v: &Value) -> CmdResult {
     let link = open(s)?;
     let (row, note) = stored(&link, v)?;
-    let status: Status = enum_param(v, "status")?.ok_or_else(|| CmdError::Params("`status` (open | resolved) is required".into()))?;
+    let status: Status =
+        enum_param(v, "status")?.filter(Status::is_known).ok_or_else(|| CmdError::Params("`status` (open | resolved) is required".into()))?;
     let label = if status == Status::Resolved { "Resolve note" } else { "Reopen note" };
     replace(s, &link, label, row, Some(note.with_status(status, now_ms())), &note.id)
 }

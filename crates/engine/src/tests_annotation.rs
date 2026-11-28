@@ -495,3 +495,108 @@ fn notes_survive_a_save_a_reopen_and_a_crash_after_the_journal() {
     assert_eq!(view(&again, &other).note.text, "survives the crash", "and the note rows of the same save");
     assert_eq!(view(&again, &id).range, Some(9..14), "the passage is found in the replayed text");
 }
+
+const THREE_BLOCKS: &str = "INT. KITCHEN - NIGHT
+
+Marta pours coffee.
+
+He pours tea.
+";
+
+/// The same word sits in another block of the scene: a lost passage stays on its block and is never
+/// resolved there (ADR-001: the search is the block's own; elsewhere is only a suggestion).
+#[test]
+fn a_lost_passage_is_never_looked_for_in_another_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_with(dir.path(), THREE_BLOCKS);
+    let id = create_in(&mut s, 1, 6, 11, "pours?");
+    let before = row(&s, &id);
+    assert_eq!(s.script.paras[2].text, "He pours tea.");
+
+    s.sel = crate::Selection { anchor: scriptcraft_doc::Pos::new(1, 6), focus: scriptcraft_doc::Pos::new(1, 11) };
+    run(&mut s, "text.insert", json!({"text": "spills"}));
+    assert!(s.script.paras[2].text.contains("pours"), "the quote still exists in the next block");
+    let v = view(&s, &id);
+    assert_eq!((v.state, v.para, v.range), (AnchorState::PassageLost, Some(1), None));
+    assert_eq!(row(&s, &id), before, "nothing was rewritten");
+}
+
+fn raw_rows(s: &mut Session, rows: &[(&str, Value)]) {
+    let patches: Vec<Value> = rows.iter().map(|(id, v)| json!({"table": T_ANNOTATION, "id": id, "expect": null, "value": v})).collect();
+    run(s, "project.applyPatches", json!({"patches": patches}));
+}
+
+/// A row from a newer version is shown when it can be, counted always (private, since an export must assume
+/// the worst), and no command of this version rewrites what it cannot read.
+#[test]
+fn a_row_a_newer_version_wrote_is_listed_counted_and_never_rewritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_with(dir.path(), NIGHT);
+    let doc = s.project.as_ref().unwrap().doc_id();
+    let mut future = storycraft_annotation::Annotation::create(
+        "n-future",
+        storycraft_annotation::NewAnnotation {
+            anchor: storycraft_annotation::Anchor::document(&doc),
+            text: "from a newer version".into(),
+            category: None,
+            private: Some(false),
+            author: String::new(),
+            origin: storycraft_annotation::Origin::Human,
+        },
+        1,
+    )
+    .unwrap()
+    .to_row();
+    future["category"] = json!("rehearsal");
+    future["anchor"]["later"] = json!({"a": [1]});
+    let unreadable = json!({"id": "n-odd", "anchor": {"kind": "act", "doc_id": doc}, "text": "an anchor kind this version lacks"});
+    raw_rows(&mut s, &[("n-future", future.clone()), ("n-odd", unreadable.clone())]);
+
+    let listed = notes(&s);
+    assert_eq!(listed.len(), 1, "the readable one is listed");
+    assert_eq!(listed[0].note.category, storycraft_annotation::Category::Other("rehearsal".into()));
+    let counts = s.annotation_counts().unwrap().unwrap();
+    assert_eq!((counts.total, counts.private, counts.unreadable), (2, 1, 1), "the unreadable row counts, as private");
+
+    run(&mut s, "annotation.edit", json!({"id": "n-future", "text": "edited here"}));
+    let kept = row(&s, "n-future").unwrap();
+    assert_eq!((kept["category"].as_str(), kept["text"].as_str()), (Some("rehearsal"), Some("edited here")));
+    assert_eq!(kept["anchor"]["later"], future["anchor"]["later"]);
+
+    let label = s.undo_label();
+    for (command, params) in [
+        ("annotation.edit", json!({"id": "n-odd", "text": "x"})),
+        ("annotation.delete", json!({"id": "n-odd"})),
+        ("annotation.setStatus", json!({"id": "n-odd", "status": "resolved"})),
+        ("annotation.detach", json!({"id": "n-odd"})),
+    ] {
+        assert!(s.run(command, &params).is_err(), "{command}");
+    }
+    assert_eq!((row(&s, "n-odd"), s.undo_label()), (Some(unreadable), label), "the row is as it was and no step was made");
+}
+
+/// The store refuses a save of more than `max_side_rows` pending rows, whole and for every later save
+/// too: a note change that would cross the line is refused at the command, with the reason.
+#[test]
+fn a_note_change_that_would_overfill_one_save_is_refused_and_the_save_at_the_limit_goes_through() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_with(dir.path(), NIGHT);
+    let max = s.project.as_ref().unwrap().with_project(|p| p.limits().max_side_rows);
+    let filler: Vec<(String, Value)> = (0..max - 1).map(|i| (format!("r{i}"), json!({"filler": i}))).collect();
+    let rows: Vec<(&str, Value)> = filler.iter().map(|(i, v)| (i.as_str(), v.clone())).collect();
+    raw_rows(&mut s, &rows);
+    assert_eq!(s.project.as_ref().unwrap().pending_patches().len(), max - 1);
+
+    create(&mut s, json!({"kind": "document"}), "the last row one save takes");
+    assert_eq!(s.project.as_ref().unwrap().pending_patches().len(), max);
+    let label = s.undo_label();
+    let err = s.run("annotation.create", &json!({"anchor": {"kind": "document"}, "text": "one too many"})).unwrap_err();
+    assert!(matches!(&err, CmdError::Failed(m) if m.contains("save the project first")), "{err}");
+    let first = notes(&s)[0].note.id.clone();
+    assert!(s.run("annotation.edit", &json!({"id": first, "text": "changed"})).is_err(), "an edit is a row too");
+    assert_eq!((s.undo_label(), s.project.as_ref().unwrap().pending_patches().len()), (label, max), "no partial write");
+
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(s.project.as_ref().unwrap().pending_patches().len(), 0, "the save at exactly the limit went through");
+    create(&mut s, json!({"kind": "document"}), "room again after the save");
+}

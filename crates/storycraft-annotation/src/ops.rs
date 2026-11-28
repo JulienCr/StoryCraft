@@ -68,11 +68,14 @@ impl Annotation {
         checked_id(id)?;
         new.anchor.validate()?;
         let category = new.category.unwrap_or(Category::Personal);
+        if !category.is_known() || !new.origin.is_known() {
+            return invalid("unknown category or origin");
+        }
         Ok(Annotation {
             id: id.into(),
             anchor: new.anchor,
             text: checked_text(&new.text)?,
-            category,
+            category: category.clone(),
             private: new.private.unwrap_or(category == Category::Personal),
             status: Status::Open,
             author: clean_author(&new.author),
@@ -91,17 +94,28 @@ impl Annotation {
         if let Some(text) = &change.text {
             let text = checked_text(text)?;
             if text != self.text {
-                let earlier = Revision { text: self.text.clone(), at_ms: self.edited_ms, author: self.author.clone(), origin: self.origin };
+                let earlier = Revision {
+                    text: self.text.clone(),
+                    at_ms: self.edited_ms,
+                    author: self.author.clone(),
+                    origin: self.origin.clone(),
+                    extra: Default::default(),
+                };
                 push_revision(&mut next.revisions, earlier);
                 next.text = text;
             }
         }
-        next.category = change.category.unwrap_or(next.category);
+        if let Some(category) = &change.category {
+            if !category.is_known() {
+                return invalid("unknown category");
+            }
+            next.category = category.clone();
+        }
         next.private = change.private.unwrap_or(next.private);
         if let Some(author) = &change.author {
             next.author = clean_author(author);
         }
-        if (&next.text, next.category, next.private, &next.author) == (&self.text, self.category, self.private, &self.author) {
+        if (&next.text, &next.category, next.private, &next.author) == (&self.text, &self.category, self.private, &self.author) {
             return Ok(self.clone());
         }
         next.edited_ms = now_ms;
@@ -119,6 +133,10 @@ impl Annotation {
     /// Point the note at `anchor` (a repair or a move); the text is not touched.
     pub fn reanchored(&self, anchor: Anchor, now_ms: i64) -> Result<Annotation> {
         anchor.validate()?;
+        let mut anchor = anchor;
+        if anchor.extra.is_empty() {
+            anchor.extra = self.anchor.extra.clone();
+        }
         if anchor == self.anchor {
             return Ok(self.clone());
         }

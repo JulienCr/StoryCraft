@@ -98,7 +98,7 @@ fn restoring_a_revision_is_a_new_edit_that_keeps_what_it_replaces() {
 fn status_tracks_when_a_note_was_resolved_and_a_repeat_changes_nothing() {
     let n = note("x");
     let done = n.with_status(Status::Resolved, 50);
-    assert_eq!((done.status, done.resolved_ms), (Status::Resolved, Some(50)));
+    assert_eq!((done.status.clone(), done.resolved_ms), (Status::Resolved, Some(50)));
     assert_eq!(done.with_status(Status::Resolved, 99), done);
     assert_eq!(done.with_status(Status::Open, 60).resolved_ms, None);
 }
@@ -117,14 +117,46 @@ fn a_repair_changes_the_anchor_only_and_checks_it() {
 
 #[test]
 fn a_row_round_trips_and_keeps_fields_it_does_not_know() {
-    let mut n = note("x");
+    let mut n = edit(&note("x"), "w", 50);
     let mut row = n.to_row();
     row["media"] = json!([{"kind": "link", "url": "https://example.org"}]);
+    row["anchor"]["future_anchor_field"] = json!({"depth": [1, 2]});
+    row["revisions"][0]["future_revision_field"] = json!("kept");
     let read = Annotation::from_row(&row).unwrap();
     let edited = edit(&read, "y", 5);
-    assert_eq!(edited.to_row()["media"], row["media"], "an edit carries the unknown field through");
+    let out = edited.to_row();
+    assert_eq!(out["media"], row["media"], "an edit carries the unknown field through");
+    assert_eq!(out["anchor"]["future_anchor_field"], row["anchor"]["future_anchor_field"], "also inside the anchor");
+    assert_eq!(out["revisions"][1]["future_revision_field"], "kept", "and inside a revision (now the second: the edit pushed one)");
+    let moved = read.reanchored(Anchor::block("doc-1", "block-2"), 6).unwrap().to_row();
+    assert_eq!(moved["anchor"]["future_anchor_field"], row["anchor"]["future_anchor_field"], "a repair keeps what it does not understand");
+    assert_eq!(read.anchor.to_document().extra, read.anchor.extra);
     n.extra.clear();
     assert_eq!(Annotation::from_row(&n.to_row()).unwrap(), n);
     assert!(Annotation::from_row(&json!({"id": "n-1"})).is_none(), "a row that is not a note is left alone");
     assert!(Annotation::from_row(&json!({"category": "mystery"})).is_none());
+}
+
+/// A row written by a newer version, with a value this version has no name for, is read and written back as it was.
+#[test]
+fn a_value_a_newer_version_wrote_is_kept_and_never_rewritten() {
+    let mut row = note("x").to_row();
+    row["category"] = json!("rehearsal");
+    row["status"] = json!("parked");
+    row["origin"] = json!("import");
+    let read = Annotation::from_row(&row).expect("an unknown category, status or origin does not make the row unreadable");
+    assert_eq!(read.category, Category::Other("rehearsal".into()));
+    assert_eq!(read.to_row(), row, "written back unchanged");
+    let edited = edit(&read, "y", 9);
+    let out = edited.to_row();
+    assert_eq!((out["category"].as_str(), out["status"].as_str(), out["origin"].as_str()), (Some("rehearsal"), Some("parked"), Some("import")));
+    assert_eq!(out["revisions"][0]["origin"], "import");
+    assert_eq!(read.with_status(Status::Open, 3).status, Status::Open, "the author can still set a status she understands");
+    let mut unknown = new_note("x");
+    unknown.category = Some(Category::Other("rehearsal".into()));
+    assert!(Annotation::create("n-2", unknown, 1).is_err(), "a command never writes a value this version does not know");
+    assert!(read.edited(&Change { category: Some(Category::Other("x".into())), ..Default::default() }, 2).is_err());
+    let mut numeric = row.clone();
+    numeric["category"] = json!(3);
+    assert!(Annotation::from_row(&numeric).is_none(), "a value that is not even text stays unreadable (counted, never rewritten)");
 }

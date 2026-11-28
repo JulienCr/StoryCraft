@@ -180,6 +180,25 @@ fn an_edit_before_inside_or_after_the_passage_moves_it_with_its_text() {
 }
 
 #[test]
+fn moving_a_passage_keeps_the_fields_a_newer_version_added_to_its_anchor() {
+    let mut a = sel("Marta pours coffee.", 6, 11);
+    a.extra.insert("future".into(), serde_json::json!(1));
+    match transport(&a, 6..11, &[change(0, 5, 6)], "Marthe pours coffee.") {
+        Transport::Moved(m) => assert_eq!(m.extra.get("future"), Some(&serde_json::json!(1))),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn absurd_changes_are_lost_not_a_panic() {
+    let a = sel("Marta pours coffee.", 6, 11);
+    for c in [change(0, 5, usize::MAX), change(usize::MAX - 1, usize::MAX, 0), change(0, usize::MAX, 0), change(8, 3, 0)] {
+        let _ = transport(&a, 6..11, &[c], "Marta pours coffee.");
+    }
+    assert_eq!(transport(&a, 6..11, &[change(0, 5, usize::MAX)], "Marta pours coffee."), Transport::Lost, "the shifted range would overflow");
+}
+
+#[test]
 fn an_edit_that_straddles_the_passage_or_overlaps_another_is_lost() {
     let text = "Marta pours coffee.";
     let a = sel(text, 6, 11);

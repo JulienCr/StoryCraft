@@ -3,6 +3,7 @@
 //! block "carry a link" in the review (the link scan lists rows holding the scene id).
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use storycraft_fs::sha256_hex;
 use storycraft_project::ids::validate_id;
 
@@ -45,6 +46,9 @@ pub struct Anchor {
     /// SHA-256 of `quote`, lowercase hex.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hash: Option<String>,
+    /// Fields a later version adds, carried through every edit untouched.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 impl Anchor {
@@ -60,6 +64,7 @@ impl Anchor {
             prefix: None,
             suffix: None,
             hash: None,
+            extra: Map::new(),
         }
     }
 
@@ -103,7 +108,7 @@ impl Anchor {
 
     /// The same anchor, pointed at the document (what "keep as a general note" does).
     pub fn to_document(&self) -> Anchor {
-        Anchor::document(&self.doc_id)
+        Anchor { extra: self.extra.clone(), ..Anchor::document(&self.doc_id) }
     }
 
     /// Whether the fields fit the kind and each other: a malformed anchor is never stored.

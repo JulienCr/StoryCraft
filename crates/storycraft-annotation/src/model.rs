@@ -17,28 +17,49 @@ pub const MAX_REVISION_BYTES: usize = 32 * 1024;
 /// Longest author name, characters.
 pub const MAX_AUTHOR_CHARS: usize = 40;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Category {
-    Personal,
-    Editorial,
-    Staging,
-    Production,
+/// Defines a string-valued enum that keeps a value it does not know as `Other`, so a row written by a
+/// newer version is read, shown and written back untouched.
+macro_rules! open_enum {
+    ($(#[$doc:meta])* $name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
+        $(#[$doc])*
+        #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(from = "String", into = "String")]
+        pub enum $name {
+            $($variant,)+
+            /// A value a later version wrote.
+            Other(String),
+        }
+
+        impl From<String> for $name {
+            fn from(s: String) -> Self {
+                match s.as_str() {
+                    $($text => $name::$variant,)+
+                    _ => $name::Other(s),
+                }
+            }
+        }
+
+        impl $name {
+            /// Whether this version knows the value: only a known one may be written by a command.
+            pub fn is_known(&self) -> bool {
+                !matches!(self, $name::Other(_))
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(v: $name) -> String {
+                match v {
+                    $($name::$variant => $text.to_string(),)+
+                    $name::Other(s) => s,
+                }
+            }
+        }
+    };
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Status {
-    Open,
-    Resolved,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Origin {
-    Human,
-    Ai,
-}
+open_enum!(Category { Personal => "personal", Editorial => "editorial", Staging => "staging", Production => "production" });
+open_enum!(Status { Open => "open", Resolved => "resolved" });
+open_enum!(Origin { Human => "human", Ai => "ai" });
 
 /// An earlier version of a note's text, newest first in [`Annotation::revisions`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +69,8 @@ pub struct Revision {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub author: String,
     pub origin: Origin,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 /// One project note. Fields a later version adds ride along in `extra` and survive every edit.
