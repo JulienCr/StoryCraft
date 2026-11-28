@@ -24,7 +24,7 @@
 
 ## 3. Décisions humaines déjà prises (ne pas re-litiger)
 
-Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abord ; sauts de ligne durs → SC-012 ; `/*`/`[[` non fermé : avertir + préserver ; captures WordCraft retirées ; correcteur FR avec SC-011. Décisions orchestrateur : repli lossy = avertir et confirmer ; écriture atomique `std::fs::rename` sans `unsafe` ; bible durable au checkpoint ; patch des groupes d'undo = 1re PR de SC-009.
+Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abord ; sauts de ligne durs → SC-012 ; `/*`/`[[` non fermé : avertir + préserver ; captures WordCraft retirées ; correcteur FR avec SC-011. Décisions orchestrateur : repli lossy = avertir et confirmer ; écriture atomique `std::fs::rename` sans `unsafe` ; bible durable au checkpoint ; patch des groupes d'undo = 1re PR de SC-009. D-017 (notes : deux sortes, historique des notes, PNG/JPEG + liens, écrans hors maquettes fusionnés avec captures ; ★1 validé, ★2 reste à l'humain).
 
 ## 3b. Autorisations humaines pour l'exécution autonome (2026-11-27 au soir)
 
@@ -45,10 +45,10 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 ## 5. Prochaines tâches
 
 1. ~~SC-012c~~ fusionnée ([#102](https://github.com/JulienCr/StoryCraft/pull/102)).
-2. **SC-015** : plan dans la PR a ; a (domaine, `annotation.*` human_only, `project.confirmBlock` human_only) en cours ; b (écrans) et c (médias) attendent les réponses Q1–Q4 de l'humain.
+2. **SC-015** : plan dans la PR a ; a (domaine, `annotation.*` human_only, `project.confirmBlock` human_only) en cours ; b (écrans) puis c (médias) après la fusion de a (D-017).
 3. **SC-015**, **SC-016** (recherche du Navigateur, synchronisation navigateur/cartes/inspecteur), **SC-017** (formats, imports/exports), puis **gate S1** (SC-018).
 4. Issues : #75, #76, #79, #87, #90, #92, #96, #103, #104 (et celle du réimport PDF théâtre).
-5. Humain : gate S0 (`docs/qa/S0-GATE.md`, Windows), validation visuelle SC-011/013/014, ★1 et ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`).
+5. Humain : gate S0 (`docs/qa/S0-GATE.md`, Windows), validation visuelle SC-011/013/014, ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`).
 
 ## 6. Comment reprendre
 
