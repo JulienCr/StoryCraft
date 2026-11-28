@@ -132,6 +132,16 @@ fn run_case(step: Step) {
         assert_eq!(state.text_sha256, want_text.as_deref().map(sha256_hex));
         assert_eq!(side_state(&p), want_side, "patches and derived rows follow the text after {step:?}");
         assert_eq!(p.revisions(DOC).unwrap().len() as i64, want_rev, "one revision record per saved revision");
+        // The text of a revision exists as a kept version exactly when the revision does: completion
+        // writes it, so a crash after the journal commit loses nothing and one before it adds nothing.
+        let kept: Vec<_> = p.versions(DOC).unwrap().iter().map(|v| v.revision).collect();
+        let first = if seed == Seed::Existing { vec![Some(1)] } else { vec![] };
+        let want_kept = if outcome == Outcome::New { [first, vec![Some(base + 1)]].concat() } else { first };
+        assert_eq!(kept, want_kept, "version rows after recovery from {step:?}");
+        let new_kept = p.read_text(&sha256_hex(&new_text())).unwrap();
+        assert_eq!(new_kept, (outcome == Outcome::New).then(new_text), "the new text is kept iff it was committed ({step:?})");
+        assert_eq!(p.read_text(&sha256_hex(&old_text())).unwrap(), (seed == Seed::Existing).then(old_text));
+        assert!(p.verify_versions().unwrap().is_empty());
         assert_eq!(p.external_state(DOC).unwrap(), ExternalState::Unchanged);
         assert!(temp_files(dir.path()).is_empty(), "temporary files left after {step:?}");
         // The pristine original exists as soon as the backup step ran, and is never the new text.

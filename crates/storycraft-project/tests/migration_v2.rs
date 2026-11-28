@@ -15,22 +15,8 @@ use storycraft_project::{
 const BIBLE_TABLES: [&str; 5] = ["bible_character", "bible_alias", "bible_location", "bible_relation", "bible_fact"];
 
 /// A package created at schema v1 with the fixture document registered and its blocks mapped.
-/// Rows are written by hand: a v2 `save` writes the `signature` column that v1 does not have.
 fn v1_package(dir: &Path) {
-    let mut p = Project::create_with_schema(dir, "proj-1", "Test", &MIGRATIONS[..1]).unwrap();
-    p.declare_side_table(NOTES, SideClass::Author).unwrap();
-    p.register_document(DOC, REL).unwrap();
-    drop(p);
-    let conn = Connection::open(dir.join(DB_FILE)).unwrap();
-    conn.execute("UPDATE documents SET revision = 1", []).unwrap();
-    for (ord, b) in old_rows().blocks.iter().enumerate() {
-        conn.execute(
-            "INSERT INTO block_map(doc_id, ord, block_id, fingerprint, scene_id) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![DOC, ord as i64, b.block_id, b.fingerprint, b.scene_id],
-        )
-        .unwrap();
-    }
-    conn.execute("INSERT INTO side_rows(tbl, row_id, value_json) VALUES (?1, 'n1', ?2)", [NOTES, "{\"v\":1}"]).unwrap();
+    package_at_schema(dir, &MIGRATIONS[..1]);
 }
 
 fn db(dir: &Path) -> Connection {
@@ -59,7 +45,7 @@ fn v1_to_v2_adds_the_signature_column_and_the_bible_tables_and_keeps_the_data() 
     assert!(!block_map_columns(&db(dir.path())).contains(&"signature".to_string()));
 
     let mut p = Project::open(dir.path(), &OpenOptions::default()).unwrap();
-    assert_eq!(p.db_user_version().unwrap(), 2);
+    assert_eq!(p.db_user_version().unwrap(), schema::latest(MIGRATIONS), "v1 migrates through v2 to the latest schema");
     p.recover().unwrap();
     assert!(block_map_columns(&db(dir.path())).contains(&"signature".to_string()));
     let state = p.doc_state(DOC).unwrap();
@@ -107,7 +93,7 @@ fn an_oversized_or_control_character_signature_is_refused_before_anything_is_wri
 #[test]
 fn a_build_that_only_knows_schema_1_keeps_a_v2_package_read_only() {
     let dir = tempfile::tempdir().unwrap();
-    drop(seeded(dir.path()));
+    package_at_schema(dir.path(), &MIGRATIONS[..2]);
     let before = fs::read(dir.path().join(DB_FILE)).unwrap();
     let v1_build = OpenOptions { migrations: &MIGRATIONS[..1], ..OpenOptions::default() };
 
@@ -174,6 +160,6 @@ fn a_failed_production_v1_to_v2_migration_leaves_the_v1_package_and_one_backup()
         assert_eq!(db_backups(dir.path()).len(), 1, "the backup was taken before the attempt");
 
         // The next launch migrates cleanly.
-        assert_eq!(Project::open(dir.path(), &OpenOptions::default()).unwrap().db_user_version().unwrap(), 2);
+        assert_eq!(Project::open(dir.path(), &OpenOptions::default()).unwrap().db_user_version().unwrap(), schema::latest(MIGRATIONS));
     }
 }

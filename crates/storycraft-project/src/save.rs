@@ -16,6 +16,7 @@ use crate::fault::{Step, reach};
 use crate::identity::{self, IdentityRows};
 use crate::project::Project;
 use crate::side::{self, DerivedRow, SideEffects, SidePatch};
+use crate::versions;
 
 /// What one save carries: the new bytes of the document and every store effect that must land with them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -401,6 +402,11 @@ impl Project {
         let ours = md.len() == j.text.len() as u64 && hash_file(&target)?.as_deref() == Some(j.after.as_str());
         let (size, mtime) = (md.len() as i64, if ours { mtime_ns(&md) } else { 0 });
 
+        // The text this save made current is kept before B names it; a replay writes it again if the crash took it.
+        let text_changed = j.before.as_deref() != Some(j.after.as_str());
+        if text_changed {
+            versions::write_blob(&self.root, &j.after, &j.text, self.limits.max_text_bytes)?;
+        }
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let n = tx.execute(
             "UPDATE documents SET revision = ?1, text_sha256 = ?2, text_size = ?3, text_mtime_ns = ?4 WHERE doc_id = ?5 AND revision = ?6",
@@ -426,6 +432,9 @@ impl Project {
                 serde_json::to_string(&j.side)?
             ],
         )?;
+        if text_changed {
+            versions::insert_checkpoint(&tx, &j.doc_id, j.new_revision, &j.after, j.text.len(), j.created_at_ms)?;
+        }
         tx.execute("DELETE FROM save_journal WHERE doc_id = ?1 AND save_id = ?2", params![j.doc_id, j.save_id])?;
         reach(&mut self.fault, Step::BeforeCommit)?;
         tx.commit()?;

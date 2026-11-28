@@ -108,6 +108,32 @@ pub fn seeded(dir: &Path) -> Project {
     p
 }
 
+/// A package created at an older schema holding the fixture document at revision 1: file, identity rows,
+/// one side row and the revision record, written by hand because a current `save` targets the latest schema.
+pub fn package_at_schema(dir: &Path, migrations: &'static [storycraft_project::schema::Migration]) {
+    let mut p = Project::create_with_schema(dir, "proj-1", "Test", migrations).unwrap();
+    p.declare_side_table(NOTES, SideClass::Author).unwrap();
+    p.register_document(DOC, REL).unwrap();
+    drop(p);
+    fs::write(dir.join(REL), old_text()).unwrap();
+    let conn = rusqlite::Connection::open(dir.join(storycraft_project::DB_FILE)).unwrap();
+    let (sha, size) = (storycraft_project::sha256_hex(&old_text()), old_text().len() as i64);
+    conn.execute("UPDATE documents SET revision = 1, text_sha256 = ?1, text_size = ?2", rusqlite::params![sha, size]).unwrap();
+    for (ord, b) in old_rows().blocks.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO block_map(doc_id, ord, block_id, fingerprint, scene_id) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![DOC, ord as i64, b.block_id, b.fingerprint, b.scene_id],
+        )
+        .unwrap();
+    }
+    conn.execute("INSERT INTO side_rows(tbl, row_id, value_json) VALUES (?1, 'n1', ?2)", [NOTES, "{\"v\":1}"]).unwrap();
+    conn.execute(
+        "INSERT INTO revisions(doc_id, revision, parent_revision, save_id, text_sha256, text_size, created_at_ms, side_json) VALUES (?1, 1, NULL, 'old-save', ?2, ?3, 1, ?4)",
+        rusqlite::params![DOC, sha, size, serde_json::to_string(&storycraft_project::SideEffects::default()).unwrap()],
+    )
+    .unwrap();
+}
+
 /// Open and run recovery, as the application does at start-up.
 pub fn reopen(dir: &Path) -> Project {
     let mut p = Project::open(dir, &OpenOptions::default()).unwrap();

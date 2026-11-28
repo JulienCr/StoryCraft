@@ -4,12 +4,12 @@ use std::path::PathBuf;
 
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
-use storycraft_fs::{atomic_write, sha256_hex};
+use storycraft_fs::sha256_hex;
 
+use crate::cas;
 use crate::error::{Error, Result, invalid};
 use crate::ids::{is_sha256_hex, validate_mime};
 use crate::project::Project;
-use crate::save::create_dir_all_durable;
 
 const MAX_NAME_LEN: usize = 255;
 const MAX_PROVENANCE_BYTES: usize = 4096;
@@ -42,8 +42,10 @@ pub enum AssetProblem {
     HashMismatch { sha256: String, found: String },
 }
 
+const DIR: &str = "assets";
+
 fn rel_path(sha: &str) -> String {
-    format!("assets/{}/{sha}", &sha[..2])
+    cas::rel_path(DIR, sha)
 }
 
 impl Project {
@@ -65,12 +67,9 @@ impl Project {
             return Err(Error::TooLarge { what: "asset", size: bytes.len() as u64, max: self.limits.max_asset_bytes as u64 });
         }
         let sha = sha256_hex(bytes);
-        let dest = self.root.join(rel_path(&sha));
-        if std::fs::read(&dest).ok().as_deref() != Some(bytes) {
-            if let Some(dir) = dest.parent() {
-                create_dir_all_durable(dir)?;
-            }
-            atomic_write(&dest, bytes)?;
+        let dest = cas::path(&self.root, DIR, &sha);
+        if !cas::holds(&dest, |existing| existing == bytes) {
+            cas::write(&dest, bytes)?;
         }
         self.conn.execute(
             "INSERT OR IGNORE INTO assets(sha256, size, mime, original_name, imported_at_ms, provenance_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
