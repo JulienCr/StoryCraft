@@ -9,6 +9,7 @@
 mod annot;
 mod beats;
 mod element;
+pub mod emphasis;
 mod format;
 mod ident;
 pub mod page_setup;
@@ -454,6 +455,9 @@ pub struct Settings {
     /// Track changes.
     #[serde(skip_serializing_if = "TrackSettings::is_default")]
     pub track: TrackSettings,
+    /// Spell-check language of this script (`"fr"`, `"en"`); empty follows the application default.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub spell_lang: String,
 }
 
 impl Default for Settings {
@@ -471,6 +475,7 @@ impl Default for Settings {
             voices: Voices::default(),
             scene_letters: false,
             track: TrackSettings::default(),
+            spell_lang: String::new(),
         }
     }
 }

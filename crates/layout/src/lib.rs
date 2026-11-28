@@ -742,6 +742,25 @@ fn deco(kind: LineKind, x: f32, y: f32, text: &str) -> Line {
     Line { kind, element: None, x, y, text: text.to_string(), suffix: String::new(), spans: Vec::new(), para: None, start: 0, end: 0 }
 }
 
+/// A title-page value with Fountain emphasis resolved (`_NIGHT_` is underlined text): plain text and its spans.
+fn emphasised(raw: &str) -> (String, Vec<Span>) {
+    let p = scriptcraft_doc::Para::styled(Element::Action, &scriptcraft_doc::emphasis::parse(raw));
+    (p.text, p.spans)
+}
+
+/// The spans of `spans` inside bytes `start..end`, moved to start at 0.
+fn clip_spans(spans: &[Span], start: usize, end: usize) -> Vec<Span> {
+    spans
+        .iter()
+        .filter(|s| s.start < end && s.end > start)
+        .map(|s| Span { start: s.start.max(start) - start, end: s.end.min(end) - start, style: s.style })
+        .collect()
+}
+
+fn title_line(x: f32, y: f32, text: &str, spans: Vec<Span>) -> Line {
+    Line { spans, ..deco(LineKind::Title, x, y, text) }
+}
+
 fn title_page(script: &Script) -> Option<Page> {
     let t = &script.title;
     let paper = script.settings.page.paper;
@@ -757,9 +776,10 @@ fn title_page(script: &Script) -> Option<Page> {
     let mut row = 18usize;
     let put_center = |lines: &mut Vec<Line>, v: &str, row: &mut usize| {
         for l in v.lines() {
-            for (s, e) in wrap(l.trim(), 60) {
-                let text = l.trim().get(s..e).unwrap_or("");
-                lines.push(deco(LineKind::Title, center(text), TOP + *row as f32 * LINE_H, text));
+            let (plain, spans) = emphasised(l.trim());
+            for (s, e) in wrap(&plain, 60) {
+                let text = plain.get(s..e).unwrap_or("");
+                lines.push(title_line(center(text), TOP + *row as f32 * LINE_H, text, clip_spans(&spans, s, e)));
                 *row += 1;
             }
         }
@@ -778,13 +798,15 @@ fn title_page(script: &Script) -> Option<Page> {
     let rows = body_rows(paper);
     let first = rows.saturating_sub(block.len()).max(row + 2);
     for (i, l) in block.iter().enumerate() {
-        lines.push(deco(LineKind::Title, inch(1.5), TOP + (first + i) as f32 * LINE_H, l));
+        let (text, spans) = emphasised(l);
+        lines.push(title_line(inch(1.5), TOP + (first + i) as f32 * LINE_H, &text, spans));
     }
     let dates: Vec<&str> = t.draft_date.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let first = rows.saturating_sub(dates.len()).max(row + 2);
     for (i, l) in dates.iter().enumerate() {
-        let x = (page_w - inch(1.0) - l.chars().count() as f32 * CHAR_W).max(inch(1.0));
-        lines.push(deco(LineKind::Title, x, TOP + (first + i) as f32 * LINE_H, l));
+        let (text, spans) = emphasised(l);
+        let x = (page_w - inch(1.0) - text.chars().count() as f32 * CHAR_W).max(inch(1.0));
+        lines.push(title_line(x, TOP + (first + i) as f32 * LINE_H, &text, spans));
     }
     Some(Page { number: None, label: String::new(), title_page: true, lines })
 }

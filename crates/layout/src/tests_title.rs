@@ -34,3 +34,39 @@ fn free_form_title_pages_print_their_lines() {
     assert_eq!(l.pages[0].lines.len(), body_rows(Paper::Letter));
     assert!(!l.pages[1].title_page);
 }
+
+#[test]
+fn field_title_pages_resolve_fountain_underscores() {
+    let mut s = Script::from_paras(vec![Para::new(Element::Action, "A.")]).unwrap();
+    s.title.title = "_Le dernier phare_".into();
+    s.title.author = "Jo _and_ Bo".into();
+    s.title.contact = "_ref_ 12".into();
+    s.title.draft_date = "_May_".into();
+    let l = layout(&s);
+    let lines = &l.pages[0].lines;
+    let find = |t: &str| {
+        lines.iter().find(|x| x.text == t).unwrap_or_else(|| panic!("no line `{t}` in {:?}", lines.iter().map(|x| &x.text).collect::<Vec<_>>()))
+    };
+    assert!(lines.iter().all(|x| !x.text.contains('_')), "no literal underscore is printed");
+    let underline = Style { underline: true, ..Style::PLAIN };
+    let t = find("LE DERNIER PHARE");
+    assert_eq!(t.spans, vec![scriptcraft_doc::Span { start: 0, end: 16, style: underline }]);
+    assert!((t.x - (612.0 - 16.0 * CHAR_W) / 2.0).abs() < 0.01, "centred on the text without its markers");
+    assert_eq!(find("Jo and Bo").spans, vec![scriptcraft_doc::Span { start: 3, end: 6, style: underline }]);
+    assert_eq!(find("ref 12").spans[0].end, 3);
+    assert_eq!(find("May").spans[0].end, 3);
+}
+
+#[test]
+fn a_wrapped_underlined_title_keeps_each_row_its_own_span() {
+    let mut s = Script::from_paras(vec![Para::new(Element::Action, "A.")]).unwrap();
+    let words = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima";
+    s.title.title = format!("_{words}_");
+    let l = layout(&s);
+    let rows: Vec<&Line> = l.pages[0].lines.iter().filter(|x| x.kind == LineKind::Title).collect();
+    assert!(rows.len() >= 2, "the title wraps");
+    let underline = Style { underline: true, ..Style::PLAIN };
+    for r in &rows {
+        assert_eq!(r.spans, vec![scriptcraft_doc::Span { start: 0, end: r.text.len(), style: underline }], "row `{}`", r.text);
+    }
+}

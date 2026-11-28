@@ -27,8 +27,10 @@ pub struct NativeFields {
     /// Bookmarks and beat links on empty paragraphs: a file holds no empty paragraph to anchor
     /// them to, so a write and a re-read lose them (issue #22).
     pub board_on_empty_paragraphs: usize,
-    /// Script settings differ from the defaults.
+    /// Script settings differ from the defaults (the spelling language is counted apart).
     pub settings_customized: bool,
+    /// The script sets its own spelling language, which a `.fountain` file cannot hold.
+    pub spell_lang: bool,
 }
 
 impl NativeFields {
@@ -40,7 +42,12 @@ impl NativeFields {
 /// The native data `script` holds. A `.fountain` save never writes it silently: the caller must
 /// offer FDX or the enriched project instead.
 pub fn native_fields(script: &Script) -> NativeFields {
-    let mut n = NativeFields { settings_customized: script.settings != Settings::default(), ..NativeFields::default() };
+    let settings = Settings { spell_lang: String::new(), ..script.settings.clone() };
+    let mut n = NativeFields {
+        settings_customized: settings != Settings::default(),
+        spell_lang: !script.settings.spell_lang.is_empty(),
+        ..NativeFields::default()
+    };
     for p in &script.paras {
         n.production_tags += p.tagged.len();
         n.alternates += p.alternates.len();

@@ -1942,3 +1942,102 @@ fn rows_saved_without_a_signature_still_reconcile_and_never_attach_an_id_by_gues
     }
     assert!(!p.ids.contains(&now[3]) && !p.ids.contains(&now[6]), "what has no stored text to compare with is a new block");
 }
+
+#[test]
+fn a_projects_spelling_language_survives_save_close_and_reopen() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    assert!(s.dirty, "changing the language makes the save write");
+    run(&mut s, "file.save", json!({}));
+    assert!(!s.dirty);
+    assert_eq!(link(&s).side_row(crate::project_file::T_DOC_SETTINGS, &link(&s).doc_id()).unwrap(), Some(json!({"spellLang": "en"})));
+    run(&mut s, "project.close", json!({}));
+    let mut t = reopen(d.path(), &root);
+    assert_eq!(t.script.settings.spell_lang, "en");
+    assert!(!t.dirty, "reading the stored language is not an edit");
+    run(&mut t, "spell.setLanguage", json!({"lang": "default"}));
+    run(&mut t, "file.save", json!({}));
+    run(&mut t, "project.close", json!({}));
+    assert_eq!(reopen(d.path(), &root).script.settings.spell_lang, "", "following the default clears the row");
+}
+
+#[test]
+fn undoing_a_language_change_saves_the_previous_language() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "spell.setLanguage", json!({"lang": "fr"}));
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    assert_eq!(reopen(d.path(), &root).script.settings.spell_lang, "en", "the undone change is not stored");
+}
+
+fn text_only_autosave_restore(unsaved: Option<&str>) -> (Session, PathBuf, tempfile::TempDir) {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    run(&mut s, "file.save", json!({}));
+    if let Some(lang) = unsaved {
+        run(&mut s, "spell.setLanguage", json!({"lang": lang}));
+    }
+    link(&s).with_project(|p| {
+        let mut limits = p.limits();
+        limits.max_text_bytes = 500;
+        p.set_limits(limits);
+    });
+    type_at(&mut s, 1, " UNSAVED");
+    assert_eq!(run(&mut s, "project.autosave", json!({}))["scriptBytes"], 0, "the script is too large: only the text is kept");
+    drop(s);
+    let mut s = reopen(d.path(), &root);
+    assert_eq!(run(&mut s, "project.restoreAutosave", json!({}))["exactScript"], false);
+    (s, root, d)
+}
+
+#[test]
+fn a_text_only_autosave_restore_keeps_the_stored_spelling_language() {
+    let (mut s, root, d) = text_only_autosave_restore(None);
+    assert_eq!(s.script.settings.spell_lang, "en");
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    assert_eq!(reopen(d.path(), &root).script.settings.spell_lang, "en", "the save does not erase the stored language");
+}
+
+#[test]
+fn a_text_only_autosave_restore_brings_back_an_unsaved_spelling_language() {
+    let (s, _root, _d) = text_only_autosave_restore(Some("fr"));
+    assert_eq!(s.script.settings.spell_lang, "fr");
+}
+
+#[test]
+fn keeping_the_disk_file_keeps_an_unsaved_spelling_language_in_a_recovery_copy() {
+    let d = dir();
+    let (mut s, _root, _) = diverged_session(
+        d.path(),
+        "Written by someone else.
+
+And a second block.
+",
+    );
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    let kept = run(&mut s, "file.save", json!({"keepDiskFile": true}));
+    let copy = kept["sessionScript"].as_str().expect("the unsaved language is kept in a whole-script copy");
+    assert!(copy.contains("backups") && std::fs::read_to_string(copy).unwrap().contains("\"en\""), "{copy}");
+}
+
+#[test]
+fn a_project_made_from_an_english_script_keeps_its_language() {
+    let d = dir();
+    let file = write_story(d.path());
+    let mut s = standalone(d.path(), &file);
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    let root = d.path().join("Story.storycraft");
+    run(&mut s, "project.create", json!({"path": root.to_str().unwrap()}));
+    run(&mut s, "project.close", json!({}));
+    assert_eq!(reopen(d.path(), &root).script.settings.spell_lang, "en");
+}

@@ -114,6 +114,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.bookmarks", "Show Bookmarks", "Edit", ""),
     ("ui.find", "Find…", "Edit", "Mod+F"),
     ("ui.toggleSpelling", "Check Spelling as You Type", "Tools", ""),
+    ("ui.spellDefault", "Default Spelling Language", "Tools", ""),
     ("ui.toggleEnterPicker", "Element List on Enter in an Empty Paragraph", "Format", ""),
     ("ui.titlePage", "Title Page…", "Document", ""),
     ("ui.pageSetup", "Page Setup…", "Document", ""),
@@ -624,6 +625,7 @@ impl ScriptApp {
         if id != "scene.setSummary" {
             self.flush_summary_draft();
         }
+        let waiting_before = self.fountain.waiting.is_some();
         // Replacing a script with unsaved changes asks first (interactive windows only).
         if self.dialogs
             && self.session.dirty
@@ -662,9 +664,7 @@ impl ScriptApp {
             }
             self.session.run(id, &params)
         };
-        if r.is_err() {
-            fountain_dialogs::capture(self, id, &params);
-        }
+        let asked = r.is_err() && (fountain_dialogs::capture(self, id, &params) || (!waiting_before && self.fountain.waiting.is_some()));
         match &r {
             Ok(_) => {
                 self.after_file(id);
@@ -680,6 +680,9 @@ impl ScriptApp {
                 if !id.starts_with("ui.") && !matches!(id, "document.inspect" | "document.stats" | "smarttype.suggest") && !id.starts_with("beat.") {
                     split::follow_caret(self);
                 }
+                if matches!(id, "file.new" | "file.sample" | "template.new") {
+                    self.status = None;
+                }
                 if !self.session.status.is_empty() {
                     let s = std::mem::take(&mut self.session.status);
                     self.set_status(s);
@@ -688,6 +691,7 @@ impl ScriptApp {
                     links_ui::after_open(self);
                 }
             }
+            Err(_) if asked => {}
             Err(e) => self.set_status(e.to_string()),
         }
         r
@@ -803,6 +807,10 @@ impl ScriptApp {
                 self.prefs.appearance.theme = if self.dark { persist::Theme::Dark } else { persist::Theme::Light };
             }
             "ui.toggleSpelling" => self.spelling = !self.spelling,
+            "ui.spellDefault" => {
+                let code = p.get("lang").and_then(Value::as_str).and_then(scriptcraft_engine::cmd::spell::normalize_lang);
+                self.prefs.editing.spell_lang = code.ok_or_else(|| CmdError::Params("`lang` must be \"fr\" or \"en\"".into()))?.into();
+            }
             "ui.toggleEnterPicker" => self.enter_picker = !self.enter_picker,
             "ui.theme.dark" => {
                 self.dark = true;
@@ -1045,6 +1053,7 @@ impl ScriptApp {
         for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
             fonts.families.entry(family).or_default().push("courier-badi".into());
         }
+        crate::theme::add_wordmark_font(&mut fonts);
         crate::theme::add_emoji_fallback(&mut fonts);
         ctx.set_fonts(fonts);
         self.fonts_installed = true;
@@ -1058,6 +1067,9 @@ impl ScriptApp {
         ctx.set_visuals(self.tokens().visuals());
         let now = ctx.input(|i| i.time);
         self.autosave(now);
+        if self.session.app_spell_lang != self.prefs.editing.spell_lang {
+            self.session.app_spell_lang.clone_from(&self.prefs.editing.spell_lang);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         self.tick_prefs(ctx);
         self.drain_inbox(ctx);

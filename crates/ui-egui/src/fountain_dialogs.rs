@@ -36,13 +36,14 @@ pub struct State {
 }
 
 /// Keep the state the engine stopped on, when `id` failed with one and dialogs are allowed.
-pub(crate) fn capture(app: &mut ScriptApp, id: &str, params: &Value) {
+/// Returns true when a dialog now asks the question.
+pub(crate) fn capture(app: &mut ScriptApp, id: &str, params: &Value) -> bool {
     if !app.dialogs {
-        return;
+        return false;
     }
-    if let Some(pending) = app.session.pending.take() {
-        app.fountain.waiting = Some(Waiting { id: id.to_string(), params: params.clone(), pending });
-    }
+    let Some(pending) = app.session.pending.take() else { return false };
+    app.fountain.waiting = Some(Waiting { id: id.to_string(), params: params.clone(), pending });
+    true
 }
 
 /// After a successful open: show what the reader could not read.
@@ -75,6 +76,11 @@ pub(crate) fn export(app: &mut ScriptApp, path: String) -> Result<Value, CmdErro
         return Ok(json!({"pending": "export report"}));
     }
     app.session.run("file.exportFountain", &json!({"path": path}))
+}
+
+/// A `native_summary` with the spelling language named in the window's language.
+pub(crate) fn native_list(lang: crate::i18n::Language, summary: String) -> String {
+    summary.replace(scriptcraft_engine::fountain_file::SPELL_LANG_LOSS, lang.text(scriptcraft_engine::fountain_file::SPELL_LANG_LOSS))
 }
 
 fn native_is_empty(n: &Value) -> bool {
@@ -254,7 +260,7 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
         Pending::NativeFields { native, .. } => {
             ui.label(lang.format(
                 "This script has {list}. A .fountain file cannot carry them, and saving it would drop them. Final Draft (FDX) keeps them.",
-                &[("list", native_summary(native))],
+                &[("list", native_list(lang, native_summary(native)))],
             ));
         }
         Pending::ProjectBusy { path } => {
@@ -330,6 +336,9 @@ fn export_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
                 if n(k) > 0 {
                     left_out.push(lang.format(label, &[("n", n(k).to_string())]));
                 }
+            }
+            if native["spellLang"] == true {
+                left_out.push(lang.text(scriptcraft_engine::fountain_file::SPELL_LANG_LOSS).to_string());
             }
             if !left_out.is_empty() {
                 ui.label(lang.format("Not included: {list}", &[("list", left_out.join(", "))]));

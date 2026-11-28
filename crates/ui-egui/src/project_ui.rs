@@ -44,7 +44,7 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
                 if !offer.native.is_empty() {
                     ui.label(lang.format(
                         "They include {list}, which a .fountain file cannot keep. Saving will ask before dropping them.",
-                        &[("list", native_summary(&offer.native))],
+                        &[("list", crate::fountain_dialogs::native_list(lang, native_summary(&offer.native)))],
                     ));
                 }
                 if offer.stale {

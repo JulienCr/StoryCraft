@@ -134,12 +134,55 @@ impl Tokens {
     }
 }
 
+/// Name of the font family used by the « StoryCraft » wordmark and nothing else.
+pub const WORDMARK_FAMILY: &str = "wordmark";
+
+/// Register Source Serif 4 SemiBold as the wordmark family (it is not a fallback of any other family).
+pub fn add_wordmark_font(fonts: &mut egui::FontDefinitions) {
+    fonts.font_data.insert("source-serif-4-semibold".into(), std::sync::Arc::new(egui::FontData::from_static(scriptcraft_fonts::WORDMARK)));
+    fonts.families.insert(egui::FontFamily::Name(WORDMARK_FAMILY.into()), vec!["source-serif-4-semibold".into()]);
+}
+
 /// Register the monochrome emoji font as the last-resort glyph source of every family.
 /// Display only: the document text is never altered.
 pub fn add_emoji_fallback(fonts: &mut egui::FontDefinitions) {
     fonts.font_data.insert("noto-emoji".into(), std::sync::Arc::new(egui::FontData::from_static(scriptcraft_fonts::EMOJI)));
     for names in fonts.families.values_mut() {
         names.push("noto-emoji".into());
+    }
+}
+
+#[cfg(test)]
+mod wordmark_tests {
+    #[test]
+    fn the_wordmark_family_is_its_own_and_no_other_family_falls_back_to_it() {
+        let mut fonts = egui::FontDefinitions::default();
+        let others: Vec<_> = fonts.families.keys().cloned().collect();
+        super::add_wordmark_font(&mut fonts);
+        assert_eq!(fonts.families[&egui::FontFamily::Name(super::WORDMARK_FAMILY.into())], ["source-serif-4-semibold"]);
+        for family in others {
+            assert!(!fonts.families[&family].iter().any(|n| n == "source-serif-4-semibold"), "{family:?}");
+        }
+    }
+
+    #[test]
+    fn the_wordmark_family_measures_differently_from_courier() {
+        let ctx = egui::Context::default();
+        let mut app = crate::ScriptApp::new(scriptcraft_engine::Session::new(Default::default()));
+        app.install_fonts(&ctx);
+        let width = |family: egui::FontFamily| {
+            let mut w = 0.0;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                w = ui
+                    .ctx()
+                    .fonts_mut(|f| f.layout_no_wrap("StoryCraft".into(), egui::FontId::new(19.0, family.clone()), egui::Color32::BLACK).size().x);
+            });
+            out.textures_delta.clear();
+            w
+        };
+        let serif = width(egui::FontFamily::Name(super::WORDMARK_FAMILY.into()));
+        let mono = width(egui::FontFamily::Name("courier".into()));
+        assert!(serif > 20.0 && (serif - mono).abs() > 5.0, "serif {serif} vs courier {mono}: the wordmark is not drawn in its own face");
     }
 }
 
