@@ -31,5 +31,11 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("project.applyPatches", "Edit Project Data", "Edit", pf::apply_patches)
             .params(r#"{"patches": [{"table": string, "id": string, "expect": json|null, "value": json|null}]} (one undo step)"#)
             .pure(),
+        CommandSpec::new("project.identityReview", "Links to Check", "File", |s, _| pf::identity_review(s))
+            .params(r#"{} returns {"pending": [{"old", "oldText", "candidates", "links"}], "others": n, "dangling": [...], "resolved": [...], "counts": {...}}"#)
+            .pure(),
+        CommandSpec::new("project.confirmBlock", "Confirm Block Identity", "Edit", pf::confirm_block)
+            .params(r#"{"old": "<saved block id>", "same": bool, "candidate": "<paragraph id>" (when several could be it)} (one undo step; kept at the next save)"#)
+            .pure(),
     ]
 }

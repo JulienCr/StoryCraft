@@ -524,6 +524,14 @@ impl Session {
         renewed
     }
 
+    /// The saved revision of the open project (it moves with every save).
+    pub fn project_revision(&self) -> Option<i64> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.project.as_ref().map(crate::project_file::ProjectLink::revision);
+        #[cfg(target_arch = "wasm32")]
+        None
+    }
+
     /// The folder of the open project.
     pub fn project_root(&self) -> Option<PathBuf> {
         #[cfg(not(target_arch = "wasm32"))]
