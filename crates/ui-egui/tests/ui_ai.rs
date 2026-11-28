@@ -931,3 +931,81 @@ fn claude_p_is_a_remote_provider_and_its_consent_dialog_says_it_leaves_the_machi
     click(&mut h, "Annuler");
     assert!(h.state().ai.audit().is_empty(), "nothing was started");
 }
+
+#[test]
+fn a_request_after_switching_document_cites_the_document_on_screen() {
+    let dir = scratch("doc-switch");
+    let (mut h, root) = project_window(&dir, Language::English);
+    h.state_mut().execute("project.close", json!({"discardAutosave": true})).unwrap();
+    step(&mut h, 3);
+    {
+        let mut project = storycraft_project::Project::open(&root, &storycraft_project::OpenOptions::default()).unwrap();
+        project.recover().unwrap();
+        project.register_document("doc2", "scripts/second.fountain").unwrap();
+    }
+    std::fs::create_dir_all(root.join("scripts")).unwrap();
+    std::fs::write(root.join("scripts/second.fountain"), SCRIPT).unwrap();
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let log = seen.clone();
+    let p = provider(true, move |req| {
+        log.lock().unwrap().extend(req.pack.spans.iter().map(|s| s.source.document_id.clone()));
+        Ok(rewrite_answer(req, &[("chaud", "torride")]))
+    });
+    use_provider(&mut h, &p);
+    allow(&mut h, "allowed");
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap(), "doc": "doc2", "acceptExternal": true})).unwrap();
+    step(&mut h, 3);
+    select_line(&mut h, "Il fait chaud.");
+    ask(&mut h, "Tighten");
+    settle(&mut h);
+    let seen = seen.lock().unwrap();
+    assert!(!seen.is_empty() && seen.iter().all(|d| d == "doc2"), "every cited source belongs to the document on screen: {seen:?}");
+}
+
+#[test]
+fn a_pending_erasure_does_not_follow_the_author_into_another_project() {
+    use scriptcraft_ui_egui::persist::Retention;
+    let dir = scratch("erase-switch");
+    let (mut h, root_a) = project_window(&dir, Language::English);
+    h.state_mut().execute("project.close", json!({"discardAutosave": true})).unwrap();
+    step(&mut h, 3);
+    let (file_b, root_b) = (dir.join("b.fountain"), dir.join("B.storycraft"));
+    std::fs::write(&file_b, SCRIPT).unwrap();
+    h.state_mut().execute("file.open", json!({"path": file_b.to_str().unwrap()})).unwrap();
+    h.state_mut().execute("ui.createProject", json!({"path": root_b.to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    h.state_mut().session.run("ai.audit.write", &json!({"rows": [{"id": "a00000000", "value": audit_row("b-old", 1_000, "b-secret")}]})).unwrap();
+    reopen(&mut h, &root_a);
+    h.state_mut().session.run("ai.audit.write", &json!({"rows": [{"id": "a00000000", "value": audit_row("a-old", 1_000, "a-secret")}]})).unwrap();
+    reopen(&mut h, &root_a);
+    h.state_mut().prefs.ai.retention = Retention::Keep;
+    h.state_mut().prefs.ai.retention_days = 3;
+    h.state_mut().execute("ui.ai.settings", json!({})).unwrap();
+    step(&mut h, 4);
+    click(&mut h, "Erase it when older than");
+    h.get_by_label_contains("older than 3 days");
+    h.state_mut().execute("file.open", json!({"path": root_b.to_str().unwrap()})).unwrap();
+    step(&mut h, 4);
+    assert!(stored_text(&h, "a00000000").contains("b-secret"), "the other project's journal is not erased by a question asked elsewhere");
+    assert_eq!(h.state().prefs.ai.retention, Retention::Keep, "the setting goes back to what it was");
+    assert!(h.query_all_by_label_contains("older than 3 days").next().is_none(), "the question is gone");
+}
+
+#[test]
+fn the_daily_budget_starts_again_on_the_next_day_without_reopening_the_project() {
+    let (mut h, _) = ready("budget-day", true);
+    h.state().ai.set_budget(storycraft_ai::budget::Budget::new(30_000, 1, 1_000_000));
+    let answered = |h: &Window| h.state().ai.audit().iter().filter(|a| matches!(a.result, storycraft_ai::audit::AuditResult::Done { .. })).count();
+    ask(&mut h, "Tighten");
+    settle(&mut h);
+    assert_eq!(answered(&h), 1, "the first request of the day goes through");
+    ask(&mut h, "Tighten");
+    settle(&mut h);
+    assert_eq!(answered(&h), 1, "the daily cap holds within the day");
+    h.state_mut().ai.day_shift_secs = 86_400;
+    ask(&mut h, "Tighten");
+    settle(&mut h);
+    assert_eq!(answered(&h), 2, "a new day, the same open project: the counters are back to zero");
+}

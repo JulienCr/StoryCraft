@@ -110,6 +110,10 @@ mod native {
         #[cfg(feature = "test-hooks")]
         #[doc(hidden)]
         pub provider_override: Option<std::sync::Arc<dyn storycraft_ai::provider::AiProvider>>,
+        /// Seconds added to the clock that picks the budget day.
+        #[cfg(feature = "test-hooks")]
+        #[doc(hidden)]
+        pub day_shift_secs: i64,
     }
 
     impl State {
@@ -138,6 +142,15 @@ mod native {
 
         pub fn ceiling(&self) -> Option<storycraft_ai::settings::AiCeiling> {
             self.runtime.as_ref().map(|r| r.ceiling)
+        }
+
+        /// Replaces the budget of the open project's gateway.
+        #[cfg(feature = "test-hooks")]
+        #[doc(hidden)]
+        pub fn set_budget(&self, budget: storycraft_ai::budget::Budget) {
+            if let Some(rt) = &self.runtime {
+                rt.gateway.set_budget(Some(budget));
+            }
         }
 
         /// The audit journal of the open project, oldest first.

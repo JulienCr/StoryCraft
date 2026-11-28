@@ -18,7 +18,7 @@ use storycraft_ai::pack::ContextPack;
 use storycraft_ai::provider::{AiProvider, AiRequest, CancelToken, Locality, ProviderError, ProviderInfo, RequestLimits, TaskKind};
 use storycraft_ai::settings::AiCeiling;
 
-use super::{pack, proposals, settings};
+use super::{EraseAsk, pack, proposals, settings};
 use crate::ScriptApp;
 use crate::persist::Retention;
 
@@ -71,6 +71,20 @@ pub fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
+#[cfg(feature = "test-hooks")]
+fn day_shift_secs(app: &ScriptApp) -> i64 {
+    app.ai.day_shift_secs
+}
+#[cfg(not(feature = "test-hooks"))]
+fn day_shift_secs(_: &ScriptApp) -> i64 {
+    0
+}
+
+/// The day number the budget counts by.
+fn today(app: &ScriptApp) -> i64 {
+    (now_secs() + day_shift_secs(app)).div_euclid(86_400)
+}
+
 fn ceiling_of(app: &ScriptApp) -> AiCeiling {
     let row = app.session.project.as_ref().and_then(|l| l.side_row(T_POLICY, POLICY_ROW).ok().flatten());
     row.and_then(|v| serde_json::from_value::<storycraft_ai::settings::ProjectAiPolicy>(v).ok()).map_or(AiCeiling::Off, |p| p.ceiling)
@@ -96,7 +110,7 @@ fn new_runtime(app: &ScriptApp) -> Option<Runtime> {
     let grants = app.prefs.ai.settings.grants_for(&project_key);
     gateway.set_grants(grants.clone());
     gateway.set_budget(Some(Budget::new(30_000, 100, 1_000_000)));
-    gateway.roll_day(now_secs().div_euclid(86_400));
+    gateway.roll_day(today(app));
     let (audit, ids, next_id) = read_audit(app);
     gateway.load_audit(audit.clone());
     let ceiling = ceiling_of(app);
@@ -114,18 +128,42 @@ fn new_runtime(app: &ScriptApp) -> Option<Runtime> {
     })
 }
 
-/// Opens, switches or drops the runtime so it always belongs to the project on screen.
-pub fn ensure(app: &mut ScriptApp) {
-    let root = app.session.project_root();
-    if app.ai.runtime.as_ref().map(|r| &r.root) == root.as_ref() {
-        return;
-    }
+/// Forgets what was started on the screen that has just gone: running requests, a consent waiting, rebases.
+fn drop_pending(app: &mut ScriptApp) {
     for f in &app.ai.inflight {
         f.cancel.cancel();
     }
     app.ai.inflight.clear();
     app.ai.consent = None;
     app.ai.rebased.clear();
+}
+
+/// An erasure asked about the previous project is never answered on another one; a retention dragged in for it goes back.
+fn drop_erasure(app: &mut ScriptApp) {
+    if let Some(EraseAsk::Older { previous, .. }) = app.ai.confirm_erase.take() {
+        (app.prefs.ai.retention, app.prefs.ai.retention_days) = previous;
+    }
+}
+
+/// Opens, switches or drops the runtime so it always belongs to the project and document on screen.
+pub fn ensure(app: &mut ScriptApp) {
+    let root = app.session.project_root();
+    if app.ai.runtime.as_ref().map(|r| &r.root) == root.as_ref() {
+        let doc = app.session.project.as_ref().map(|l| l.doc_id());
+        let switched = match (&mut app.ai.runtime, doc) {
+            (Some(rt), Some(doc)) if rt.document_id != doc => {
+                rt.document_id = doc;
+                true
+            }
+            _ => false,
+        };
+        if switched {
+            drop_pending(app);
+        }
+        return;
+    }
+    drop_pending(app);
+    drop_erasure(app);
     app.ai.runtime = root.and_then(|_| new_runtime(app));
     if app.ai.runtime.is_some() {
         apply_retention(app, true);
@@ -295,6 +333,7 @@ pub fn missing_consent(app: &ScriptApp, job: &Job) -> Vec<storycraft_ai::pack::S
 /// Sends the job to its provider on a worker thread. The gateway checks again: ceiling, consent, scene, budget.
 pub fn start(app: &mut ScriptApp, job: Job) {
     let Some(rt) = &app.ai.runtime else { return };
+    rt.gateway.roll_day(today(app));
     let (tx, rx) = std::sync::mpsc::channel();
     let (gateway, ctx) = (rt.gateway.clone(), app.ai.ctx.clone());
     let cancel = CancelToken::default();
