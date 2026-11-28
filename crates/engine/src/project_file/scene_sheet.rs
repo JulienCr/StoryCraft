@@ -352,4 +352,67 @@ mod tests {
         assert!(sheet(&again, &scene_id(&again, 1)).is_blank(), "the scene now at the old index has no sheet");
         assert!(sheet(&again, &scene_id(&again, 0)).is_blank());
     }
+
+    /// A project whose garden scene carries a sheet, closed, then rewritten so the garden heading is ambiguous.
+    fn sheet_on_an_ambiguous_scene(dir: &Path) -> (Session, String) {
+        let (mut s, root) = project(dir);
+        let id = scene_id(&s, 1);
+        set(&mut s, &id, json!({"objective": "Find the birds"}));
+        run(&mut s, "file.save", json!({}));
+        run(&mut s, "project.close", json!({}));
+        let path = root.join("scripts/night.fountain");
+        let before = std::fs::read_to_string(&path).unwrap();
+        let twins = "INT. GARDEN - DAY - LATER
+
+Birds.
+
+INT. GARDEN - DAY
+
+Birds.";
+        let after = before.replacen(
+            "INT. GARDEN - DAY
+
+Birds.",
+            twins,
+            1,
+        );
+        assert_ne!(before, after);
+        std::fs::write(&path, after).unwrap();
+        let mut again = new_session(dir);
+        run(&mut again, "file.open", json!({"path": root.to_str().unwrap(), "acceptExternal": true}));
+        (again, id)
+    }
+
+    /// The heading ambiguity of `id` in a review, with the id of its first candidate.
+    fn heading_item(review: &Value, id: &str) -> (Value, String) {
+        let item = review["pending"].as_array().unwrap().iter().find(|i| i["old"] == id).unwrap_or_else(|| panic!("not listed: {review}")).clone();
+        let candidate = item["candidates"][0]["id"].as_str().unwrap().to_string();
+        (item, candidate)
+    }
+
+    /// The scene id is the row key, which the link scan once ignored: the sheet was orphaned without a word.
+    #[test]
+    fn a_sheet_on_an_ambiguous_scene_is_listed_for_review_and_follows_a_confirmed_candidate() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, id) = sheet_on_an_ambiguous_scene(dir.path());
+        assert!(s.script.scenes().iter().all(|sc| s.scene_id_of(sc.para).unwrap().to_string() != id), "no scene took the old id");
+        let (item, candidate) = heading_item(&run(&mut s, "project.identityReview", json!({})), &id);
+        assert_eq!((item["links"][0]["table"].as_str(), item["links"][0]["row"].as_str()), (Some("scene_sheet"), Some(id.as_str())));
+
+        run(&mut s, "project.confirmBlock", json!({"old": id, "same": true, "candidate": candidate}));
+        let heading = s.script.scenes().iter().find(|sc| s.scene_id_of(sc.para).unwrap().to_string() == id).map(|sc| sc.heading.clone());
+        assert_eq!(heading.as_deref(), Some("INT. GARDEN - DAY - LATER"), "the confirmed candidate took the old id");
+        assert_eq!(sheet(&s, &id).objective, "Find the birds");
+    }
+
+    #[test]
+    fn a_sheet_whose_scene_is_answered_as_new_is_listed_as_a_link_without_a_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, id) = sheet_on_an_ambiguous_scene(dir.path());
+        let (_, candidate) = heading_item(&run(&mut s, "project.identityReview", json!({})), &id);
+        run(&mut s, "project.confirmBlock", json!({"old": id, "same": false, "candidate": candidate}));
+        let r = run(&mut s, "project.identityReview", json!({}));
+        let gone = r["dangling"].as_array().unwrap().iter().find(|g| g["old"] == id.as_str()).unwrap_or_else(|| panic!("not listed: {r}"));
+        assert_eq!(gone["links"][0]["table"], "scene_sheet");
+    }
 }

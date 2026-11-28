@@ -17,7 +17,7 @@ use storycraft_identity::{
 };
 use storycraft_project::{AmbiguityRow, BlockRow, Project, RetireReason, SideClass, StoredTombstone};
 
-use super::Stamp;
+use super::{Stamp, T_SCENE_SHEET};
 
 /// Author table of the answers: row id is the saved block id, value says `same` or `new`.
 pub const T_CORRESPONDENCE: &str = "identity_correspondence";
@@ -469,6 +469,14 @@ fn link(table: &str, row: &str, value: &Value) -> LinkRef {
     LinkRef { table: table.to_string(), row: row.to_string(), label: label(row, value), via: LinkVia::Block }
 }
 
+/// Visit every string a row links through: its values, and its row id where the id is a scene id.
+fn walk_row(table: &str, row: &str, value: &Value, f: &mut dyn FnMut(&str, Option<&str>)) {
+    if table == T_SCENE_SHEET {
+        f(row, Some("scene_id"));
+    }
+    walk(value, None, 0, f);
+}
+
 /// The rows of `side` that hold each of `wanted`.
 fn links_to(side: &[SideRow], wanted: &HashSet<String>) -> HashMap<String, Vec<LinkRef>> {
     let mut out: HashMap<String, Vec<LinkRef>> = HashMap::new();
@@ -477,7 +485,7 @@ fn links_to(side: &[SideRow], wanted: &HashSet<String>) -> HashMap<String, Vec<L
     }
     for (table, row, value) in side {
         let mut hits = HashSet::new();
-        walk(value, None, 0, &mut |s, _| {
+        walk_row(table, row, value, &mut |s, _| {
             if wanted.contains(s) {
                 hits.insert(s.to_string());
             }
@@ -514,7 +522,7 @@ pub(super) fn persistent_gone(
     let mut hits: HashMap<String, (bool, Vec<LinkRef>)> = HashMap::new();
     for (table, row, value) in side {
         let mut here: HashMap<String, bool> = HashMap::new();
-        walk(value, None, 0, &mut |s, key| {
+        walk_row(table, row, value, &mut |s, key| {
             if retired.contains_key(s) {
                 here.insert(s.to_string(), false);
             } else if key.is_some_and(|k| BLOCK_KEYS.contains(&k)) && !live.contains(s) && s.parse::<BlockId>().is_ok() {
