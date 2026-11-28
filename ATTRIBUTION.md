@@ -62,6 +62,7 @@ the window icon in `apps/scriptcraft/src/main.rs`).
 | `crates/storycraft-corpus/fixtures/title-only.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
 | `crates/storycraft-corpus/fixtures/unclosed-region.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
 | `crates/storycraft-corpus/fixtures/unicode.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/verse-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-012a); verses adapted from Racine's Phèdre (1677, public domain) | MIT OR Apache-2.0 |
 | `crates/storycraft-corpus/fixtures/whitespace.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
 | `poc/fixtures/fidelity/realistic-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft Rust feasibility POC | MIT OR Apache-2.0 |
 | `poc/fixtures/reordered-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft Rust feasibility POC | MIT OR Apache-2.0 |
