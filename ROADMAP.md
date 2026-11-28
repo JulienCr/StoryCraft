@@ -191,6 +191,7 @@ Colonnes : **Depends** = tâches/epics nécessaires pour démarrer sans créer d
 | Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
 | --- | --- | --- | --- | --- | --- | --- |
 | **SC-033** | E11 (prépa AI-050..054) | Base de connaissance d'écriture **personnelle** (McKee / Snyder) : crate `storycraft-craft-kb` (schéma de fiches + features `corpus`/`ollama`), `cargo xtask craft-kb`, skill `story-audit`, procédure de reconstruction dans `docs/craft-kb/`. **Les livres et la base restent hors dépôt** (`/docs/books/`, `/craft-kb/` ignorés) ; les fiches livrées dans le produit restent des formulations originales (D-007). Done = audit de 3 scènes d'une pièce test, noté par l'auteur | — (indépendant de S0) | `IN_PROGRESS` | session `storycraft-98` | design : `docs/superpowers/specs/2026-11-27-craft-kb-design.md` (branche à venir) |
+| **SC-034** | E07 | Versions du script : comparer et restaurer des versions, trace d'origine IA (UX-032) ; amendement ADR-003 sur la conservation des anciens textes | SC-015, SC-009 | `TODO` | — | D-017 |
 
 ### Maintenance continue (non bloquante pour les epics)
 
@@ -328,6 +329,7 @@ Ajouter **une ligne par changement significatif de statut**, sans réécrire les
 | **2026-11-28** | SC-014, SC-019c | → `REVIEW` | [#89](https://github.com/JulienCr/StoryCraft/pull/89) fiche de scène ; [#91](https://github.com/JulienCr/StoryCraft/pull/91) IA dans l'app : D-006 vérifiée par mutation, classe de tables « journal » (`ai_audit`, `ai_policy`) inscrite dans ADR-004, 9 défauts Codex corrigés. |
 | **2026-11-28** | SC-012b, #95 | fusionnées | [#94](https://github.com/JulienCr/StoryCraft/pull/94) profil Théâtre FR ; [#100](https://github.com/JulienCr/StoryCraft/pull/100) tous les réglages d'un document de projet persistés (`doc_settings` v1, seulement l'écart au gabarit) ; revue interne de #100 faite par l'intégrateur (écart de protocole, contexte de l'orchestrateur). |
 | **2026-11-28** | SC-012c | fusionnée | [#102](https://github.com/JulienCr/StoryCraft/pull/102) vues théâtre masquables, profil Théâtre seulement : dérivation en lecture seule, préférences d'application, 16 tests, 5 mutations tuées, Codex sans remarque ; issues #103 (wasm) et #104 (puces de l'inspecteur). |
+| **2026-11-28** | DÉCISIONS | arbitrage humain | **D-017** : deux sortes de notes (texte / projet), historique des notes dans SC-015 et versions du script en SC-034, médias PNG/JPEG + liens, écrans de notes hors maquettes fusionnés avec captures puis validés ; ★1 `claude -p` validé. |
 
 ## 9. Points de vigilance permanents
 

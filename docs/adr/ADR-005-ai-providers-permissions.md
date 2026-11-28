@@ -400,6 +400,7 @@ Le spike n'a pas à changer dans cette PR. Où il diffère des décisions du 202
 L'humain a répondu aux questions ★1 à ★16. Les décisions ci-dessus en tiennent compte. ★1 et ★2 restent des **actions humaines ouvertes**.
 
 - ★1 **Conditions d'utilisation de `claude -p` pour une application distribuée** : à vérifier par l'humain (action ouverte). Tant qu'elles ne le sont pas, usage personnel et aucun binaire diffusé n'embarque le backend. *Bloquant pour toute diffusion.*
+- ★1 validé le 2026-11-28 (D-017).
 - ★2 **Premier appel réel de `claude -p`** : à faire par l'humain, avec son abonnement (action ouverte), pour capturer l'enveloppe JSON et confirmer R2, R5, R6. Le résultat devient une fixture (`claude_cli_live_smoke`).
 - ★3 **Présélection** : `claude -p` présélectionné, jamais activé automatiquement, activation manuelle.
 - ★4 **Environnement filtré** : `ANTHROPIC_API_KEY` n'est jamais transmise à `claude -p`.
