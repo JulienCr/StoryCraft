@@ -24,7 +24,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("structure.goto", "Go to Structure Point", "View › Outline", goto).params(r#"{"index": n}"#).pure().when(has_points),
         CommandSpec::new("outline.list", "Outline", "View › Outline", outline_list).pure(),
         CommandSpec::new("outline.move", "Move in Outline", "View › Outline", outline_move)
-            .params(r#"{"from": n, "to": n} (positions in outline.list; a scene keeps its text, every point stays before the scene that follows it)"#),
+            .params(
+            r#"{"from": n, "to": n, "scene": SceneId (optional guard: refused unless it is the scene at `from`)} (positions in outline.list; a scene keeps its text, every point stays before the scene that follows it)"#,
+        ),
         CommandSpec::new("storymap.get", "Story Map", "View › Story Map", storymap).pure(),
     ]
 }
@@ -188,6 +190,11 @@ fn outline_move(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params(format!("the outline has {n} items")));
     }
     let item = order.get(from).copied();
+    let at = match item {
+        Some(OutlineItem::Scene(n)) => s.script.scenes().get(n).map(|sc| sc.para),
+        _ => None,
+    };
+    super::scene::check_scene_guard(s, v, at)?;
     s.script.move_outline_item(from, to);
     // Follow a moved scene with the caret.
     if let Some(OutlineItem::Scene(_)) = item {

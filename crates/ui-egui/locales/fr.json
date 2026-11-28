@@ -887,5 +887,8 @@
   "this note has no such attachment": "cette note n’a pas cette pièce jointe",
   "the image could not be stored in the project": "l’image n’a pas pu être enregistrée dans le projet",
   "the image has no valid SHA-256": "l’image n’a pas d’empreinte SHA-256 valide",
-  "this version cannot attach that kind of media": "cette version ne sait pas joindre ce type de média"
+  "this version cannot attach that kind of media": "cette version ne sait pas joindre ce type de média",
+  "Comments or notes moved in the file: {n}": "Commentaires ou notes déplacés dans le fichier : {n}",
+  "Move Scene Up": "Monter la scène",
+  "Move Scene Down": "Descendre la scène"
 }

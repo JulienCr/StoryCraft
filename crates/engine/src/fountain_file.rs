@@ -641,6 +641,10 @@ fn skip_unless_gone_or_changed(src: &Source, target: &Path) -> Plan {
     }
 }
 
+pub(crate) fn normalizations_json(list: &[(NormalizationKind, usize)]) -> Vec<Value> {
+    list.iter().map(|(k, n)| json!({"kind": normalization_name(*k), "count": n})).collect()
+}
+
 fn normalization_name(k: NormalizationKind) -> &'static str {
     match k {
         NormalizationKind::BoneyardsHoisted => "boneyardsHoisted",
@@ -783,7 +787,7 @@ pub(crate) fn save(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
         + &kept_suffix(&kept);
     Ok(json!({
         "path": target.display().to_string(), "format": "Fountain", "written": true, "outcome": kind, "rewrittenBlocks": blocks,
-        "normalizations": normalizations.iter().map(|(k, n)| json!({"kind": normalization_name(*k), "count": n})).collect::<Vec<_>>(),
+        "normalizations": normalizations_json(&normalizations),
         "pristine": original_copy.or_else(|| kept.first().cloned()).map(|k| k.display().to_string()),
         "kept": paths_json(&kept),
         "report": report.as_ref().map(export_report_json),

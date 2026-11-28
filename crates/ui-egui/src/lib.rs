@@ -31,6 +31,7 @@ pub mod printing;
 pub mod production;
 pub mod project_ui;
 mod reports;
+pub mod save_report;
 pub mod scene_sheet;
 pub mod shell;
 pub mod speech;
@@ -713,7 +714,7 @@ impl ScriptApp {
         };
         let asked = r.is_err() && (fountain_dialogs::capture(self, id, &params) || (!waiting_before && self.fountain.waiting.is_some()));
         match &r {
-            Ok(_) => {
+            Ok(result) => {
                 self.after_file(id);
                 if matches!(id, "file.open" | "file.load") {
                     fountain_dialogs::after_open(self);
@@ -734,6 +735,7 @@ impl ScriptApp {
                     let s = std::mem::take(&mut self.session.status);
                     self.set_status(s);
                 }
+                save_report::announce(self, id, result);
                 if matches!(id, "file.open" | "file.load") {
                     links_ui::after_open(self);
                 }

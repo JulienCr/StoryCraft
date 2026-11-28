@@ -194,6 +194,8 @@ mod tests_graphemes;
 mod tests_group;
 #[cfg(test)]
 mod tests_identity;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_move;
 #[cfg(test)]
 mod tests_identity_prop;
 #[cfg(test)]
