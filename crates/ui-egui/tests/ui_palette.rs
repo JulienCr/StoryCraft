@@ -1,7 +1,7 @@
 //! The Ctrl+K command palette (SC-011c), driven through the headless window.
 
 use egui::{Event, Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use scriptcraft_engine::Session;
 use scriptcraft_ui_egui::i18n::Language;
 use scriptcraft_ui_egui::{ScriptApp, UI_COMMANDS};
@@ -182,7 +182,75 @@ fn an_accent_free_query_finds_an_accented_label() {
     cleanup(&file);
 }
 
+/// `STORYCRAFT_SHOT=out.png cargo test -p scriptcraft-ui-egui --test ui_palette -- --ignored renders`
+#[test]
+#[ignore = "needs a GPU adapter; writes a PNG of the open palette"]
+fn renders_the_open_palette_in_french() {
+    let (mut h, file) = dirty_window("render");
+    open_palette(&mut h);
+    type_text(&mut h, "enreg");
+    let image = h.render().expect("render");
+    let out = std::env::var("STORYCRAFT_SHOT").unwrap_or_else(|_| "palette.png".into());
+    image.save(out).expect("save");
+    cleanup(&file);
+}
+
 #[test]
 fn the_palette_is_a_listed_ui_command_with_its_shortcut() {
     assert!(UI_COMMANDS.iter().any(|(id, _, _, key)| *id == "ui.palette" && *key == "Mod+K"));
+}
+
+/// Click through the menus to `path` (`Tools › Track Changes › Next Change`). Menu buttons carry
+/// their shortcut or a submenu arrow in their accessible label.
+/// Returns `false` when a step is not in the menu now (an item that shows by state).
+fn click_menu_path(h: &mut Window, path: &str) -> bool {
+    for name in path.split(" › ") {
+        {
+            let matches = |l: &str| l.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with(" Ctrl+") || rest == " ⏵");
+            let nodes: Vec<_> = h.root().children_recursive().filter(|n| n.accesskit_node().label().is_some_and(|l| matches(&l))).collect();
+            let Some(node) = nodes.last() else { return false };
+            node.click();
+        }
+        step(h, 3);
+    }
+    true
+}
+
+fn english_window() -> Window {
+    let mut app = ScriptApp::new(Session::sample());
+    app.dialogs = false;
+    app.canvas.blink = false;
+    let mut h = harness(app);
+    step(&mut h, 4);
+    h
+}
+
+/// Menu items that call a handler directly instead of `ScriptApp::run`; the palette runs the
+/// `ui.*` command that wraps the same handler.
+const DIRECT: &[&str] = &["Tools › Script Notes › Add Script Note…"];
+
+/// Every palette entry runs exactly the `(command, params)` its menu item runs.
+#[test]
+fn each_entry_dispatches_what_its_menu_item_dispatches() {
+    let n = scriptcraft_ui_egui::palette::commands(english_window().state()).len();
+    let (mut compared, mut skipped) = (0, Vec::new());
+    for i in 0..n {
+        let mut h = english_window();
+        let (path, id, params, enabled) = scriptcraft_ui_egui::palette::commands(h.state()).swap_remove(i);
+        h.state_mut().run_log = Some(Vec::new());
+        let shown = click_menu_path(&mut h, &path);
+        let log = h.state_mut().run_log.take().unwrap_or_default();
+        if log.is_empty() && DIRECT.contains(&path.as_str()) {
+            continue;
+        }
+        if log.is_empty() {
+            assert!(!shown || !enabled, "`{path}` is enabled in the palette but its menu item ran nothing");
+            skipped.push(path);
+            continue;
+        }
+        assert_eq!(log.last(), Some(&(id.to_string(), params)), "`{path}`: the menu ran something else");
+        compared += 1;
+    }
+    assert!(compared > 70, "only {compared} entries compared; skipped: {skipped:?}");
+    eprintln!("skipped: {skipped:?}");
 }

@@ -107,6 +107,20 @@ mod tests {
     }
 
     #[test]
+    fn a_decomposed_query_matches_a_plain_label() {
+        // Fails when combining marks are not stripped: "e\u{301}" would be two characters.
+        assert!(score("re\u{301}plique", "Replique", "").is_some());
+        assert_eq!(best("ecran", &["E\u{301}cran", "Ecran"]).len(), 2);
+    }
+
+    #[test]
+    fn a_path_match_ranks_below_the_same_match_on_the_label() {
+        let on_label = score("file", "File", "").unwrap();
+        let on_path = score("file", "Open", "File").unwrap();
+        assert!(on_label > on_path + 100, "{on_label} vs {on_path}");
+    }
+
+    #[test]
     fn a_narrow_no_break_space_is_a_space() {
         assert!(score("a propos", "À\u{202f}propos", "").is_some());
     }

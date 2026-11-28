@@ -130,7 +130,7 @@ pub fn pretty_key(k: &str) -> String {
     }
 }
 
-const ELEMENT_KEYS: [&str; 8] = ["Mod+1", "Mod+2", "Mod+3", "Mod+4", "Mod+5", "Mod+6", "Mod+7", "Mod+8"];
+pub(crate) const ELEMENT_KEYS: [&str; 8] = ["Mod+1", "Mod+2", "Mod+3", "Mod+4", "Mod+5", "Mod+6", "Mod+7", "Mod+8"];
 
 pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
     let lang = app.prefs.appearance.language;

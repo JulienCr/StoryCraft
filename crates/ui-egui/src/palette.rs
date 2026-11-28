@@ -102,7 +102,9 @@ const ENTRIES: &[Entry] = &[
     e("View", "Beat Board", "ui.view.beats"),
     e("View", "Story Map", "ui.toggleStoryMap"),
     e("View", "Speed View (no page breaks)", "ui.view.speed"),
-    e("View", "Split Screen", "ui.split"),
+    with("View › Split Screen", "One Pane", "ui.split", r#"{"mode":"off"}"#),
+    with("View › Split Screen", "Side by Side", "ui.split", r#"{"mode":"sideBySide"}"#),
+    with("View › Split Screen", "Stacked", "ui.split", r#"{"mode":"stacked"}"#),
     e("View", "Navigator", "ui.toggleNavigator"),
     e("View", "Scene Numbers", "view.toggleSceneNumbers"),
     e("View", "Dark Mode", "ui.theme.toggle"),
@@ -183,8 +185,6 @@ pub struct Palette {
     selected: usize,
     /// Indices into [`ENTRIES`], most recent first. Kept for the session only.
     recent: Vec<usize>,
-    /// Move the keyboard focus into the field on the next frame.
-    focus: bool,
 }
 
 impl Palette {
@@ -193,7 +193,7 @@ impl Palette {
     }
 
     pub fn open(&mut self) {
-        *self = Palette { open: true, focus: true, recent: std::mem::take(&mut self.recent), ..Palette::default() };
+        *self = Palette { open: true, recent: std::mem::take(&mut self.recent), ..Palette::default() };
     }
 
     /// The labels (English keys) of the commands run from the palette, most recent first.
@@ -251,7 +251,11 @@ fn build_items(app: &ScriptApp) -> Vec<Item> {
     let mut items = Vec::with_capacity(ENTRIES.len());
     for (entry, e) in ENTRIES.iter().enumerate() {
         let (id, params) = match e.run {
-            Run::Fixed(id, params) => (id, serde_json::from_str(params).unwrap_or_else(|_| json!({}))),
+            Run::Fixed(id, params) => match serde_json::from_str(params) {
+                Ok(v) => (id, v),
+                // A malformed table row is a bug the `every_entry_has_valid_params` test reports.
+                Err(_) => continue,
+            },
             Run::Pick(f) => f(app),
         };
         if !offered(id) {
@@ -263,6 +267,11 @@ fn build_items(app: &ScriptApp) -> Vec<Item> {
         items.push(Item { entry, label, path, shortcut: shortcut_of(app, e, id), id, params, disabled: disabled_reason(app, id) });
     }
     items
+}
+
+/// What choosing each entry would run now: `(menu path, command id, params, enabled)`.
+pub fn commands(app: &ScriptApp) -> Vec<(String, &'static str, Value, bool)> {
+    build_items(app).into_iter().map(|i| (i.path, i.id, i.params, i.disabled.is_none())).collect()
 }
 
 /// Item indices in display order: with no query the recent ones first, then menu order; otherwise
@@ -292,13 +301,6 @@ pub fn show(app: &mut ScriptApp, ctx: &egui::Context) {
         )
     });
     let input_id = Id::new(INPUT_ID);
-    if std::mem::take(&mut app.palette.focus) {
-        ctx.memory_mut(|m| {
-            m.surrender_focus(crate::canvas::canvas_id_for(0));
-            m.surrender_focus(crate::canvas::canvas_id_for(1));
-            m.request_focus(input_id);
-        });
-    }
 
     let lang = app.prefs.appearance.language;
     let mut query = std::mem::take(&mut app.palette.query);
@@ -350,7 +352,12 @@ pub fn show(app: &mut ScriptApp, ctx: &egui::Context) {
                     }
                 }
                 let (strong, weak) = (ui.visuals().text_color(), ui.visuals().weak_text_color());
-                let main = if it.disabled.is_some() { weak } else { strong };
+                let main = match (pos == selected, it.disabled.is_some()) {
+                    (true, false) => ui.visuals().selection.stroke.color,
+                    (true, true) => ui.visuals().selection.stroke.color.gamma_multiply(0.75),
+                    (false, false) => strong,
+                    (false, true) => weak,
+                };
                 let font = egui::TextStyle::Body.resolve(ui.style());
                 let small = egui::TextStyle::Small.resolve(ui.style());
                 let at = rect.left_center() + vec2(8.0, 0.0);
@@ -375,7 +382,7 @@ pub fn show(app: &mut ScriptApp, ctx: &egui::Context) {
                 app.palette.remember(it.entry);
                 run = Some((it.id, it.params.clone()));
             }
-            Some(why) => app.set_status(format!("{}: {why}", it.label)),
+            Some(why) => app.set_status(lang.format("{label}: {why}", &[("label", it.label.clone()), ("why", lang.text(why).to_string())])),
         }
     }
     if close {
@@ -437,20 +444,103 @@ mod tests {
         }
     }
 
-    /// The `item(app, ui, "Label", "id", ..)` calls of the menu code must all be palette entries.
+    /// Command ids a menu source passes to `item(..)`, `menu_item(..)`, `check(..)` or `app.run("id"`.
+    fn menu_command_ids(source: &str) -> BTreeSet<String> {
+        let flat = source.split_whitespace().collect::<Vec<_>>().join(" ");
+        let is_id =
+            |s: &str| s.contains('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') && s.starts_with(|c: char| c.is_ascii_lowercase());
+        let mut ids = BTreeSet::new();
+        for call in ["item(", "menu_item(", "check(", "app.run("] {
+            for (at, _) in flat.match_indices(call) {
+                let before = flat[..at].chars().next_back();
+                if call != "app.run(" && before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                    continue;
+                }
+                let (mut depth, mut in_str, mut lit) = (1, false, String::new());
+                for c in flat[at + call.len()..].chars() {
+                    if in_str {
+                        if c == '"' {
+                            in_str = false;
+                            if is_id(&lit) {
+                                ids.insert(lit.clone());
+                            }
+                            lit.clear();
+                        } else {
+                            lit.push(c);
+                        }
+                    } else {
+                        match c {
+                            '"' => in_str = true,
+                            '(' => depth += 1,
+                            ')' => depth -= 1,
+                            _ => {}
+                        }
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        ids
+    }
+
+    /// Menu and dialog commands that are not palette entries: parameters from a dialog, dynamic submenus.
+    const NOT_PALETTE: &[&str] = &[
+        "tag.add",
+        "note.delete",
+        "note.goto",
+        "note.edit",
+        "note.add",
+        "edit.find",
+        "edit.replace",
+        "ui.splitView",
+        "ui.openRecent",
+        "title.setLines",
+        "title.set",
+        "template.new",
+        "template.apply",
+        "structure.add",
+        "settings.resetElements",
+        "settings.element",
+        "scene.goto",
+        "caret.set",
+        "bookmark.goto",
+        "bookmark.next",
+        "bookmark.previous",
+        "ui.palette",
+        // The other branch of a toggle whose entry picks by state.
+        "page.unlock",
+        "scene.unlockNumbers",
+    ];
+
     #[test]
-    fn every_menu_item_is_a_palette_entry() {
-        let offered = ids();
+    fn the_scanner_sees_wrapped_check_and_non_literal_calls() {
+        let src = "item(app, ui, &undo,\n    \"edit.undo\", \"Mod+Z\");\ncheck(app, ui, \"A (b)\", on,\n    \"ui.one\", json!({}));\nitem(app, ui, \"X\", \"x.two\", \"\");\nbefore_item(app, ui, \"no.pe\");";
+        let ids: Vec<String> = menu_command_ids(src).into_iter().collect();
+        assert_eq!(ids, ["edit.undo", "ui.one", "x.two"]);
+    }
+
+    #[test]
+    fn a_menu_item_without_a_palette_entry_is_reported() {
+        let src = "check(app, ui, \"New thing\", false,\n  \"view.brandNew\", json!({}));";
+        let known = ids();
+        let missing: Vec<String> =
+            menu_command_ids(src).into_iter().filter(|id| !known.contains(id.as_str()) && !NOT_PALETTE.contains(&id.as_str())).collect();
+        assert_eq!(missing, ["view.brandNew"]);
+    }
+
+    #[test]
+    fn every_menu_command_is_a_palette_entry_or_listed() {
+        let offered: BTreeSet<String> = build_items(&app()).iter().map(|i| i.id.to_string()).chain(ids().iter().map(|s| s.to_string())).collect();
         let mut seen = 0;
-        for source in [include_str!("chrome.rs"), include_str!("annotations.rs")] {
-            for line in source.lines().map(str::trim).filter(|l| l.starts_with("item(app, ui, \"") || l.starts_with("menu_item(app, ui, \"")) {
-                let parts: Vec<&str> = line.split('"').collect();
-                let id = parts.get(3).copied().unwrap_or("");
-                assert!(offered.contains(id) || NOT_OFFERED.contains(&id), "menu item `{line}` is not a palette entry");
+        for source in [include_str!("chrome.rs"), include_str!("annotations.rs"), include_str!("drafts.rs"), include_str!("bookmarks.rs")] {
+            for id in menu_command_ids(source) {
+                assert!(offered.contains(&id) || NOT_PALETTE.contains(&id.as_str()), "menu command {id} is not a palette entry");
                 seen += 1;
             }
         }
-        assert!(seen > 30, "the scan found only {seen} menu items");
+        assert!(seen > 60, "the scan found only {seen} ids");
     }
 
     #[test]
@@ -468,6 +558,43 @@ mod tests {
                     assert!(catalog.contains_key(key), "{lang}.json has no `{key}`");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn every_entry_has_valid_params() {
+        for e in ENTRIES {
+            if let Run::Fixed(id, params) = e.run {
+                assert!(serde_json::from_str::<Value>(params).is_ok_and(|v| v.is_object()), "{id}: bad params {params}");
+            }
+        }
+        assert_eq!(build_items(&app()).len(), ENTRIES.len(), "an entry was dropped");
+    }
+
+    #[test]
+    fn project_commands_are_greyed_like_the_file_menu() {
+        let by_id = |id: &str| build_items(&app()).into_iter().find(|i| i.id == id).map(|i| i.disabled.is_none());
+        assert_eq!(by_id("ui.closeProject"), Some(false), "no project to close");
+        assert_eq!(by_id("ui.openProject"), Some(true));
+        assert_eq!(by_id("ui.createProject"), Some(true));
+    }
+
+    #[test]
+    fn element_and_language_entries_follow_the_enums_the_menus_loop_over() {
+        let app = app();
+        let cmds = commands(&app);
+        for (e, key) in scriptcraft_doc::Element::ALL.iter().zip(crate::chrome::ELEMENT_KEYS) {
+            let entry = ENTRIES.iter().find(|x| x.label == e.name()).unwrap();
+            assert!(
+                matches!(entry.run, Run::Fixed("element.set", p) if p == json!({"element": e.id()}).to_string().replace(' ', "")),
+                "{}",
+                e.name()
+            );
+            assert_eq!(entry.key, key);
+        }
+        for l in Language::ALL {
+            let want = ("ui.language", json!({"language": l.code()}));
+            assert!(cmds.iter().any(|(_, id, p, _)| (*id, p) == (want.0, &want.1)), "no entry for {}", l.name());
         }
     }
 
