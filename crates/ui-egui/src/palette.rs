@@ -101,6 +101,9 @@ const ENTRIES: &[Entry] = &[
     e("View", "Outline", "ui.view.outline"),
     e("View", "Beat Board", "ui.view.beats"),
     e("View", "Story Map", "ui.toggleStoryMap"),
+    e("View", "Act and Scene Ribbon", "ui.theatre.ribbon"),
+    e("View", "Cast Column", "ui.theatre.cast"),
+    e("View", "Who Is on Stage?", "ui.theatre.stage"),
     e("View", "Speed View (no page breaks)", "ui.view.speed"),
     with("View › Split Screen", "One Pane", "ui.split", r#"{"mode":"off"}"#),
     with("View › Split Screen", "Side by Side", "ui.split", r#"{"mode":"sideBySide"}"#),
@@ -268,8 +271,10 @@ struct Item {
     disabled: Option<String>,
 }
 
-fn offered(id: &str) -> bool {
-    !cfg!(target_arch = "wasm32") || !matches!(id, "ui.openProject" | "ui.createProject" | "ui.closeProject")
+/// The theatre views belong to a play: another document has no entry for them.
+fn offered(app: &ScriptApp, id: &str) -> bool {
+    (!crate::theatre_ui::is_toggle(id) || crate::theatre_ui::available(app))
+        && (!cfg!(target_arch = "wasm32") || !matches!(id, "ui.openProject" | "ui.createProject" | "ui.closeProject"))
 }
 
 fn shortcut_of(app: &ScriptApp, entry: &Entry, id: &str) -> String {
@@ -305,7 +310,7 @@ fn build_items(app: &ScriptApp) -> Vec<Item> {
             },
             Run::Pick(f) => f(app),
         };
-        if !offered(id) {
+        if !offered(app, id) {
             continue;
         }
         let label = lang.text(e.label).to_string();
@@ -643,7 +648,8 @@ mod tests {
                 assert!(serde_json::from_str::<Value>(params).is_ok_and(|v| v.is_object()), "{id}: bad params {params}");
             }
         }
-        assert_eq!(build_items(&app()).len(), ENTRIES.len(), "an entry was dropped");
+        let theatre = crate::theatre_ui::COMMANDS.len();
+        assert_eq!(build_items(&app()).len(), ENTRIES.len() - theatre, "an entry was dropped");
     }
 
     #[test]

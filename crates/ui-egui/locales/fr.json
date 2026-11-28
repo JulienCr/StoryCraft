@@ -765,5 +765,17 @@
   "Include the cast page": "Inclure la page de distribution",
   "Highlight a role (actor's script)": "Surligner un rôle (texte comédien)",
   "No highlight": "Aucun surlignage",
-  "a theatre layout": "une mise en page de théâtre"
+  "a theatre layout": "une mise en page de théâtre",
+  "Act and Scene Ribbon": "Ruban des actes et scènes",
+  "Cast Column": "Colonne de distribution",
+  "Who Is on Stage?": "Qui est en scène ?",
+  "Before the first act": "Avant le premier acte",
+  "CAST": "DISTRIBUTION",
+  "Hide this view": "Masquer cette vue",
+  "No speaking role yet.": "Aucun rôle parlant pour l’instant.",
+  "{n} speech": "{n} réplique",
+  "{n} speeches": "{n} répliques",
+  "Scenes {list}": "Scènes {list}",
+  "Does not speak here": "Ne parle pas ici",
+  "No scenes yet: add a scene heading.": "Pas encore de scène : ajoutez un en-tête de scène."
 }

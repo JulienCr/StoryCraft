@@ -60,6 +60,7 @@ mod native {
     /// Whether a screen that reads the bible is on: the Bible mode, or a side tab that lists it.
     fn wanted(app: &ScriptApp) -> bool {
         crate::shell::mode(app) == Mode::Bible
+            || crate::theatre_ui::wants_bible(app)
             || (app.navigator && app.nav_tab == crate::chrome::NAV_CHARACTERS)
             || (app.inspector && matches!(app.inspector_tab, crate::shell::INSPECTOR_SCENE | crate::shell::INSPECTOR_CHARACTER))
     }

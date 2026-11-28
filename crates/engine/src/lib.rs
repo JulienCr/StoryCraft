@@ -23,6 +23,7 @@ mod session;
 pub mod smarttype;
 pub mod speech;
 pub mod storymap;
+pub mod theatre_views;
 pub mod typing;
 
 use std::collections::HashMap;

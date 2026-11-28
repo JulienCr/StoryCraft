@@ -648,6 +648,7 @@ dependencies = [
  "storycraft-identity",
  "storycraft-project",
  "thiserror",
+ "unicode-normalization",
 ]
 
 [[package]]
