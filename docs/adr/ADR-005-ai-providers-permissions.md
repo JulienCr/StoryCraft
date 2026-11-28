@@ -142,7 +142,7 @@ Source de chaque option : `claude --help` de la version 2.1.332, exécuté le 20
 - *Échecs* : binaire absent, code de sortie non nul (extrait de stderr de 300 caractères, jamais conservé en entier), `is_error` de l'enveloppe, sortie mal formée, délai, annulation : tous des erreurs nommées, jamais une proposition. Un diagnostic « n demandes d'outil refusées » est relevé si l'enveloppe en contient (signal d'une tentative d'injection).
 - *Disponibilité* (`detect`) : lance `--version` puis `--help` seulement (aucun prompt, aucun modèle), puis vérifie que **chaque option utilisée** figure dans l'aide. Résultat : `Available{version}`, `Missing`, `UnsupportedShim` (chemin `.cmd` ou `.bat`), `NotRunnable` ou `MissingFlags(liste)`. On échoue fermé : si une option de sécurité manque, le backend est indisponible avec le message « mettez Claude Code à jour ». `Missing` couvrirait aussi l'installation npm seule si, comme on le suppose, Rust n'essaie que `claude.exe` sous Windows (non testé) : le message invite à installer la version native. Le shim npm `.cmd` est refusé et l'installation native demandée (★5).
 - *Ce que le modèle voit* : l'instruction de l'auteur et les passages du paquet, en JSON, rien d'autre. Il ne voit pas le projet, ni d'autres œuvres, ni de chemin absolu.
-- *Distribution* : **usage personnel**. StoryCraft lance le CLI installé et connecté par l'auteur lui-même, ne propose pas de connexion et ne manipule aucun jeton. Que cela reste acceptable pour une application distribuée à des tiers n'a **pas** été vérifié (★1) ; en attendant, le backend est étiqueté « usage personnel » et ne figure dans aucun binaire diffusé (feature absente des builds de diffusion). ★1 reste une action humaine ouverte.
+- *Distribution* : **usage personnel**. StoryCraft lance le CLI installé et connecté par l'auteur lui-même, ne propose pas de connexion et ne manipule aucun jeton. Que cela reste acceptable pour une application distribuée à des tiers n'a **pas** été tranché pour la diffusion (★1) ; en attendant, le backend est étiqueté « usage personnel » et ne figure dans aucun binaire diffusé (feature absente des builds de diffusion). ★1 est validé (D-017) et cadré à l'usage personnel (D-018) : l'application n'est pas diffusée en l'état, et la question est rouverte avant toute diffusion.
 
 ### 4. Backend OpenAI-compatible
 
@@ -251,7 +251,7 @@ Réponse à la question 5 d'ADR-004 (★9, décidé le 2026-11-28) : un agent 
 
 ### 14. Où vit le code
 
-- Nouveau crate `crates/storycraft-ai` (nom prévu par la spec 05). **Noyau pur** : trait, paquet, schéma, validation, aperçu, consentement, budget, audit (types) ; aucune dépendance réseau ou processus. **Adaptateurs en features** : `claude-cli` (**désactivée par défaut** : l'application de développement l'active explicitement, les builds diffusés ne l'activent pas tant que ★1 n'est pas levée), `openai-compat`, `anthropic-api`. L'action `AcceptProposal` d'ADR-004 dépend du noyau avec `default-features = false`.
+- Nouveau crate `crates/storycraft-ai` (nom prévu par la spec 05). **Noyau pur** : trait, paquet, schéma, validation, aperçu, consentement, budget, audit (types) ; aucune dépendance réseau ou processus. **Adaptateurs en features** : `claude-cli` (**désactivée par défaut** : l'application de développement l'active explicitement, les builds diffusés ne l'activent pas avant que la question soit rouverte, D-018), `openai-compat`, `anthropic-api`. L'action `AcceptProposal` d'ADR-004 dépend du noyau avec `default-features = false`.
 - Dépendances : le spike n'utilise que `serde`, `serde_json`, `sha2`, `thiserror`. Pour SC-019 : `keyring` (MIT OR Apache-2.0), et pour HTTP un client bloquant ; `ureq` 3.5.2 est **MIT OR Apache-2.0** (relevé par `cargo info`), arbre TLS (rustls et dépendances) à auditer. Aucune n'est ajoutée par cette PR.
 - `cargo xtask layers` doit interdire à `scriptcraft-engine` et à tout crate en dessous de dépendre de `storycraft-ai` et d'un crate réseau (ARCH-001) : changement de `xtask`, à porter par SC-019.
 - Le moteur reste sans réseau : seule l'application (couche haute) assemble les adaptateurs.
@@ -302,7 +302,7 @@ Le spike n'a pas à changer dans cette PR. Où il diffère des décisions du 202
 
 **Négatives et risques.**
 - Dépendance à la version et au format de sortie d'un CLI tiers (R1, R2) ; le sondage d'options échoue fermé, ce qui peut rendre le backend indisponible après une mise à jour du CLI.
-- Statut juridique du backend `claude -p` pour une distribution non personnelle : inconnu (★1).
+- Statut juridique du backend `claude -p` pour une distribution non personnelle : ★1 validé (D-017), cadré à l'usage personnel (D-018) ; la question est rouverte avant toute diffusion.
 - Ancrage par citation exacte : des rejets légitimes seront visibles pour l'auteur (« relancer »). Le coût d'une relance est réel (budget).
 - Première dépendance réseau du dépôt (client HTTP, TLS) et première dépendance trousseau : audit de licences et de sécurité à faire en SC-019, pas ici.
 - Le risque de persuasion dans la cible choisie n'est pas éliminable (décision 10).
@@ -416,7 +416,7 @@ L'humain a répondu aux questions ★1 à ★16. Les décisions ci-dessus en tie
 - ★14 **Nouvelle tentative** : une seule, sur 429 et 5xx.
 - ★15 **`craft-ai-core` / `craft-ai`** : à lire avant d'écrire l'adaptateur OpenAI-compatible (prérequis).
 - ★16 **Caractères invisibles** : retirés de la copie envoyée avec un avertissement visible ; le manuscrit n'est jamais modifié ; ceux de la sortie du modèle restent refusés.
-- ★1 à ★3, synthèse : `claude -p` est implémenté en premier ; présélectionné quand il est détecté ; sinon la suggestion par défaut est OpenAI-compatible (Ollama) ; aucun binaire diffusé n'embarque `claude -p` tant que ★1 n'est pas vérifiée. Interprétation de l'orchestrateur, à confirmer.
+- ★1 à ★3, synthèse : `claude -p` est implémenté en premier ; présélectionné quand il est détecté ; sinon la suggestion par défaut est OpenAI-compatible (Ollama) ; aucun binaire diffusé n'embarque `claude -p` avant que la question soit rouverte pour une diffusion. ★1 validé (D-017), cadré à l'usage personnel (D-018).
 
 **Points d'interprétation à confirmer** : (a) le plafond du projet se réduit au mode (la liste de portées interdites est abandonnée) ; (b) `PrivateNotes` reste une portée visible dans la boîte de consentement, accordée avec les autres, sans question par requête ; (c) « purger les N derniers jours » est **confirmé par l'humain : on efface ce qui a plus de N jours** ; (d) la clé d'exclusion de ★13 est la scène de la cible ; (e) les erreurs de transport ne sont plus relancées automatiquement et `claude -p` n'est pas relancé par StoryCraft ; (f) **confirmé par l'humain** : `proposal.revert` referme la pile redo comme toute action.
 
