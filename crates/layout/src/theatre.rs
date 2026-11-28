@@ -15,12 +15,26 @@ const NAME_END: &str = ". \u{2014} ";
 /// The same after a name that already ends with a full stop.
 const NAME_END_DOTTED: &str = " \u{2014} ";
 
-/// The piece of an inline speech that sits on its first row before the speech text.
+/// The name and stage directions that open an inline speech: on its first row before the text,
+/// or, when they are too wide for that, on rows of their own above it.
 #[derive(Clone, Debug)]
 pub(crate) struct Lead {
     pub pieces: Vec<LeadPiece>,
-    /// Columns the pieces take, which the speech's first row gives up.
+    /// Columns the pieces take on the speech's first row (0 when they have rows of their own).
     pub cols: usize,
+    /// The rows of their own, each holding pieces side by side; empty when they open the speech.
+    pub rows: Vec<Vec<LeadSeg>>,
+}
+
+/// A stretch of a piece's text on a row of the lead, from column `col`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LeadSeg {
+    pub piece: usize,
+    pub start: usize,
+    pub end: usize,
+    pub col: usize,
+    /// The piece's display-only text follows (the last stretch of a piece).
+    pub suffix: bool,
 }
 
 /// A paragraph set on the first row of an inline speech, with its display-only text after it.
@@ -31,8 +45,9 @@ pub(crate) struct LeadPiece {
     pub suffix: &'static str,
 }
 
-/// The inline lead of the block `first..end` (a cue, its parentheticals, then a speech), or
-/// `None` when the block cannot open with it: no speech, or a lead wider than half the row.
+/// The inline lead of the block `first..end` (a cue, its parentheticals, then a speech) and the
+/// speech's paragraph, or `None` when the block has no speech. A lead wider than half the row
+/// gets rows of its own and the speech starts on the next one.
 pub(crate) fn lead_of(script: &Script, first: usize, end: usize, width: usize) -> Option<(Lead, usize)> {
     let cue = script.paras.get(first)?;
     let mut pieces =
@@ -46,8 +61,39 @@ pub(crate) fn lead_of(script: &Script, first: usize, end: usize, width: usize) -
         return None;
     }
     let cols: usize = pieces.iter().map(|k| script.paras.get(k.para).map_or(0, |p| p.text.chars().count()) + k.suffix.chars().count()).sum();
-    // The pieces are not clipped to the row: a lead that leaves less than half of it falls back.
-    (cols * 2 <= width).then_some((Lead { pieces, cols }, at))
+    if cols * 2 <= width {
+        return Some((Lead { pieces, cols, rows: Vec::new() }, at));
+    }
+    let rows = lead_rows(script, &pieces, width);
+    Some((Lead { pieces, cols: 0, rows }, at))
+}
+
+/// Lay the pieces out side by side on rows `width` columns wide; a piece that does not fit the
+/// rest of a row starts the next one, and a piece wider than a row wraps.
+fn lead_rows(script: &Script, pieces: &[LeadPiece], width: usize) -> Vec<Vec<LeadSeg>> {
+    let mut rows: Vec<Vec<LeadSeg>> = vec![Vec::new()];
+    let mut col = 0;
+    for (k, piece) in pieces.iter().enumerate() {
+        let text = script.paras.get(piece.para).map_or("", |p| p.text.as_str());
+        let parts = wrap(text, width);
+        for (j, &(start, end)) in parts.iter().enumerate() {
+            let last = j + 1 == parts.len();
+            let len = text.get(start..end).map_or(0, |t| t.chars().count()) + if last { piece.suffix.chars().count() } else { 0 };
+            if col > 0 && col + len > width {
+                rows.push(Vec::new());
+                col = 0;
+            }
+            if let Some(row) = rows.last_mut() {
+                row.push(LeadSeg { piece: k, start, end, col, suffix: last });
+            }
+            col += len;
+            if !last {
+                rows.push(Vec::new());
+                col = 0;
+            }
+        }
+    }
+    rows
 }
 
 /// [`wrap_breaks`] where the first row has only `first` columns and later rows `width`.
@@ -106,31 +152,40 @@ pub struct CastEntry {
 /// Column where a role's description starts, from the name's left edge.
 const DESCRIPTION_COL: usize = 24;
 
-/// The cast page: the title, then one block per role (name, description from column 24).
-/// Unnumbered, like the title page; it is never part of the on-screen layout.
-pub fn cast_page(script: &Script, cast: &[CastEntry]) -> Page {
+/// Rows above the first role: the title sits on the third, then a gap.
+const CAST_FIRST_ROW: usize = 6;
+
+/// The cast pages: a title, then one block per role (name, description from column 24). The
+/// cast flows onto as many pages as it needs, the next ones titled `DISTRIBUTION (SUITE)`; a
+/// role stays whole when it fits. Unnumbered, like the title page, and never on screen.
+pub fn cast_pages(script: &Script, cast: &[CastEntry]) -> Vec<Page> {
     let paper = script.settings.page.paper;
     let page_w = paper.width_pt();
     let (left, right) = (inch(scriptcraft_doc::BLOCK_LEFT), page_w - inch(scriptcraft_doc::BLOCK_LEFT));
     let width = chars_between(left, right);
     let rows = crate::body_rows(paper);
     let bold = |text: &str| vec![Span { start: 0, end: text.len(), style: Style::PLAIN.with(Flag::Bold, true) }];
-    let mut lines = Vec::new();
-    let mut row = 0usize;
-    let title_x = (page_w - CAST_TITLE.chars().count() as f32 * CHAR_W) / 2.0;
-    lines.push(Line { spans: bold(CAST_TITLE), ..deco(LineKind::Title, title_x, TOP + 3.0 * LINE_H, CAST_TITLE) });
-    row += 6;
-    'roles: for c in cast {
+    let head = |n: usize| {
+        let title = if n == 0 { CAST_TITLE.to_string() } else { format!("{CAST_TITLE} (SUITE)") };
+        let x = (page_w - title.chars().count() as f32 * CHAR_W) / 2.0;
+        Line { spans: bold(&title), ..deco(LineKind::Title, x, TOP + 3.0 * LINE_H, &title) }
+    };
+    let mut pages: Vec<Vec<Line>> = Vec::new();
+    let mut lines = vec![head(0)];
+    let mut row = CAST_FIRST_ROW;
+    for c in cast {
         let name = c.name.trim();
         let desc = c.description.split_whitespace().collect::<Vec<_>>().join(" ");
         let desc_rows = if desc.is_empty() { Vec::new() } else { wrap(&desc, width.saturating_sub(DESCRIPTION_COL).max(8)) };
         let name_rows = wrap(name, DESCRIPTION_COL - 2);
-        for k in 0..name_rows.len().max(desc_rows.len()).max(1) {
-            if row >= rows {
-                break 'roles;
+        let height = name_rows.len().max(desc_rows.len()).max(1);
+        for k in 0..height {
+            if row >= rows || (k == 0 && row > CAST_FIRST_ROW && row + height > rows) {
+                pages.push(std::mem::replace(&mut lines, vec![head(pages.len() + 1)]));
+                row = CAST_FIRST_ROW;
             }
             let y = TOP + row as f32 * LINE_H;
-            if let Some(&(s, e)) = name_rows.get(k) {
+            if let Some(&(s, e)) = name_rows.get(k).filter(|(s, e)| s != e) {
                 let t = name.get(s..e).unwrap_or("");
                 lines.push(Line { spans: bold(t), ..deco(LineKind::Title, left, y, t) });
             }
@@ -141,8 +196,8 @@ pub fn cast_page(script: &Script, cast: &[CastEntry]) -> Page {
         }
         row += 1;
     }
-    lines.retain(|l| !l.text.is_empty());
-    Page { number: None, label: String::new(), title_page: false, lines }
+    pages.push(lines);
+    pages.into_iter().map(|lines| Page { number: None, label: String::new(), title_page: false, lines }).collect()
 }
 
 /// Act titles that print before scene heading `i`: its Act structure points, except one the

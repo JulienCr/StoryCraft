@@ -105,14 +105,75 @@ fn inline_stage_direction_joins_the_first_row_in_italic() {
 }
 
 #[test]
-fn a_name_too_long_to_open_the_row_falls_back_to_its_own_row() {
+fn a_name_too_long_to_open_the_row_keeps_its_dash_and_the_speech_starts_below() {
     let name = "LA TRES HONORABLE COMTESSE DE LA VALLEE-AUX-LOUPS";
     let s = play(TheatreStyle::Inline, vec![Para::new(Element::Character, name), Para::new(Element::Dialogue, "Bonjour.")]);
     let l = layout(&s);
     let lines = body(&l);
     assert_eq!(lines.len(), 2);
-    assert_eq!((lines[0].suffix.as_str(), lines[1].x), ("", L));
-    assert!(lines[1].y > lines[0].y);
+    assert_eq!((lines[0].suffix.as_str(), lines[0].x, lines[1].x), (". \u{2014} ", L, L));
+    assert_eq!(lines[1].y - lines[0].y, LINE_H, "no blank row, no stacked name");
+    assert!(lines[0].spans.is_empty(), "the name is not set in bold: this is still the inline style");
+}
+
+#[test]
+fn a_name_and_a_stage_direction_that_fill_the_row_get_their_own_row() {
+    let speech_text = "Madame la Comtesse, vous etes en avance et le jardin vous attend depuis le matin, comme chaque soir de cet ete.";
+    let s = play(
+        TheatreStyle::Inline,
+        vec![
+            Para::new(Element::Character, "ARMAND"),
+            Para::new(Element::Parenthetical, "(entrant par la gauche)"),
+            Para::new(Element::Dialogue, speech_text),
+        ],
+    );
+    let l = layout(&s);
+    let lines = body(&l);
+    let (cue, paren, first) = (lines[0], lines[1], lines[2]);
+    assert_eq!((cue.text.as_str(), cue.suffix.as_str(), cue.x), ("ARMAND", ". \u{2014} ", L));
+    assert_eq!(paren.y, cue.y, "name and stage direction share their row");
+    assert!((paren.x - (L + 10.0 * CHAR_W)).abs() < 0.001);
+    assert!(paren.spans.iter().all(|sp| sp.style.italic) && cue.spans.is_empty());
+    assert_eq!(first.y - cue.y, LINE_H, "the speech starts on the next row");
+    assert_eq!(first.x, L);
+    assert!(first.text.chars().count() > 58 - 34, "and has the whole row: {}", first.text);
+    let said: Vec<&str> = lines[2..].iter().map(|x| x.text.as_str()).collect();
+    assert_eq!(said.join(" "), speech_text);
+    assert!(lines[2..].iter().all(|x| x.x == L));
+}
+
+#[test]
+fn a_lead_wider_than_a_row_wraps_and_the_speech_still_follows() {
+    let long = "(il entre par la gauche, s'arrete, regarde longuement le jardin, puis reprend son souffle avant de parler)";
+    let s = play(
+        TheatreStyle::Inline,
+        vec![Para::new(Element::Character, "ARMAND"), Para::new(Element::Parenthetical, long), Para::new(Element::Dialogue, "Bonsoir.")],
+    );
+    let l = layout(&s);
+    let lines = body(&l);
+    let paren: Vec<&&Line> = lines.iter().filter(|x| x.para == Some(1)).collect();
+    assert!(paren.len() >= 2, "the stage direction wraps");
+    let joined: Vec<&str> = paren.iter().map(|x| x.text.as_str()).collect();
+    assert_eq!(joined.join(" "), long);
+    assert!(paren.iter().all(|x| x.spans.iter().all(|sp| sp.style.italic)));
+    let said = lines.iter().find(|x| x.para == Some(2)).unwrap();
+    assert!(said.y > paren.last().unwrap().y && said.x == L);
+}
+
+#[test]
+fn a_lead_with_rows_of_its_own_is_not_left_alone_at_the_bottom_of_a_page() {
+    let mut paras = Vec::new();
+    for i in 0..30 {
+        paras.push(Para::new(Element::Character, "ARMAND"));
+        paras.push(Para::new(Element::Parenthetical, format!("(entrant par la gauche {i})")));
+        paras.push(Para::new(Element::Dialogue, "Une phrase.\nUne autre."));
+    }
+    let l = layout(&play(TheatreStyle::Inline, paras));
+    assert!(l.pages.len() > 1);
+    for p in &l.pages {
+        let last = p.lines.iter().filter(|x| x.kind == LineKind::Body).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        assert_eq!(last.element, Some(Element::Dialogue), "a page ends on a speech row, not on its name");
+    }
 }
 
 #[test]
@@ -184,6 +245,20 @@ fn an_act_with_no_scene_yet_and_a_general_heading_already_printed() {
 }
 
 #[test]
+fn a_film_script_prints_no_act_heading_for_any_act_point_even_one_after_its_last_scene() {
+    let mut film = with_act(TheatreStyle::Centered);
+    film.settings = Settings::default();
+    film.structure_tail.push(StructurePoint::new(StructureKind::Act, "Epilogue", "", None));
+    let l = layout(&film);
+    assert!(l.pages.iter().flat_map(|p| &p.lines).all(|x| x.kind != LineKind::Act), "film structure points never print");
+    assert_eq!(l.pages.len(), 1, "and they add no page");
+    let mut play = film.clone();
+    play.settings = Settings::for_theatre(TheatreStyle::Centered);
+    let acts = layout(&play).pages.iter().flat_map(|p| &p.lines).filter(|x| x.kind == LineKind::Act).count();
+    assert_eq!(acts, 2, "while a play prints both");
+}
+
+#[test]
 fn stage_directions_are_italic_on_screen_only_in_the_theatre_profile() {
     let paras = vec![
         Para::new(Element::Action, "Le jardin, un soir."),
@@ -227,7 +302,9 @@ fn the_cast_page_lists_roles_with_their_descriptions() {
         CastEntry { name: "LA COMTESSE".into(), description: "Une femme du monde, lasse et lucide.".into() },
         CastEntry { name: "ARMAND".into(), description: String::new() },
     ];
-    let p = cast_page(&s, &cast);
+    let pages = cast_pages(&s, &cast);
+    assert_eq!(pages.len(), 1);
+    let p = &pages[0];
     assert!(!p.title_page && p.number.is_none());
     assert_eq!(p.lines[0].text, CAST_TITLE);
     assert!((p.lines[0].x + 6.0 * CHAR_W - 595.276 / 2.0).abs() < 1.0);
@@ -237,5 +314,40 @@ fn the_cast_page_lists_roles_with_their_descriptions() {
     assert!((desc.x - (L + 24.0 * CHAR_W)).abs() < 0.001);
     let armand = p.lines.iter().find(|x| x.text == "ARMAND").unwrap();
     assert!(armand.y > name.y);
-    assert!(cast_page(&s, &[]).lines.len() == 1);
+    let empty = cast_pages(&s, &[]);
+    assert!(empty.len() == 1 && empty[0].lines.len() == 1, "no role: just the title");
+}
+
+#[test]
+fn a_long_cast_flows_onto_more_pages_and_prints_every_role_in_order() {
+    let s = speech(TheatreStyle::Centered, "x");
+    let desc = "Un personnage dont la description tient sur deux lignes.";
+    let cast: Vec<CastEntry> = (0..60).map(|i| CastEntry { name: format!("ROLE {i:02}"), description: desc.into() }).collect();
+    let pages = cast_pages(&s, &cast);
+    assert!(pages.len() >= 3, "60 two-line roles need several pages, got {}", pages.len());
+    let rows = body_rows(s.settings.page.paper);
+    let mut seen = Vec::new();
+    for (i, p) in pages.iter().enumerate() {
+        let title = if i == 0 { CAST_TITLE.to_string() } else { format!("{CAST_TITLE} (SUITE)") };
+        assert_eq!(p.lines[0].text, title);
+        assert!(p.lines.iter().all(|x| x.y < TOP_PT + rows as f32 * LINE_H), "page {i} stays inside the body");
+        seen.extend(p.lines.iter().filter(|x| x.text.starts_with("ROLE ")).map(|x| x.text.clone()));
+        let described = p.lines.iter().filter(|x| x.text.starts_with("Un personnage")).count();
+        let named = p.lines.iter().filter(|x| x.text.starts_with("ROLE ")).count();
+        assert_eq!(described, named, "a role is not split from its description across pages");
+    }
+    assert_eq!(seen, (0..60).map(|i| format!("ROLE {i:02}")).collect::<Vec<_>>());
+    let one_page = cast_pages(&s, &cast[..10]);
+    assert_eq!(one_page.len(), 1);
+}
+
+#[test]
+fn a_role_taller_than_a_page_still_prints_in_full() {
+    let s = speech(TheatreStyle::Centered, "x");
+    let long = "mot ".repeat(1000);
+    let cast = [CastEntry { name: "ROLE LONG".into(), description: long }, CastEntry { name: "ROLE SUIVANT".into(), description: String::new() }];
+    let pages = cast_pages(&s, &cast);
+    let words: usize = pages.iter().flat_map(|p| &p.lines).filter(|x| x.text.starts_with("mot")).map(|x| x.text.split(' ').count()).sum();
+    assert_eq!(words, 1000);
+    assert!(pages.last().unwrap().lines.iter().any(|x| x.text == "ROLE SUIVANT"));
 }

@@ -16,7 +16,7 @@ Note de conception de SC-012b (décision D-016). Elle fixe ce que le profil chan
 | `inline` | en capitales, ouvre la première ligne (`NOM. — texte`) | suite alignée à gauche, vers compris |
 | `stacked` | à gauche, en gras | à la ligne, alignée à gauche |
 
-Bloc de texte A4 de 1,2 à 7,07 pouces (58 colonnes, centré sur la page), Courier Badi 12 points. En `inline`, une didascalie placée juste après le nom se range sur la même ligne ; si le nom et elle prennent plus de la moitié de la ligne, le bloc retombe en `stacked`.
+Bloc de texte A4 de 1,2 à 7,07 pouces (58 colonnes, centré sur la page), Courier Badi 12 points. En `inline`, une didascalie placée juste après le nom se range sur la même ligne (`NOM. — (didascalie) texte`). Si le nom et elle prennent plus de la moitié de la ligne, ils occupent une ou plusieurs lignes à eux (`NOM. — (didascalie)`, le nom n'est pas mis en gras) et la réplique commence à la ligne suivante, alignée à gauche. Le style choisi pour le document ne change jamais d'une réplique à l'autre.
 
 ## Actes, scènes, didascalies
 
@@ -27,5 +27,6 @@ Bloc de texte A4 de 1,2 à 7,07 pouces (58 colonnes, centré sur la page), Couri
 
 ## PDF
 
-- Une page « DISTRIBUTION » suit la page de titre : rôles parlants dans l'ordre de première réplique, avec nom de référence et description de la bible quand un projet est ouvert.
+- La distribution suit la page de titre : rôles parlants dans l'ordre de première réplique, avec nom de référence et description de la bible quand un projet est ouvert (un rôle cité sous plusieurs noms ou alias n'est listé qu'une fois). Elle continue sur autant de pages que nécessaire, titrées « DISTRIBUTION (SUITE) ». L'impression, l'export PDF et `document.export` impriment la même distribution.
 - Texte comédien : l'impression accepte un rôle (alias de la bible compris) dont les répliques sont surlignées.
+- Import : un PDF de pièce relu par l'importeur ignore les pages de distribution. Seul le style `centered` est relu correctement ; `inline` et `stacked` ne le sont pas encore (issue #97).

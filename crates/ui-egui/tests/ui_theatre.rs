@@ -50,7 +50,10 @@ fn the_document_menu_offers_the_speech_layouts_in_a_play_only() {
     let mut film = window(false);
     assert!(click(&mut film, "Document"));
     assert!(click(&mut film, "Spelling Language"), "the submenus open");
-    assert!(film.root().children_recursive().all(|n| !n.accesskit_node().label().is_some_and(|l| l.as_str() == "Speech Layout")));
+    let labelled =
+        |h: &Window, prefix: &str| h.root().children_recursive().any(|n| n.accesskit_node().label().is_some_and(|l| l.starts_with(prefix)));
+    assert!(labelled(&film, "Page Setup"), "the Document menu is open, so its items are listed");
+    assert!(!labelled(&film, "Speech Layout"));
 
     let mut play = window(true);
     assert_eq!(play.state().session.script.settings.theatre, Some(TheatreStyle::Centered));

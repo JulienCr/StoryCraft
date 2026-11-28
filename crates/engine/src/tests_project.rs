@@ -2041,3 +2041,50 @@ fn a_project_made_from_an_english_script_keeps_its_language() {
     run(&mut s, "project.close", json!({}));
     assert_eq!(reopen(d.path(), &root).script.settings.spell_lang, "en");
 }
+
+/// A play in a project: the `theatre-fr` template with `style`, saved.
+fn make_play(s: &mut Session, style: &str) {
+    run(s, "template.apply", json!({"template": "theatre-fr"}));
+    run(s, "theatre.setStyle", json!({"style": style}));
+    run(s, "file.save", json!({}));
+}
+
+#[test]
+fn a_reload_after_the_file_changed_on_disk_keeps_the_theatre_style() {
+    let d = dir();
+    let (mut s, _, _) = diverged_session_after(d.path(), "Written by someone else.\n\nAnd a second block.\n", |s| make_play(s, "stacked"));
+    run(&mut s, "file.save", json!({"keepDiskFile": true}));
+    assert_eq!(s.script.settings.theatre, Some(scriptcraft_doc::TheatreStyle::Stacked), "the reloaded script is still a play");
+    assert_eq!(s.script.settings.page.paper, scriptcraft_doc::Paper::A4);
+    assert!(s.script.paras[0].text.starts_with("Written by someone else"), "and it is the disk text");
+}
+
+fn text_only_theatre_restore(unsaved: Option<&str>) -> (Session, tempfile::TempDir) {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    make_play(&mut s, "inline");
+    if let Some(style) = unsaved {
+        run(&mut s, "theatre.setStyle", json!({"style": style}));
+    }
+    link(&s).with_project(|p| {
+        let mut limits = p.limits();
+        limits.max_text_bytes = 500;
+        p.set_limits(limits);
+    });
+    type_at(&mut s, 1, " UNSAVED");
+    assert_eq!(run(&mut s, "project.autosave", json!({}))["scriptBytes"], 0, "the script is too large: only the text is kept");
+    drop(s);
+    let mut s = reopen(d.path(), &root);
+    assert_eq!(run(&mut s, "project.restoreAutosave", json!({}))["exactScript"], false);
+    (s, d)
+}
+
+#[test]
+fn a_text_only_autosave_restore_keeps_the_stored_theatre_style_and_brings_back_an_unsaved_one() {
+    let (kept, _d) = text_only_theatre_restore(None);
+    assert_eq!(kept.script.settings.theatre, Some(scriptcraft_doc::TheatreStyle::Inline));
+    let (unsaved, _e) = text_only_theatre_restore(Some("stacked"));
+    assert_eq!(unsaved.script.settings.theatre, Some(scriptcraft_doc::TheatreStyle::Stacked), "the unsaved layout comes back");
+    assert_eq!(unsaved.script.settings.page.paper, scriptcraft_doc::Paper::A4);
+}

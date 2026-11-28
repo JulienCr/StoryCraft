@@ -12,7 +12,7 @@ use storycraft_bible::{Bible, Character};
 use crate::Session;
 use crate::fountain_file::Pending;
 
-const PLAY: &str = "INT. SALON - NUIT\n\nLA COMTESSE\nQuelle chaleur ce soir.\n\nARMAND\nMadame la Comtesse.\n";
+const PLAY: &str = "INT. SALON - NUIT\n\nLA COMTESSE\nQuelle chaleur ce soir.\n\nARMAND\nMadame la Comtesse.\n\nCOMTESSE\nEnfin.\n";
 
 fn run(s: &mut Session, id: &str, v: Value) -> Value {
     s.run(id, &v).unwrap_or_else(|e| panic!("{id}: {e}"))
@@ -193,6 +193,28 @@ fn the_cast_uses_the_bible_names_descriptions_and_aliases() {
     assert_eq!(v["bible"], true);
     assert_eq!(v["cast"][0], json!({"name": "LA COMTESSE", "description": "Une femme du monde."}));
     assert_eq!(v["cast"][1], json!({"name": "ARMAND", "description": ""}), "a cue the bible does not know keeps its cue");
+    assert_eq!(v["cast"].as_array().unwrap().len(), 2, "COMTESSE is an alias of the same character: one role, once");
     let keys = crate::cmd::theatre::role_keys(&s, "Comtesse");
     assert!(keys.contains("LA COMTESSE") && keys.contains("COMTESSE"), "{keys:?}");
+}
+
+#[test]
+fn every_pdf_path_prints_the_same_cast_pages_with_the_bible() {
+    let d = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_of(d.path(), Some("centered"));
+    let mut countess = Character::new("c-comtesse", "La Comtesse");
+    countess.description = "Une femme du monde.".into();
+    countess.aliases = vec!["Comtesse".into()];
+    let patches = Bible::empty().create_character(countess).unwrap();
+    run(&mut s, "bible.apply", json!({"patches": patches}));
+    let printed = run(&mut s, "print.render", json!({}));
+    let exported = run(&mut s, "document.export", json!({"format": "pdf"}));
+    let file = d.path().join("out.pdf");
+    run(&mut s, "file.exportPdf", json!({"path": file.to_str().unwrap()}));
+    let on_disk = std::fs::read(&file).unwrap();
+    assert_eq!(printed["data"], exported["data"], "print and document.export agree");
+    assert_eq!(crate::b64::decode(printed["data"].as_str().unwrap()).unwrap(), on_disk, "so does file.exportPdf");
+    let without_bible = scriptcraft_pdf::export(&s.script).unwrap();
+    assert_ne!(on_disk, without_bible, "the cast comes from the bible, not from the cues alone");
+    assert_eq!(printed["pages"], json!(["cast", "1"]));
 }

@@ -16,7 +16,7 @@ use krilla::paint::Fill;
 use krilla::text::{Font, TextDirection};
 use scriptcraft_doc::{Element, Script, Style, character_name};
 use scriptcraft_geom::{CHAR_W, FONT_SIZE};
-use scriptcraft_layout::{CastEntry, Layout, LineKind, Page, cast_page, layout};
+use scriptcraft_layout::{CastEntry, Layout, LineKind, Page, cast_pages, layout};
 
 #[derive(Debug, thiserror::Error, Clone, PartialEq)]
 pub enum PdfError {
@@ -34,19 +34,17 @@ pub fn export(script: &Script) -> Result<Vec<u8>, PdfError> {
 /// What a PDF adds to the laid-out pages.
 #[derive(Clone, Debug, Default)]
 pub struct Extras {
-    /// A page printed right after the title page (or first, with no title page): the cast.
-    pub cast: Option<Page>,
+    /// The cast pages, printed right after the title page (or first, with no title page).
+    pub cast: Vec<Page>,
     /// Names (as [`role_key`] writes them) whose speeches get a highlight behind them.
     pub highlight: HashSet<String>,
 }
 
 impl Extras {
-    /// What a plain export of `script` adds: the cast page, from its cues, in a theatre document.
+    /// What an export of `script` with no session adds: the cast pages, from its cues, in a theatre document.
     pub fn for_script(script: &Script) -> Extras {
-        let cast = script.settings.theatre.map(|_| {
-            let entries: Vec<CastEntry> = script.characters().into_iter().map(|name| CastEntry { name, description: String::new() }).collect();
-            cast_page(script, &entries)
-        });
+        let entries: Vec<CastEntry> = script.characters().into_iter().map(|name| CastEntry { name, description: String::new() }).collect();
+        let cast = if script.settings.theatre.is_some() { cast_pages(script, &entries) } else { Vec::new() };
         Extras { cast, highlight: HashSet::new() }
     }
 }
@@ -73,24 +71,31 @@ fn speakers(script: &Script) -> Vec<Option<String>> {
         .collect()
 }
 
-/// The pages to print, in order: indices into `l.pages`, with `None` where the cast page goes
-/// (after the title page, or first when the selection has none).
-pub fn sheet_order(l: &Layout, which: &[usize], cast: bool) -> Vec<Option<usize>> {
+/// One printed page: a laid-out page (index into `l.pages`) or a cast page (index into
+/// [`Extras::cast`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sheet {
+    Page(usize),
+    Cast(usize),
+}
+
+/// The pages to print, in order, with the `cast` cast pages after the title page (or first when
+/// the selection has none).
+pub fn sheet_order(l: &Layout, which: &[usize], cast: usize) -> Vec<Sheet> {
     let mut out = Vec::new();
-    let mut cast = cast;
+    let mut cast = Some(cast).filter(|n| *n > 0);
+    let mut cast_sheets = |out: &mut Vec<Sheet>| out.extend((0..cast.take().unwrap_or(0)).map(Sheet::Cast));
     for &i in which {
         let Some(page) = l.pages.get(i) else { continue };
-        if !page.title_page && std::mem::take(&mut cast) {
-            out.push(None);
+        if !page.title_page {
+            cast_sheets(&mut out);
         }
-        out.push(Some(i));
-        if page.title_page && std::mem::take(&mut cast) {
-            out.push(None);
+        out.push(Sheet::Page(i));
+        if page.title_page {
+            cast_sheets(&mut out);
         }
     }
-    if cast {
-        out.push(None);
-    }
+    cast_sheets(&mut out);
     out
 }
 
@@ -198,8 +203,12 @@ pub fn export_pages_with(script: &Script, l: &Layout, which: &[usize], extras: &
     let settings = || PageSettings::from_wh(l.page_width(), l.paper.height_pt());
     let rev = &script.settings.revision;
     let speaker = speakers(script);
-    for idx in sheet_order(l, which, extras.cast.is_some()) {
-        let Some(page) = idx.map_or(extras.cast.as_ref(), |i| l.pages.get(i)) else { continue };
+    for sheet in sheet_order(l, which, extras.cast.len()) {
+        let (page, idx) = match sheet {
+            Sheet::Page(i) => (l.pages.get(i), Some(i)),
+            Sheet::Cast(i) => (extras.cast.get(i), None),
+        };
+        let Some(page) = page else { continue };
         let Some(ps) = settings() else { return Err(PdfError::Write("bad page size".into())) };
         let mut p = doc.start_page_with(ps);
         let mut surface = p.surface();
@@ -416,16 +425,18 @@ mod tests {
         titled.title.title = "La piece".into();
         let l = layout(&titled);
         assert!(l.pages[0].title_page);
-        assert_eq!(sheet_order(&l, &[0, 1], true), [Some(0), None, Some(1)]);
-        assert_eq!(sheet_order(&l, &[1], true), [None, Some(1)]);
-        assert_eq!(sheet_order(&l, &[0, 1, 9], false), [Some(0), Some(1)]);
-        assert_eq!(sheet_order(&l, &[], true), [None]);
+        use Sheet::{Cast, Page};
+        assert_eq!(sheet_order(&l, &[0, 1], 1), [Page(0), Cast(0), Page(1)]);
+        assert_eq!(sheet_order(&l, &[0, 1], 2), [Page(0), Cast(0), Cast(1), Page(1)], "a long cast keeps its order");
+        assert_eq!(sheet_order(&l, &[1], 1), [Cast(0), Page(1)]);
+        assert_eq!(sheet_order(&l, &[0, 1, 9], 0), [Page(0), Page(1)]);
+        assert_eq!(sheet_order(&l, &[], 1), [Cast(0)]);
         let theatre = play(scriptcraft_doc::TheatreStyle::Centered);
         let (with, without) = (export(&theatre).unwrap(), export_pages(&theatre, &layout(&theatre), &[0]).unwrap());
         assert_ne!(with, without, "the plain export of a play adds its cast page");
-        assert!(Extras::for_script(&Script::new()).cast.is_none(), "film has none");
-        let cast = Extras::for_script(&theatre).cast.unwrap();
-        let names: Vec<&str> = cast.lines.iter().map(|x| x.text.as_str()).collect();
+        assert!(Extras::for_script(&Script::new()).cast.is_empty(), "film has none");
+        let cast = Extras::for_script(&theatre).cast;
+        let names: Vec<&str> = cast[0].lines.iter().map(|x| x.text.as_str()).collect();
         assert!(names.contains(&"ARMAND") && names.contains(&"LA COMTESSE"), "{names:?}");
     }
 

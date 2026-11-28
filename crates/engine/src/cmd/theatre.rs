@@ -71,6 +71,20 @@ pub fn cast_entries(s: &Session) -> (Vec<CastEntry>, bool) {
     (cues.into_iter().map(|name| CastEntry { name, description: String::new() }).collect(), false)
 }
 
+/// What a PDF of the open script adds: the cast pages when `cast` and the script is a play, and
+/// the highlight of `role`. Every PDF the session writes takes its cast from here.
+pub fn extras(s: &Session, cast: bool, role: Option<&str>) -> scriptcraft_pdf::Extras {
+    let cast = if cast && s.script.settings.theatre.is_some() { scriptcraft_layout::cast_pages(&s.script, &cast_entries(s).0) } else { Vec::new() };
+    scriptcraft_pdf::Extras { cast, highlight: role.map(|r| role_keys(s, r)).unwrap_or_default() }
+}
+
+/// The whole script as a PDF, with the cast pages of a play (bible names and descriptions included).
+pub fn pdf_bytes(s: &mut Session) -> Result<Vec<u8>, String> {
+    let l = s.layout();
+    let all: Vec<usize> = (0..l.pages.len()).collect();
+    scriptcraft_pdf::export_pages_with(&s.script, &l, &all, &extras(s, true, None)).map_err(|e| e.to_string())
+}
+
 fn cast(s: &mut Session, _: &Value) -> CmdResult {
     let (entries, bible) = cast_entries(s);
     Ok(json!({"cast": entries, "bible": bible}))

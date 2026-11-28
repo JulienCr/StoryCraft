@@ -23,13 +23,7 @@ fn accuracy(a: &[(Element, String)], b: &[(Element, String)]) -> f64 {
 }
 
 fn through_pdf(s: &Script) -> Script {
-    // A play's PDF opens with a cast page, which is not script text: leave it out of the round trip.
-    let pdf = if s.settings.theatre.is_some() {
-        let l = scriptcraft_layout::layout(s);
-        scriptcraft_pdf::export_pages(s, &l, &(0..l.pages.len()).collect::<Vec<_>>()).unwrap()
-    } else {
-        io::encode(s, Format::Pdf).unwrap()
-    };
+    let pdf = io::encode(s, Format::Pdf).unwrap();
     io::parse(&pdf, Format::Pdf).unwrap()
 }
 
@@ -134,5 +128,23 @@ fn every_template_and_a4_round_trip_through_pdf() {
             }
             assert!(acc >= 0.98, "{} {paper:?}: {acc}", t.id());
         }
+    }
+}
+
+/// Centred names come back from a PDF (the cast page is skipped); the inline and stacked styles
+/// do not yet (issue #97): flip the second half of this test when the importer learns them.
+#[test]
+fn only_the_centred_theatre_style_is_read_back_from_its_pdf() {
+    use scriptcraft_doc::{Template, TheatreStyle};
+    let accuracy_of = |style| {
+        let mut s = crate::sample::script();
+        Template::TheatreFr.apply(&mut s.settings);
+        s.settings.set_theatre_style(style);
+        s.normalize().unwrap();
+        accuracy(&body(&s), &body(&through_pdf(&s)))
+    };
+    assert!(accuracy_of(TheatreStyle::Centered) >= 0.98);
+    for style in [TheatreStyle::Inline, TheatreStyle::Stacked] {
+        assert!(accuracy_of(style) < 0.5, "{style:?}: the importer now reads this style: close #97 and require 0.98");
     }
 }

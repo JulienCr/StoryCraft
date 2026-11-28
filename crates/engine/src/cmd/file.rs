@@ -98,7 +98,13 @@ fn write_to(s: &mut Session, path: PathBuf, keep: bool, v: &Value) -> CmdResult 
     if Format::of(&path) == Some(Format::Fountain) {
         return if keep { fountain_file::save(s, path, v) } else { fountain_file::export(s, path, v) };
     }
-    let format = io::write(&s.script, &path).map_err(CmdError::Failed)?;
+    let format = if Format::of(&path) == Some(Format::Pdf) {
+        let bytes = super::theatre::pdf_bytes(s).map_err(CmdError::Failed)?;
+        io::write_bytes(&path, &bytes).map_err(CmdError::Failed)?;
+        Format::Pdf
+    } else {
+        io::write(&s.script, &path).map_err(CmdError::Failed)?
+    };
     s.status = format!("Saved {} ({})", path.display(), format.name());
     if keep && format != Format::Pdf {
         s.path = Some(path.clone());
@@ -191,7 +197,7 @@ fn export_data(s: &mut Session, v: &Value) -> CmdResult {
         let report = fountain_file::export_report_json(&report);
         return Ok(json!({"name": format!("{stem}.{ext}"), "data": crate::b64::encode(&bytes), "bytes": bytes.len(), "report": report}));
     }
-    let bytes = io::encode(&s.script, format).map_err(CmdError::Failed)?;
+    let bytes = if format == Format::Pdf { super::theatre::pdf_bytes(s) } else { io::encode(&s.script, format) }.map_err(CmdError::Failed)?;
     Ok(json!({"name": format!("{stem}.{ext}"), "data": crate::b64::encode(&bytes), "bytes": bytes.len()}))
 }
 

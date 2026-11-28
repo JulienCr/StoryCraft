@@ -33,7 +33,7 @@ mod decorate;
 pub use decorate::{body_rows, slots};
 mod theatre;
 use serde::Serialize;
-pub use theatre::{CAST_TITLE, CastEntry, cast_page};
+pub use theatre::{CAST_TITLE, CastEntry, cast_pages};
 
 pub use scriptcraft_doc::Align;
 
@@ -482,6 +482,9 @@ fn item(script: &Script, para: usize) -> Option<Item> {
 /// A blank row between the lines of a double-spaced paragraph (no text, no caret).
 const BLANK: (usize, usize) = (usize::MAX, usize::MAX);
 
+/// A row of an inline speech's lead that has rows of its own (see [`theatre::Lead`]).
+const LEAD: (usize, usize) = (usize::MAX - 1, usize::MAX - 1);
+
 /// Lines with `spacing - 1` blank rows between them.
 fn spaced(lines: Vec<(usize, usize)>, spacing: usize) -> Vec<(usize, usize)> {
     if spacing <= 1 {
@@ -598,7 +601,8 @@ fn inline_block(script: &Script, first: usize, end: usize, items: &mut [Item]) {
         it.lines = Vec::new();
     }
     if let Some(it) = items.get_mut(at - first) {
-        it.lines = theatre::wrap_breaks_lead(&speech.text, rest, width);
+        let own = vec![LEAD; lead.rows.len()];
+        it.lines = own.into_iter().chain(theatre::wrap_breaks_lead(&speech.text, rest, width)).collect();
         it.lead = Some(lead);
     }
 }
@@ -642,6 +646,14 @@ impl Builder<'_> {
             self.row += 1;
             return;
         }
+        if (start, end) == LEAD {
+            if let Some(lead) = it.lead.as_ref() {
+                let left = inch(spec_in(self.script, it.el).left);
+                self.emit_lead_row(lead, k, left);
+            }
+            self.row += 1;
+            return;
+        }
         let para = self.script.paras.get(it.para);
         let text = para.and_then(|p| p.text.get(start..end)).unwrap_or("").to_string();
         let spans: Vec<Span> = para.map(|p| clip_spans(&p.spans, start, end)).unwrap_or_default();
@@ -656,7 +668,7 @@ impl Builder<'_> {
             _ => l,
         };
         let y = self.y();
-        if let Some(lead) = it.lead.as_ref().filter(|_| k == 0) {
+        if let Some(lead) = it.lead.as_ref().filter(|l| k == 0 && l.rows.is_empty()) {
             x = l + lead.cols as f32 * CHAR_W;
             self.emit_lead(lead, l, y);
         }
@@ -701,6 +713,19 @@ impl Builder<'_> {
             };
             x += (p.text.chars().count() + piece.suffix.chars().count()) as f32 * CHAR_W;
             self.cur.push(line);
+        }
+    }
+
+    /// Row `k` of a lead that has rows of its own: its pieces side by side from `left`.
+    fn emit_lead_row(&mut self, lead: &theatre::Lead, k: usize, left: f32) {
+        let y = self.y();
+        for seg in lead.rows.get(k).into_iter().flatten() {
+            let Some((piece, p)) = lead.pieces.get(seg.piece).and_then(|pc| self.script.paras.get(pc.para).map(|p| (pc, p))) else { continue };
+            let text = p.text.get(seg.start..seg.end).unwrap_or("").to_string();
+            let spans = self.themed(piece.el, clip_spans(&p.spans, seg.start, seg.end), text.len());
+            let suffix = if seg.suffix { piece.suffix.to_string() } else { String::new() };
+            let (x, para) = (left + seg.col as f32 * CHAR_W, Some(piece.para));
+            self.cur.push(Line { kind: LineKind::Body, element: Some(piece.el), x, y, text, suffix, spans, para, start: seg.start, end: seg.end });
         }
     }
 
@@ -858,7 +883,8 @@ impl Builder<'_> {
     fn split_point(&self, items: &[Item], rows: &[(usize, usize)], room: usize, has_cue: bool) -> Option<usize> {
         let total = rows.len();
         let more = usize::from(has_cue && self.more_contd());
-        let cue = usize::from(has_cue);
+        // A lead with rows of its own is kept with the speech's first rows, as a cue is.
+        let cue = usize::from(has_cue) + items.iter().filter_map(|i| i.lead.as_ref()).map(|l| l.rows.len()).sum::<usize>();
         let max = room.checked_sub(more)?.min(total.saturating_sub(1));
         let el = |i: usize| rows.get(i).and_then(|&(a, _)| items.get(a)).map(|it| it.el);
         let text = |i: usize| {
