@@ -414,3 +414,53 @@ pub(crate) fn read_ambiguities(conn: &Connection, doc_id: &str) -> Result<Vec<Am
         })
         .collect()
 }
+
+/// Cap of the JSON of one machine row: a record, not a payload.
+const MAX_MACHINE_ROW_BYTES: usize = 64 * 1024;
+
+impl crate::project::Project {
+    /// Every tombstone of `doc_id`, retired or revived.
+    pub fn tombstones(&self, doc_id: &str) -> Result<Vec<StoredTombstone>> {
+        let mut stmt = self.conn.prepare("SELECT block_id FROM tombstones WHERE doc_id = ?1 ORDER BY retired_at_revision, block_id")?;
+        let ids = stmt.query_map([doc_id], |r| r.get::<_, String>(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            out.extend(read_tombstone(&self.conn, &id)?);
+        }
+        Ok(out)
+    }
+
+    /// The declared side tables and who writes each, ordered by name.
+    pub fn side_tables(&self) -> Result<Vec<(String, crate::side::SideClass)>> {
+        let mut stmt = self.conn.prepare("SELECT name FROM side_tables ORDER BY name")?;
+        let names = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut out = Vec::with_capacity(names.len());
+        for name in names {
+            if let Some(class) = crate::side::table_class(&self.conn, &name)? {
+                out.push((name, class));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Add a row to a machine table (ADR-004 decision 3): it is only ever inserted. Returns `false`,
+    /// changing nothing, when the row already exists.
+    pub fn add_machine_row(&mut self, table: &str, row_id: &str, value: &serde_json::Value) -> Result<bool> {
+        self.ensure_writable()?;
+        crate::ids::validate_row_id(row_id)?;
+        match crate::side::table_class(&self.conn, table)? {
+            Some(crate::side::SideClass::Machine) => {}
+            Some(other) => return invalid(format!("side table {table} is {other:?}, not a machine table")),
+            None => return invalid(format!("side table {table} is not declared")),
+        }
+        let json = value.to_string();
+        if json.len() > MAX_MACHINE_ROW_BYTES {
+            return Err(Error::TooLarge { what: "machine row", size: json.len() as u64, max: MAX_MACHINE_ROW_BYTES as u64 });
+        }
+        let n = self.conn.execute(
+            "INSERT INTO side_rows(tbl, row_id, value_json) VALUES (?1, ?2, ?3) ON CONFLICT(tbl, row_id) DO NOTHING",
+            params![table, row_id, json],
+        )?;
+        Ok(n == 1)
+    }
+}
