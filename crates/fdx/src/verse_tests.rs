@@ -1,4 +1,5 @@
 //! Hard line breaks inside a speech survive an FDX round trip (one literal LF inside `<Text>`).
+//! That form is unconfirmed against Final Draft. Other elements read a break as a space.
 use super::*;
 use scriptcraft_doc::Style;
 

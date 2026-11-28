@@ -69,6 +69,26 @@ fn a_click_on_the_second_verse_lands_in_it() {
 }
 
 #[test]
+fn verse_in_dual_dialogue_keeps_one_row_per_line_in_both_columns() {
+    let mut b = Para::new(Element::Character, "ARMAND");
+    b.dual = true;
+    let sc = Script::from_paras(vec![
+        Para::new(Element::Character, "CLARA"),
+        Para::new(Element::Dialogue, "Un vers\nDeux vers\nTrois vers"),
+        b,
+        Para::new(Element::Dialogue, "Autre\nvers"),
+    ])
+    .unwrap();
+    let l = layout(&sc);
+    let rows = |para: usize| l.body().filter(|(_, ln)| ln.para == Some(para)).map(|(_, ln)| (ln.text.clone(), ln.y)).collect::<Vec<_>>();
+    let (left, right) = (rows(1), rows(3));
+    assert_eq!(left.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["Un vers", "Deux vers", "Trois vers"]);
+    assert_eq!(right.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["Autre", "vers"]);
+    assert!(left.windows(2).all(|w| w[1].1 > w[0].1) && right[1].1 > right[0].1);
+    assert_eq!(left[0].1, right[0].1, "the columns start on the same row");
+}
+
+#[test]
 fn wrap_breaks_splits_on_the_break_and_wraps_each_part() {
     assert_eq!(wrap_breaks("ab\ncd", 10), vec![(0, 2), (3, 5)]);
     assert_eq!(wrap_breaks("aaa bbb\nc", 4), vec![(0, 3), (4, 7), (8, 9)]);

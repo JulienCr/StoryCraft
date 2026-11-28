@@ -54,7 +54,10 @@ fn a_tight_patch_that_does_not_verify_is_retried_untightened() {
     let p = patched(doc.save_with_injected_fault(&new, PatchFault::BreakTightPatch));
     let out = String::from_utf8(p.bytes).unwrap();
     assert!(!out.contains("INJECTED PATCH"), "{out}");
-    assert_eq!(out, "INT. SALON - NUIT\n\nCLARA\nVers un, avec\nVers deux, modifié\n\nARMAND\nSoit.\n", "the whole block is rewritten once the retry runs");
+    assert_eq!(
+        out, "INT. SALON - NUIT\n\nCLARA\nVers un, avec\nVers deux, modifié\n\nARMAND\nSoit.\n",
+        "the whole block is rewritten once the retry runs"
+    );
 }
 
 #[test]

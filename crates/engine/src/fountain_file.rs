@@ -745,7 +745,9 @@ pub(crate) fn save(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
         s.status = format!("Saved {} (Fountain), the file is unchanged{verse_status}", target.display());
         s.path = Some(target.clone());
         let norm: Vec<Value> = verse.iter().map(|(k, n)| json!({"kind": normalization_name(*k), "count": n})).collect();
-        return Ok(json!({"path": target.display().to_string(), "format": "Fountain", "written": false, "outcome": "unchanged", "normalizations": norm}));
+        return Ok(
+            json!({"path": target.display().to_string(), "format": "Fountain", "written": false, "outcome": "unchanged", "normalizations": norm}),
+        );
     };
     normalizations.extend(verse);
     let store = pristine_store(s, &target);
