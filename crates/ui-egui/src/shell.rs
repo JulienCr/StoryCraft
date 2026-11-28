@@ -175,7 +175,7 @@ fn left_group(app: &ScriptApp, ui: &mut Ui, t: &Tokens) {
     let room = ui.available_width();
     let mut title = document_title(app);
     if let Some(root) = app.session.project_root().and_then(|p| p.file_stem().and_then(|n| n.to_str()).map(str::to_string))
-        && root != title
+        && root.to_lowercase() != title.to_lowercase()
     {
         title = format!("{root}  ·  {title}");
     }
@@ -221,7 +221,7 @@ fn right_group(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens) {
 pub fn top_bar(app: &mut ScriptApp, ui: &mut Ui) {
     let t = app.tokens();
     egui::Panel::top("topbar")
-        .frame(egui::Frame::NONE.fill(t.chrome).inner_margin(egui::Margin::symmetric(14, 7)).stroke(Stroke::new(1.0, t.chrome_line)))
+        .frame(egui::Frame::NONE.fill(t.chrome).inner_margin(egui::Margin::symmetric(14, 5)).stroke(Stroke::new(1.0, t.chrome_line)))
         .show(ui, |ui| {
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
             let centre = Rect::from_center_size(row.center(), vec2(88.0 * 4.0 + 4.0, 28.0));
@@ -243,8 +243,8 @@ fn soon(ui: &mut Ui, t: &Tokens, title: &str, line: &str) {
         ui,
         |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(title).strong());
-            ui.add_space(2.0);
+            ui.label(RichText::new(title).size(14.5).strong());
+            ui.add_space(3.0);
             ui.label(RichText::new(line).size(12.5).color(t.text_soft));
         },
     );

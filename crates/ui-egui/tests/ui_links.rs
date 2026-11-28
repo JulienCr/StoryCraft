@@ -1,5 +1,6 @@
-//! The « Liens à vérifier » window (SC-005b): a project whose script was edited outside StoryCraft
-//! opens with the blocks that carry a link, and a click on "Same block" runs the engine command.
+//! The « Liens à vérifier » panel (SC-005b): a project whose script was edited outside StoryCraft
+//! opens with the blocks that carry a link in the Inspector's Notes tab, and a click on "Same block"
+//! runs the engine command.
 
 use std::path::{Path, PathBuf};
 
@@ -19,7 +20,11 @@ fn script_text() -> String {
 }
 
 fn harness(app: ScriptApp) -> egui_kittest::Harness<'static, ScriptApp> {
-    egui_kittest::Harness::builder().with_size(egui::vec2(1280.0, 800.0)).build_ui_state(
+    harness_sized(app, egui::vec2(1280.0, 800.0))
+}
+
+fn harness_sized(app: ScriptApp, size: egui::Vec2) -> egui_kittest::Harness<'static, ScriptApp> {
+    egui_kittest::Harness::builder().with_size(size).build_ui_state(
         |ui, app: &mut ScriptApp| {
             let ctx = ui.ctx().clone();
             app.logic(&ctx);
@@ -95,6 +100,11 @@ fn a_block_that_carries_a_link_is_listed_and_one_click_keeps_its_old_id() {
     assert_eq!(h.state().status_message(), Some("1 link to check"), "the status bar counts the links");
     h.get_by_label("Links to check");
     h.get_by_label("Linked to it");
+    let app = h.state();
+    assert!(
+        app.inspector && app.inspector_tab == scriptcraft_ui_egui::shell::INSPECTOR_NOTES,
+        "the review is the Inspector's Notes tab, not a window"
+    );
     assert!(
         h.query_by_label("Clara coupe des oignons sous la lumière crue du néon blafard, sans lever les yeux.").is_some(),
         "the candidate text is shown"
@@ -111,7 +121,7 @@ fn a_block_that_carries_a_link_is_listed_and_one_click_keeps_its_old_id() {
 }
 
 #[test]
-fn an_unchanged_project_shows_no_window() {
+fn an_unchanged_project_shows_no_review() {
     let dir = scratch("quiet");
     let (root, _) = project_with_a_link(&dir, false);
     let mut h = harness(app_in(&dir));
@@ -119,6 +129,7 @@ fn an_unchanged_project_shows_no_window() {
     h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap()})).unwrap();
     step(&mut h, 3);
     assert!(h.query_by_label("Links to check").is_none());
+    assert_eq!(h.state().inspector_tab, 0, "the Inspector stays on the Scene tab");
     assert_ne!(h.state().status_message(), Some("1 link to check"));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -202,7 +213,7 @@ fn the_links_left_without_a_block_have_their_own_section_behind_a_button() {
     step(&mut h, 2);
     h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap(), "acceptExternal": true})).unwrap();
     step(&mut h, 3);
-    assert!(h.query_by_label("Links left without a block").is_none(), "nothing was asked: the window stays closed");
+    assert!(h.query_by_label("Links left without a block").is_none(), "nothing was asked: the review stays out of sight");
     h.get_by_label("1 link without a block").click();
     step(&mut h, 3);
     h.get_by_label("Links left without a block");
@@ -212,7 +223,7 @@ fn the_links_left_without_a_block_have_their_own_section_behind_a_button() {
 }
 
 #[test]
-fn the_window_and_the_status_bar_speak_french_with_a_thin_space_before_the_colon() {
+fn the_panel_and_the_status_bar_speak_french_with_a_thin_space_before_the_colon() {
     let dir = scratch("french");
     let (root, _) = project_with_a_link(&dir, false);
     let script = root.join("scripts/probe.fountain");
@@ -227,5 +238,28 @@ fn the_window_and_the_status_bar_speak_french_with_a_thin_space_before_the_colon
     h.get_by_label("Liens à vérifier");
     assert_eq!(h.get_all_by_label("Même bloc").count(), 2);
     h.get_by_label("Fiche de la bible\u{202f}: eyes: green · désigne la scène");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `STORYCRAFT_SHOTS=<folder> cargo test -p scriptcraft-ui-egui --test ui_links -- --ignored renders`
+#[test]
+#[ignore = "needs a GPU adapter; writes a PNG of the Inspector with a pending review"]
+fn renders_the_review_in_the_inspector() {
+    let out = PathBuf::from(std::env::var("STORYCRAFT_SHOTS").expect("set STORYCRAFT_SHOTS to an output folder"));
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = scratch("render");
+    let (root, _) = project_with_a_link(&dir, false);
+    let script = root.join("scripts/probe.fountain");
+    let text = std::fs::read_to_string(&script).unwrap();
+    std::fs::write(&script, text.replacen(&format!("{A1}\n\n"), &format!("{A1_EDITED}\n\n{A1}\n\n"), 1)).unwrap();
+
+    let mut h = harness_sized(app_speaking(&dir, Language::French), egui::vec2(1536.0, 960.0));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap(), "acceptExternal": true})).unwrap();
+    step(&mut h, 3);
+    h.get_by_label("OK").click();
+    h.state_mut().set_status("");
+    step(&mut h, 4);
+    h.render().expect("render").save(out.join("04-liens-a-verifier.png")).expect("save");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -240,6 +240,7 @@ fn renders_the_shell_screenshots() {
     std::fs::create_dir_all(&out).unwrap();
     let dir = scratch("render");
     let shot = |h: &mut Window, name: &str| {
+        h.state_mut().set_status("");
         step(h, 3);
         h.render().expect("render").save(out.join(name)).expect("save");
     };
@@ -250,6 +251,12 @@ fn renders_the_shell_screenshots() {
     h.state_mut().execute("ui.theme.light", json!({})).unwrap();
     h.state_mut().execute("ui.distractionFree", json!({})).unwrap();
     shot(&mut h, "03-sans-distraction.png");
+    h.state_mut().execute("ui.distractionFree", json!({})).unwrap();
+    h.state_mut().execute("ui.mode", json!({"mode": "plan"})).unwrap();
+    shot(&mut h, "06-plan.png");
+    h.state_mut().execute("ui.mode", json!({"mode": "bible"})).unwrap();
+    h.state_mut().inspector_tab = 1;
+    shot(&mut h, "07-bible-bientot.png");
     let mut small = play_window(&dir, Language::French, egui::vec2(1366.0, 768.0));
     small.state_mut().execute("ui.theme.light", json!({})).unwrap();
     shot(&mut small, "05-1366x768.png");

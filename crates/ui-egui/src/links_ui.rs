@@ -168,10 +168,24 @@ fn link_line(lang: Language, l: &Link) -> String {
 }
 
 fn links_block(ui: &mut Ui, lang: Language, links: &[Link]) {
-    ui.label(RichText::new(lang.text("Linked to it")).small().weak());
+    ui.label(RichText::new(lang.text("Linked to it")).size(11.0).weak());
     for l in links {
         ui.label(link_line(lang, l));
     }
+}
+
+/// One block of the review, framed as a card.
+fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let t = crate::theme::Tokens::get(ui.visuals().dark_mode);
+    egui::Frame::NONE
+        .fill(t.card)
+        .stroke(egui::Stroke::new(1.0, t.chrome_line))
+        .corner_radius(crate::theme::RADIUS)
+        .inner_margin(egui::Margin::same(8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        });
 }
 
 /// The review's content; the caller sends the command it returns.
@@ -181,34 +195,36 @@ fn content(ui: &mut Ui, lang: Language, view: &View) -> Option<Value> {
         RichText::new(lang.text(
             "The script changed outside StoryCraft. Each block below could be one of several paragraphs, and something in your project points at it.",
         ))
-        .small(),
+        .size(11.5),
     );
     for item in &view.pending {
-        ui.separator();
-        ui.label(RichText::new(lang.text("Earlier text")).small().weak());
-        match &item.old_text {
-            Some(t) => ui.label(short(t)),
-            None => ui.label(RichText::new(lang.text("The earlier text is not available.")).italics()),
-        };
-        for (id, candidate) in &item.candidates {
-            ui.add_space(4.0);
-            ui.label(RichText::new(lang.text("Text now")).small().weak());
-            ui.label(short(candidate));
-            if ui.button(lang.text("Same block")).on_hover_text(lang.text("Keep the old identifier: the links follow this paragraph")).clicked() {
-                command = Some(json!({"old": item.old, "same": true, "candidate": id}));
+        ui.add_space(6.0);
+        card(ui, |ui| {
+            ui.label(RichText::new(lang.text("Earlier text")).size(11.0).weak());
+            match &item.old_text {
+                Some(t) => ui.label(short(t)),
+                None => ui.label(RichText::new(lang.text("The earlier text is not available.")).italics()),
+            };
+            for (id, candidate) in &item.candidates {
+                ui.add_space(4.0);
+                ui.label(RichText::new(lang.text("Text now")).size(11.0).weak());
+                ui.label(short(candidate));
+                if ui.button(lang.text("Same block")).on_hover_text(lang.text("Keep the old identifier: the links follow this paragraph")).clicked() {
+                    command = Some(json!({"old": item.old, "same": true, "candidate": id}));
+                }
             }
-        }
-        ui.add_space(4.0);
-        links_block(ui, lang, &item.links);
-        if ui.button(lang.text("New block")).on_hover_text(lang.text("Give it a new identifier: the links are left without a block")).clicked() {
-            command = Some(json!({"old": item.old, "same": false}));
-        }
+            ui.add_space(4.0);
+            links_block(ui, lang, &item.links);
+            if ui.button(lang.text("New block")).on_hover_text(lang.text("Give it a new identifier: the links are left without a block")).clicked() {
+                command = Some(json!({"old": item.old, "same": false}));
+            }
+        });
     }
     if view.pending.is_empty() {
         ui.label(lang.text("Nothing is waiting for your answer."));
     }
     if view.resolved > 0 {
-        ui.label(RichText::new(lang.format("{n} confirmed", &[("n", view.resolved.to_string())])).small());
+        ui.label(RichText::new(lang.format("{n} confirmed", &[("n", view.resolved.to_string())])).size(11.5));
     }
     if view.others > 0 {
         ui.separator();
