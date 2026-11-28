@@ -63,6 +63,32 @@ impl Selection {
     }
 }
 
+/// One text draw call: position, font size and whether it uses the emoji fallback font.
+#[derive(Debug, PartialEq)]
+struct Draw<'a> {
+    x: f32,
+    y: f32,
+    size: f32,
+    emoji: bool,
+    text: &'a str,
+}
+
+/// Draw calls for `text` starting at `x`: every char on its own grid cell, each emoji scaled into one cell.
+fn draws(x: f32, baseline: f32, text: &str) -> Vec<Draw<'_>> {
+    scriptcraft_fonts::plan(text)
+        .into_iter()
+        .filter(|it| it.emoji || !it.text.trim().is_empty())
+        .map(|it| {
+            let cx = x + it.col as f32 * CHAR_W;
+            let Some(c) = it.text.chars().next().filter(|_| it.emoji) else {
+                return Draw { x: cx, y: baseline, size: FONT_SIZE, emoji: false, text: it.text };
+            };
+            let fit = scriptcraft_fonts::emoji_fit(c, CHAR_W, FONT_SIZE);
+            Draw { x: cx + fit.dx, y: baseline - fit.up, size: fit.size, emoji: true, text: it.text }
+        })
+        .collect()
+}
+
 /// Export an existing layout of `script`.
 pub fn export_layout(script: &Script, l: &Layout) -> Result<Vec<u8>, PdfError> {
     export_pages(script, l, &(0..l.pages.len()).collect::<Vec<_>>())
@@ -101,13 +127,9 @@ pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<
         for line in &page.lines {
             for (col, text, st) in line.segments() {
                 let x = line.x + col as f32 * CHAR_W;
-                if !text.trim().is_empty() {
-                    let mut rx = x;
-                    for (kind, run) in scriptcraft_fonts::runs(text) {
-                        let f = if kind == scriptcraft_fonts::Fallback::Emoji { emoji.clone() } else { face(st) };
-                        surface.draw_text(Point::from_xy(rx, line.baseline()), f, FONT_SIZE, run, false, TextDirection::Auto);
-                        rx += run.chars().count() as f32 * CHAR_W;
-                    }
+                for d in draws(x, line.baseline(), text) {
+                    let f = if d.emoji { emoji.clone() } else { face(st) };
+                    surface.draw_text(Point::from_xy(d.x, d.y), f, d.size, d.text, false, TextDirection::Auto);
                 }
                 if st.underline {
                     let w = text.chars().count() as f32 * CHAR_W;
@@ -123,11 +145,9 @@ pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<
             }
             if !line.suffix.trim().is_empty() {
                 let x = line.x + line.text.chars().count() as f32 * CHAR_W;
-                let mut rx = x;
-                for (kind, run) in scriptcraft_fonts::runs(&line.suffix) {
-                    let f = if kind == scriptcraft_fonts::Fallback::Emoji { emoji.clone() } else { face(Style::PLAIN) };
-                    surface.draw_text(Point::from_xy(rx, line.baseline()), f, FONT_SIZE, run, false, TextDirection::Auto);
-                    rx += run.chars().count() as f32 * CHAR_W;
+                for d in draws(x, line.baseline(), &line.suffix) {
+                    let f = if d.emoji { emoji.clone() } else { face(Style::PLAIN) };
+                    surface.draw_text(Point::from_xy(d.x, d.y), f, d.size, d.text, false, TextDirection::Auto);
                 }
             }
         }
@@ -172,6 +192,25 @@ mod tests {
         let plain = Script::from_paras(vec![Para::new(Element::Action, "Cut to now")]).unwrap();
         assert!(has(&export(&emoji).unwrap(), b"NotoEmoji"));
         assert!(!has(&export(&plain).unwrap(), b"NotoEmoji"));
+    }
+
+    #[test]
+    fn text_after_emoji_stays_on_the_grid_and_emoji_fit_one_cell() {
+        let text = "\u{1F600}".repeat(6) + " x";
+        let d = draws(100.0, 50.0, &text);
+        assert_eq!(d.len(), 7);
+        // " x" starts after exactly six cells, and its x is the grid position of the x char.
+        assert_eq!(d[6].text, " x");
+        assert_eq!(d[6].x, 100.0 + 6.0 * CHAR_W);
+        for (i, e) in d[..6].iter().enumerate() {
+            assert!(e.emoji && e.size < FONT_SIZE);
+            assert!((e.x - (100.0 + i as f32 * CHAR_W)).abs() < 0.01);
+            assert!(e.y < 50.0, "emoji is lifted to the line body");
+        }
+        assert_eq!(d[0].size, scriptcraft_fonts::emoji_fit('\u{1F600}', CHAR_W, FONT_SIZE).size);
+        // ZWJ and VS16 take a cell and draw nothing.
+        let j = draws(0.0, 0.0, "\u{2764}\u{FE0F}b");
+        assert_eq!(j.iter().map(|d| (d.text, d.x)).collect::<Vec<_>>(), [("\u{2764}", j[0].x), ("b", 2.0 * CHAR_W)]);
     }
 
     #[test]
