@@ -25,6 +25,6 @@ pub use model::{
 };
 pub use ops::{EntryKind, HumanConfirmation};
 pub use query::{CastMember, Contradiction, DanglingSceneRef, SceneAppearance, SceneCast};
-pub use rename::{Occurrence, OccurrenceKind, RenamePlan, RenamePreview, RenameRequest, Suspicion, TextEdit, apply_text_edits};
+pub use rename::{Occurrence, OccurrenceKind, RenamePlan, RenamePreview, RenameRequest, SkippedSheet, Suspicion, TextEdit, apply_text_edits};
 pub use script::{scene_index_of, scene_ref_of};
 pub use state::Bible;

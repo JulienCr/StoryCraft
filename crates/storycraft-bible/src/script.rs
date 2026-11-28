@@ -1,6 +1,7 @@
 //! Reading a `scriptcraft_doc::Script` for the bible: scenes, cues and name mentions.
 
 use scriptcraft_doc::{Element, Script};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::model::SceneRef;
 
@@ -51,18 +52,31 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || ('\u{300}'..='\u{36f}').contains(&c)
 }
 
-/// Whole-word, case-insensitive hits of `needle` in `text`, as byte ranges.
+/// The NFC characters of `text`, each with the byte range of the original cluster (a base character and
+/// its combining marks) it came from, so a match can be mapped back to the text as written.
+fn nfc_chars(text: &str) -> Vec<(char, usize, usize)> {
+    let mut clusters: Vec<(usize, usize)> = Vec::new();
+    for (i, c) in text.char_indices() {
+        match clusters.last_mut() {
+            Some(last) if ('\u{300}'..='\u{36f}').contains(&c) => last.1 = i + c.len_utf8(),
+            _ => clusters.push((i, i + c.len_utf8())),
+        }
+    }
+    clusters.into_iter().flat_map(|(s, e)| text[s..e].nfc().map(move |c| (c, s, e))).collect()
+}
+
+/// Whole-word, case-insensitive, normalization-insensitive hits of `needle` in `text`, as byte ranges of `text`.
 pub(crate) fn find_words(text: &str, needle: &str) -> Vec<(usize, usize)> {
-    let wanted: Vec<String> = needle.chars().map(lower).collect();
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let wanted: Vec<String> = needle.nfc().map(lower).collect();
+    let chars = nfc_chars(text);
     let mut hits = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         let end_ix = i + wanted.len();
-        let same = !wanted.is_empty() && end_ix <= chars.len() && chars[i..end_ix].iter().zip(&wanted).all(|((_, c), w)| lower(*c) == *w);
-        let bounded = same && !(i > 0 && is_word(chars[i - 1].1)) && !chars.get(end_ix).is_some_and(|(_, c)| is_word(*c));
+        let same = !wanted.is_empty() && end_ix <= chars.len() && chars[i..end_ix].iter().zip(&wanted).all(|((c, ..), w)| lower(*c) == *w);
+        let bounded = same && !(i > 0 && is_word(chars[i - 1].0)) && !chars.get(end_ix).is_some_and(|(c, ..)| is_word(*c));
         if bounded {
-            hits.push((chars[i].0, chars.get(end_ix).map_or(text.len(), |(b, _)| *b)));
+            hits.push((chars[i].1, chars[end_ix - 1].2));
             i = end_ix;
         } else {
             i += 1;

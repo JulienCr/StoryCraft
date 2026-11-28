@@ -469,3 +469,60 @@ fn an_unmerge_leaves_a_relation_end_that_now_points_elsewhere() {
     assert_eq!(later.relation("r-1").unwrap().from, EntityRef::character("c-marc"));
     assert_eq!(later.relation("r-2").unwrap().to, EntityRef::character("c-marc"));
 }
+
+#[test]
+fn a_mention_written_in_another_normalization_form_is_renamed_at_its_own_byte_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = Bible::empty();
+    let patches = bible.create_character(character("c-zoe", "Zo\u{e9}")).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let decomposed = "Zoe\u{301} sourit. Puis ZOE\u{301}, et Zo\u{e9} aussi, mais pas Zoe.";
+    let s = script(&[(Element::SceneHeading, "INT. CAFE - JOUR"), (Element::Action, decomposed)]);
+
+    let plan = bible.plan_rename("c-zoe", &s, &RenameRequest { new_name: "Lea".into(), ..Default::default() }).unwrap();
+    let hits: Vec<&str> = plan.preview.occurrences.iter().map(|o| o.text.as_str()).collect();
+    assert_eq!(hits, ["Zoe\u{301}", "ZOE\u{301}", "Zo\u{e9}"], "the bare ASCII word is another name");
+
+    let mut renamed = s.clone();
+    apply_text_edits(&mut renamed, &plan.edits).unwrap();
+    assert_eq!(renamed.paras[1].text, "Lea sourit. Puis LEA, et Lea aussi, mais pas Zoe.");
+}
+
+#[test]
+fn an_episode_sheet_that_inherited_the_name_follows_the_rename_and_keeps_its_own_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.override_character("c-clara", "ep2", "c-clara-ep2", |c| c.description = "Cheffe de service".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+
+    let req = RenameRequest { new_name: "Claire".into(), keep_old_as_alias: true, ..Default::default() };
+    let plan = bible.plan_rename("c-clara", &script(&[]), &req).unwrap();
+    assert!(plan.skipped_sheets.is_empty());
+    commit(&mut p, &mut bible, plan.patches);
+
+    let sheet = bible.character("c-clara-ep2").unwrap();
+    assert_eq!(sheet.name, "Claire");
+    assert_eq!(sheet.description, "Cheffe de service", "the episode's own values stay");
+    assert!(sheet.aliases.iter().any(|a| a == "Clara"), "the kept old name reaches the sheet too");
+    assert_eq!(bible.effective_character("c-clara", Some("ep2")).unwrap().name, "Claire");
+    assert_eq!(bible.character("c-clara").unwrap().name, "Claire", "the shared sheet is renamed as before");
+}
+
+#[test]
+fn an_episode_sheet_with_its_own_name_is_reported_and_left_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.override_character("c-clara", "ep2", "c-clara-ep2", |c| c.name = "Clarita".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+
+    let plan = bible.plan_rename("c-clara", &script(&[]), &RenameRequest { new_name: "Claire".into(), ..Default::default() }).unwrap();
+    assert_eq!(plan.skipped_sheets.len(), 1);
+    assert_eq!((plan.skipped_sheets[0].sheet_id.as_str(), plan.skipped_sheets[0].scope.as_str()), ("c-clara-ep2", "ep2"));
+    assert_eq!(plan.skipped_sheets[0].name, "Clarita");
+    commit(&mut p, &mut bible, plan.patches);
+    assert_eq!(bible.character("c-clara-ep2").unwrap().name, "Clarita", "an explicit override is never rewritten");
+    assert_eq!(bible.character("c-clara").unwrap().name, "Claire");
+}
