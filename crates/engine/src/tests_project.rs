@@ -2088,3 +2088,145 @@ fn a_text_only_autosave_restore_keeps_the_stored_theatre_style_and_brings_back_a
     assert_eq!(unsaved.script.settings.theatre, Some(scriptcraft_doc::TheatreStyle::Stacked), "the unsaved layout comes back");
     assert_eq!(unsaved.script.settings.page.paper, scriptcraft_doc::Paper::A4);
 }
+
+/// Changes one setting of each kind a project used to lose: an element format, page setup, numbering, MORE/CONT'D, revision mode, tracking.
+fn customise_settings(s: &mut Session) {
+    run(s, "settings.element", json!({"element": "action", "left": 2.0, "right": 7.0, "before": 2}));
+    run(s, "page.set", json!({"paper": "a4", "footer": {"center": "{title}"}, "headerFirstPage": true}));
+    run(s, "settings.set", json!({"sceneNumbers": true, "moreContd": false, "titlePage": false}));
+    run(s, "revision.mode", json!({"on": true, "set": "Pink"}));
+    run(s, "track.toggle", json!({"on": true}));
+}
+
+fn settings_row_of(s: &Session) -> Value {
+    link(s).side_row(crate::project_file::T_DOC_SETTINGS, &link(s).doc_id()).unwrap().expect("the settings row")
+}
+
+#[test]
+fn a_projects_settings_survive_save_close_and_reopen() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    customise_settings(&mut s);
+    run(&mut s, "file.save", json!({}));
+    assert!(s.pending.is_none() && !s.dirty);
+    let want = s.script.settings.clone();
+    run(&mut s, "project.close", json!({}));
+    let t = reopen(d.path(), &root);
+    assert_eq!(t.script.settings.page, want.page, "page setup");
+    assert_eq!(t.script.settings.elements, want.elements, "element formats");
+    assert!(t.script.settings.show_scene_numbers && !t.script.settings.more_contd && !t.script.settings.title_page);
+    assert!(t.script.settings.revision.tracking && t.script.settings.track.on);
+    assert_eq!(t.script.settings, want, "every setting comes back");
+    assert!(!t.dirty, "reading the stored settings is not an edit");
+}
+
+#[test]
+fn the_settings_row_holds_only_what_differs_from_the_defaults() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, _root) = project_from(d.path(), &file);
+    run(&mut s, "page.set", json!({"paper": "a4"}));
+    run(&mut s, "file.save", json!({}));
+    let stored = settings_row_of(&s)["settings"].clone();
+    let mut keys: Vec<&str> = stored.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["page", "v"], "{stored}");
+    run(&mut s, "settings.element", json!({"element": "dialogue", "left": 2.0}));
+    run(&mut s, "file.save", json!({}));
+    let elements = settings_row_of(&s)["settings"]["elements"].clone();
+    assert_eq!(elements.as_object().unwrap().keys().collect::<Vec<_>>(), ["dialogue"], "one element, not all eight");
+}
+
+#[test]
+fn a_row_written_before_settings_were_stored_still_loads() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(settings_row_of(&s), json!({"spellLang": "en"}), "the old row shape is unchanged when nothing else differs");
+    run(&mut s, "project.close", json!({}));
+    let t = reopen(d.path(), &root);
+    assert_eq!(t.script.settings.spell_lang, "en");
+    assert_eq!(t.script.settings.page, scriptcraft_doc::Settings::default().page);
+}
+
+#[test]
+fn undoing_a_settings_change_saves_the_previous_value() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    run(&mut s, "page.set", json!({"paper": "a4"}));
+    run(&mut s, "settings.element", json!({"element": "action", "left": 2.0}));
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "settings.element", json!({"element": "action", "left": 3.0}));
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    let t = reopen(d.path(), &root);
+    assert_eq!(t.script.settings.elements.get(scriptcraft_doc::Element::Action).left, 2.0, "the undone change is not stored");
+    assert_eq!(t.script.settings.page.paper, scriptcraft_doc::Paper::A4);
+}
+
+fn text_only_settings_restore(unsaved: bool) -> (Session, tempfile::TempDir) {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    run(&mut s, "page.set", json!({"paper": "a4"}));
+    run(&mut s, "settings.element", json!({"element": "action", "left": 2.0}));
+    run(&mut s, "file.save", json!({}));
+    if unsaved {
+        run(&mut s, "settings.set", json!({"moreContd": false}));
+    }
+    link(&s).with_project(|p| {
+        let mut limits = p.limits();
+        limits.max_text_bytes = 500;
+        p.set_limits(limits);
+    });
+    type_at(&mut s, 1, " UNSAVED");
+    assert_eq!(run(&mut s, "project.autosave", json!({}))["scriptBytes"], 0, "the script is too large: only the text is kept");
+    drop(s);
+    let mut s = reopen(d.path(), &root);
+    assert_eq!(run(&mut s, "project.restoreAutosave", json!({}))["exactScript"], false);
+    (s, d)
+}
+
+#[test]
+fn a_text_only_autosave_restore_keeps_the_stored_settings_and_brings_back_unsaved_ones() {
+    let (kept, _d) = text_only_settings_restore(false);
+    assert_eq!(kept.script.settings.page.paper, scriptcraft_doc::Paper::A4);
+    assert_eq!(kept.script.settings.elements.get(scriptcraft_doc::Element::Action).left, 2.0);
+    assert!(kept.script.settings.more_contd);
+    let (unsaved, _e) = text_only_settings_restore(true);
+    assert!(!unsaved.script.settings.more_contd, "the unsaved option comes back");
+    assert_eq!(unsaved.script.settings.page.paper, scriptcraft_doc::Paper::A4);
+}
+
+#[test]
+fn a_project_made_from_a_customised_script_keeps_its_settings_without_a_native_prompt() {
+    let d = dir();
+    let file = write_story(d.path());
+    let mut s = standalone(d.path(), &file);
+    customise_settings(&mut s);
+    let want = s.script.settings.clone();
+    let root = d.path().join("Story.storycraft");
+    run(&mut s, "project.create", json!({"path": root.to_str().unwrap()}));
+    run(&mut s, "project.close", json!({}));
+    assert_eq!(reopen(d.path(), &root).script.settings, want);
+}
+
+#[test]
+fn a_reload_after_the_file_changed_on_disk_keeps_the_stored_settings() {
+    let d = dir();
+    let (mut s, _, _) = diverged_session_after(d.path(), "Written by someone else.\n\nAnd a second block.\n", |s| {
+        run(s, "page.set", json!({"paper": "a4"}));
+        run(s, "settings.element", json!({"element": "action", "left": 2.0}));
+        run(s, "file.save", json!({}));
+    });
+    let want = s.script.settings.clone();
+    run(&mut s, "file.save", json!({"keepDiskFile": true}));
+    assert!(s.script.paras[0].text.starts_with("Written by someone else"), "it is the disk text");
+    assert_eq!(s.script.settings.page, want.page);
+    assert_eq!(s.script.settings.elements, want.elements);
+}
