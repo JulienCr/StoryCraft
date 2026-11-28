@@ -240,7 +240,7 @@ fn an_anchor_whose_range_does_not_hold_the_expected_text_is_refused_not_applied(
     let req = request_from(&d, |b| b.target("b1").expect("b1"));
     let report = validate(&req, &rewrite_of("Je suis là", "Je reste là", "Je suis"), &info(Locality::Remote)).expect("validated");
     let mut proposal = report.accepted[0].clone();
-    let emoji = d.block("b1").map(|b| b.text.find('🎭')).flatten().expect("emoji");
+    let emoji = d.block("b1").and_then(|b| b.text.find('🎭')).expect("emoji");
     for (start, end) in [(emoji + 1, emoji + 2), (0, 5), (1_000, 1_010)] {
         if let ProposalBody::Rewrite(anchor) = &mut proposal.body {
             (anchor.start_byte, anchor.end_byte) = (start, end);

@@ -158,7 +158,13 @@ fn budget_caps_refuse_before_sending_and_count_what_was_sent() {
     g.set_budget(Some(Budget::new(estimate, 10, estimate + estimate - 1)));
     assert!(run(&g, &p, &req).is_ok());
     assert!(matches!(run(&g, &p, &req), Err(GatewayError::Budget(BudgetError::DailyTokens { .. }))));
-    assert_eq!(p.calls(), 3, "refused requests never called the provider");
+
+    let g = gateway_with_consent();
+    g.set_budget(Some(Budget::new(estimate, 10, estimate + estimate)));
+    assert!(run(&g, &p, &req).is_ok());
+    assert!(run(&g, &p, &req).is_ok(), "exactly at the daily token cap is allowed");
+    assert!(matches!(run(&g, &p, &req), Err(GatewayError::Budget(BudgetError::DailyTokens { .. }))));
+    assert_eq!(p.calls(), 5, "refused requests never called the provider");
 }
 
 #[test]
