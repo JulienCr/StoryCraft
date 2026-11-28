@@ -181,19 +181,10 @@ pub(super) fn open_script(project: &Project, doc_id: &str, doc: &SourceDoc, rows
             Some(kept) => (RetireReason::MergedInto, "external_merged", json!({"into": kept.to_string()})),
             None => (RetireReason::Deleted, "external_unmatched", Value::Null),
         };
-        retire.insert(
-            old.to_string(),
-            Retire { reason, merged_into: into.map(|k| k.to_string()), event, detail },
-        );
+        retire.insert(old.to_string(), Retire { reason, merged_into: into.map(|k| k.to_string()), event, detail });
         let links = links_of(&old.to_string(), LinkVia::Block);
         if !links.is_empty() {
-            review.gone.push(GoneBlock {
-                old,
-                why: if into.is_some() { Gone::Merged } else { Gone::Deleted },
-                into,
-                old_text: text_of(&old),
-                links,
-            });
+            review.gone.push(GoneBlock { old, why: if into.is_some() { Gone::Merged } else { Gone::Deleted }, into, old_text: text_of(&old), links });
         }
     }
     Opened { script, stamp, review, retire, problems }
@@ -239,7 +230,15 @@ fn tombstone_of(t: &StoredTombstone) -> Option<Tombstone> {
         (RetireReason::Ambiguous, _) => Retirement::Ambiguous,
         _ => Retirement::Deleted,
     };
-    Some(Tombstone { id: t.block_id.parse().ok()?, fingerprint: Fingerprint::parse(&t.last_fingerprint)?, reason, prev: None, next: None, text_len: 0, seq: 0 })
+    Some(Tombstone {
+        id: t.block_id.parse().ok()?,
+        fingerprint: Fingerprint::parse(&t.last_fingerprint)?,
+        reason,
+        prev: None,
+        next: None,
+        text_len: 0,
+        seq: 0,
+    })
 }
 
 /// The answers "this is the same block" the author gave earlier.
@@ -360,18 +359,20 @@ impl Review {
     /// The review as the commands and the window show it. `decision` reads the author's current answer.
     pub(super) fn to_json(&self, script: &Script, decision: &dyn Fn(&BlockId) -> Option<Decision>) -> Value {
         let (mut pending, mut resolved, mut dangling, mut others) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
-        let dangle = |old: &BlockId, why: &str, into: Option<BlockId>, old_text: &Option<String>, links: &[LinkRef]| {
-            json!({"old": old.to_string(), "why": why, "into": into.map(|i| i.to_string()), "oldText": old_text, "links": links})
-        };
+        let dangle = |old: &BlockId, why: &str, into: Option<BlockId>, old_text: &Option<String>, links: &[LinkRef]| json!({"old": old.to_string(), "why": why, "into": into.map(|i| i.to_string()), "oldText": old_text, "links": links});
         for item in &self.items {
             let answer = decision(&item.old);
             match answer {
-                Some(d) if d.same && script.paras.iter().any(|p| p.id == Some(item.old)) => resolved.push(json!({"old": item.old.to_string(), "decision": "same"})),
+                Some(d) if d.same && script.paras.iter().any(|p| p.id == Some(item.old)) => {
+                    resolved.push(json!({"old": item.old.to_string(), "decision": "same"}))
+                }
                 Some(d) if d.fingerprints.iter().any(|f| item.fingerprints.contains(f)) => {
-                    if item.links.is_empty() {
+                    // Only a row that holds the block's own id dangles; a scene id still points at its scene.
+                    let own: Vec<LinkRef> = item.links.iter().filter(|l| l.via == LinkVia::Block).cloned().collect();
+                    if own.is_empty() {
                         others += 1;
                     } else {
-                        dangling.push(dangle(&item.old, "newBlock", None, &item.old_text, &item.links));
+                        dangling.push(dangle(&item.old, "newBlock", None, &item.old_text, &own));
                     }
                 }
                 _ => {

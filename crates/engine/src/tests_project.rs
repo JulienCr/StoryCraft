@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use scriptcraft_doc::{BlockId, Pos, Script};
 use serde_json::{Value, json};
+use storycraft_identity::Fingerprint;
 use storycraft_project::{Fault, FaultMode, OpenOptions, Project, SideClass, Step};
 
 use crate::fountain_file::Pending;
@@ -834,4 +835,362 @@ fn an_autosave_restores_revision_marks_and_every_id_after_edits_too() {
     run(&mut s, "project.restoreAutosave", json!({}));
     assert_eq!(s.script, before);
     assert_eq!(ids(&s.script), ids(&before));
+}
+
+// ---- SC-005b: reconciling block identity when the script changed outside StoryCraft ----
+
+const A1: &str = "Clara coupe des oignons sous la lumière crue du néon, sans lever les yeux.";
+const A1_EDITED: &str = "Clara coupe des oignons sous la lumière crue du néon blafard, sans lever les yeux.";
+const A2: &str = "Marc range les assiettes une par une, en comptant les fêlures de la faïence.";
+const A2_EDITED: &str = "Marc range les assiettes une par une, en comptant les fêlures de la faïence blanche.";
+const A3: &str = "Un chien aboie quelque part dehors pendant que la pluie tombe sur les toits.";
+const D1: &str = "Tu viens ? On t'attend depuis une heure déjà.";
+
+/// Three scenes of 6, 4 and 4 blocks; the first dialogue carries a note.
+fn probe_text() -> String {
+    format!(
+        "INT. CUISINE - JOUR\n\n{A1}\n\nCLARA\n{D1} [[check the timing]]\n\nMARC\nOui, j'arrive dans une minute.\n\n\
+         INT. SALON - JOUR\n\n{A2}\n\nMARC\nTu as vu l'heure qu'il est ?\n\n\
+         INT. CAVE - JOUR\n\n{A3}\n\nCLARA\nPersonne ne répond ici.\n"
+    )
+}
+
+/// A closed project over `probe_text()` with a bible fact on the first scene and one on the last.
+struct Probe {
+    root: PathBuf,
+    ids: Vec<BlockId>,
+    doc: String,
+}
+
+fn fact(id: &str, scene: BlockId) -> Value {
+    json!({"table": "bible_fact", "id": id, "expect": null, "value": {"id": id, "subject": {"kind": "character", "id": "clara"},
+        "predicate": "eyes", "value": "green", "source": {"scene": scene.to_string()}}})
+}
+
+fn probe_project(dir: &Path) -> Probe {
+    let file = dir.join("probe.fountain");
+    std::fs::write(&file, probe_text()).unwrap();
+    let (mut s, root) = project_from(dir, &file);
+    let ids = ids(&s.script);
+    assert_eq!(ids.len(), 14);
+    run(&mut s, "project.applyPatches", json!({"patches": [fact("f-1", ids[0]), fact("f-2", ids[10])]}));
+    run(&mut s, "file.save", json!({}));
+    let doc = link(&s).doc_id();
+    run(&mut s, "project.close", json!({}));
+    Probe { root, ids, doc }
+}
+
+fn edit_script(root: &Path, f: impl FnOnce(String) -> String) {
+    let path = root.join("scripts/probe.fountain");
+    let before = std::fs::read_to_string(&path).unwrap();
+    let after = f(before.clone());
+    assert_ne!(before, after, "the edit changed nothing");
+    std::fs::write(&path, after).unwrap();
+}
+
+fn open_changed(dir: &Path, root: &Path) -> Session {
+    open_project(dir, root, json!({"acceptExternal": true})).unwrap_or_else(|b| panic!("open: {}", b.1))
+}
+
+fn review(s: &mut Session) -> Value {
+    run(s, "project.identityReview", json!({}))
+}
+
+fn count(v: &Value, key: &str) -> usize {
+    v["counts"][key].as_u64().unwrap() as usize
+}
+
+fn items(v: &Value, key: &str) -> Vec<Value> {
+    v[key].as_array().unwrap().clone()
+}
+
+#[test]
+fn an_outside_edit_never_moves_an_id_onto_a_look_alike_and_unchanged_blocks_keep_theirs() {
+    let d = dir();
+    let p = probe_project(d.path());
+    let reworded = D1.replace("une heure déjà", "une heure et demie déjà");
+    edit_script(&p.root, |t| {
+        t.replace(D1, &reworded).replacen("INT. SALON - JOUR", "Une ligne toute neuve s'intercale ici.\n\nINT. SALON - JOUR", 1)
+    });
+    let mut s = open_changed(d.path(), &p.root);
+    let now = ids(&s.script);
+    assert_eq!(now.len(), 15);
+
+    // Every unchanged block keeps its id, on both sides of the inserted line.
+    for old in (0..14).filter(|&i| i != 3) {
+        let new = if old < 6 { old } else { old + 1 };
+        assert_eq!(now[new], p.ids[old], "block {old} (now {new}) lost its id");
+    }
+    assert!(!p.ids.contains(&now[6]), "the inserted line is a new block");
+    // The reworded line keeps its id or waits for the author: no other block ever takes it.
+    let r = review(&mut s);
+    let waiting = items(&r, "pending").iter().any(|i| i["old"] == p.ids[3].to_string());
+    assert!(now[3] == p.ids[3] || waiting, "the reworded line has neither its id nor a place in the review: {r}");
+    assert_eq!(
+        now.iter().filter(|id| **id == p.ids[3]).count(),
+        usize::from(now[3] == p.ids[3]),
+        "the id of the reworded line sits on another block"
+    );
+    assert_eq!(s.script.paras[3].notes.len(), 1, "the note still hangs on its line");
+    assert!(link(&s).take_notes().iter().any(|n| n.contains("changed outside StoryCraft")));
+}
+
+#[test]
+fn a_verbatim_duplicate_pasted_elsewhere_does_not_take_the_original_id() {
+    let d = dir();
+    let p = probe_project(d.path());
+    edit_script(&p.root, |t| t.replacen(&format!("{A3}\n\n"), &format!("{A3}\n\n{A2}\n\n"), 1));
+    let s = open_changed(d.path(), &p.root);
+    let now = ids(&s.script);
+    assert_eq!(now.len(), 15);
+    let copy = now.iter().position(|id| !p.ids.contains(id)).expect("the copy is a new block");
+    assert_eq!(s.script.paras[copy].text, A2);
+    assert_eq!(copy, 12);
+    assert_eq!(now[7], p.ids[7], "the original keeps its id");
+    assert_eq!(now.iter().filter(|id| **id == p.ids[7]).count(), 1);
+}
+
+#[test]
+fn a_block_deleted_outside_is_retired_as_deleted_and_the_links_that_hung_on_it_are_listed() {
+    let d = dir();
+    let p = probe_project(d.path());
+    edit_script(&p.root, |t| t.split("INT. CAVE - JOUR").next().unwrap().to_string());
+    let mut s = open_changed(d.path(), &p.root);
+    assert_eq!(s.script.paras.len(), 10);
+    let r = review(&mut s);
+    let dangling = items(&r, "dangling");
+    let gone = dangling.iter().find(|g| g["old"] == p.ids[10].to_string()).unwrap_or_else(|| panic!("the deleted scene is not listed: {r}"));
+    assert_eq!(
+        (gone["why"].as_str(), gone["links"][0]["row"].as_str(), gone["links"][0]["table"].as_str()),
+        (Some("deleted"), Some("f-2"), Some("bible_fact"))
+    );
+    assert!(dangling.iter().all(|g| g["links"].as_array().unwrap().iter().all(|l| l["row"] != "f-1")), "the first scene is still there");
+
+    run(&mut s, "file.save", json!({}));
+    let st = store(&p.root);
+    let t = st.tombstone(&p.ids[10].to_string()).unwrap().expect("the heading is retired");
+    assert_eq!(t.reason, storycraft_project::RetireReason::Deleted);
+    assert!(
+        st.identity_events(&p.doc).unwrap().iter().any(|e| e.kind == "external_unmatched" && e.block_id.as_deref() == Some(&p.ids[10].to_string()))
+    );
+    let recorded = st.side_rows("identity_review").unwrap();
+    assert!(recorded.iter().any(|(_, v)| v["kind"] == "deleted" && v["old"] == p.ids[10].to_string()), "{recorded:?}");
+    assert!(recorded.iter().all(|(id, _)| id.starts_with("2:")), "the rows name the revision the file diverged from: {recorded:?}");
+}
+
+/// CUISINE with its first action edited and a verbatim copy of the original next to it.
+fn edit_into_twins(root: &Path) {
+    edit_script(root, |t| t.replacen(&format!("{A1}\n\n"), &format!("{A1_EDITED}\n\n{A1}\n\n"), 1));
+}
+
+#[test]
+fn an_ambiguity_that_carries_a_link_is_listed_with_its_text_and_its_links_and_assigns_no_old_id() {
+    let d = dir();
+    let p = probe_project(d.path());
+    edit_into_twins(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
+    let now = ids(&s.script);
+    assert!(now[1] != p.ids[1] && now[2] != p.ids[1], "neither twin silently takes the old id");
+    let r = review(&mut s);
+    let pending = items(&r, "pending");
+    assert_eq!(pending.len(), 1, "{r}");
+    let item = &pending[0];
+    assert_eq!(item["old"], p.ids[1].to_string());
+    assert_eq!(item["oldText"], A1, "the copy of the last saved version gives the old text");
+    assert_eq!(item["candidates"].as_array().unwrap().len(), 2);
+    assert_eq!(item["candidates"][0]["text"], A1_EDITED);
+    let l = &item["links"][0];
+    assert_eq!(
+        (l["table"].as_str(), l["row"].as_str(), l["via"].as_str(), l["label"].as_str()),
+        (Some("bible_fact"), Some("f-1"), Some("scene"), Some("eyes: green"))
+    );
+    assert_eq!((count(&r, "pending"), count(&r, "others")), (1, 0));
+}
+
+#[test]
+fn an_ambiguity_that_carries_no_link_is_counted_and_not_listed() {
+    let d = dir();
+    let p = probe_project(d.path());
+    edit_script(&p.root, |t| t.replacen(&format!("{A2}\n\n"), &format!("{A2_EDITED}\n\n{A2}\n\n"), 1));
+    let mut s = open_changed(d.path(), &p.root);
+    let r = review(&mut s);
+    assert!(items(&r, "pending").is_empty(), "{r}");
+    assert_eq!((count(&r, "pending"), count(&r, "others")), (0, 1));
+    assert!(!ids(&s.script).contains(&p.ids[7]), "it simply received a new id");
+}
+
+#[test]
+fn confirming_the_same_block_keeps_the_old_id_is_one_undo_step_and_survives_the_save() {
+    let d = dir();
+    let p = probe_project(d.path());
+    edit_into_twins(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
+    let minted = s.script.paras[1].id.unwrap();
+    let events = s.identity_events().len();
+    let old = p.ids[1];
+    let answer = json!({"old": old.to_string(), "same": true, "candidate": minted.to_string()});
+
+    run(&mut s, "project.confirmBlock", answer.clone());
+    assert_eq!(s.script.paras[1].id, Some(old), "the id changed in the session at once");
+    assert_eq!(link(&s).pending_patches().len(), 1);
+    let r = review(&mut s);
+    assert_eq!((count(&r, "pending"), count(&r, "resolved")), (0, 1));
+    assert!(s.dirty);
+    let attention: Vec<_> = s.identity_events()[events..].iter().filter(|e| e.kind.needs_attention()).collect();
+    assert!(attention.is_empty(), "the registry took the id without a complaint: {attention:?}");
+
+    assert!(s.undo(), "one step undoes it");
+    assert_eq!(s.script.paras[1].id, Some(minted), "the id goes back to the one minted at open");
+    assert!(link(&s).pending_patches().is_empty(), "no answer is left to save");
+    assert_eq!(link(&s).side_row("identity_correspondence", &old.to_string()).unwrap(), None);
+    assert_eq!(count(&review(&mut s), "pending"), 1);
+    assert!(s.redo());
+    assert_eq!(s.script.paras[1].id, Some(old));
+
+    run(&mut s, "file.save", json!({}));
+    let saved = ids(&s.script);
+    let st = store(&p.root);
+    let row = st.side_row("identity_correspondence", &old.to_string()).unwrap().expect("the answer is persisted with the save");
+    assert_eq!((row["decision"].as_str(), row["fingerprint"].as_str()), (Some("same"), Some(Fingerprint::of(A1_EDITED).as_str())));
+    let rows = st.doc_state(&p.doc).unwrap().rows;
+    assert_eq!(rows.iter().filter(|r| r.block_id == old.to_string()).count(), 1);
+    assert!(st.tombstone(&old.to_string()).unwrap().is_none(), "the old id was never retired");
+    assert!(st.side_rows("identity_review").unwrap().iter().any(|(_, v)| v["kind"] == "ambiguous" && v["old"] == old.to_string()));
+    drop(st);
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+
+    let mut again = reopen(d.path(), &p.root);
+    assert_eq!(ids(&again.script), saved);
+    let r = review(&mut again);
+    assert_eq!((count(&r, "pending"), count(&r, "others")), (0, 0));
+}
+
+#[test]
+fn an_answer_not_saved_yet_comes_back_with_the_autosave_after_a_crash() {
+    let d = dir();
+    let p = probe_project(d.path());
+    edit_into_twins(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
+    let minted = s.script.paras[1].id.unwrap();
+    run(&mut s, "project.confirmBlock", json!({"old": p.ids[1].to_string(), "same": true, "candidate": minted.to_string()}));
+    run(&mut s, "project.autosave", json!({}));
+    drop(s);
+
+    let mut s = reopen(d.path(), &p.root);
+    assert_eq!(count(&review(&mut s), "pending"), 1, "the file still differs from the saved blocks: the question is asked again");
+    run(&mut s, "project.restoreAutosave", json!({}));
+    assert_eq!(s.script.paras[1].id, Some(p.ids[1]), "the autosave brings the answer back");
+    let r = review(&mut s);
+    assert_eq!((count(&r, "pending"), count(&r, "resolved")), (0, 1), "{r}");
+    run(&mut s, "file.save", json!({}));
+    assert!(store(&p.root).side_row("identity_correspondence", &p.ids[1].to_string()).unwrap().is_some());
+}
+
+#[test]
+fn a_stored_answer_reattaches_the_block_at_the_next_open_without_asking_again() {
+    let d = dir();
+    let p = probe_project(d.path());
+    let mut s = reopen(d.path(), &p.root);
+    let answer = json!({"decision": "same", "fingerprint": Fingerprint::of(A1_EDITED).as_str()});
+    run(
+        &mut s,
+        "project.applyPatches",
+        json!({"patches": [{"table": "identity_correspondence", "id": p.ids[1].to_string(), "expect": null, "value": answer}]}),
+    );
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+
+    edit_into_twins(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
+    assert_eq!(s.script.paras[1].id, Some(p.ids[1]), "the stored answer binds the edited paragraph");
+    let copy = s.script.paras[2].id.unwrap();
+    assert!(!p.ids.contains(&copy), "the verbatim copy is a new block");
+    let r = review(&mut s);
+    assert_eq!((count(&r, "pending"), count(&r, "others")), (0, 0), "nothing is asked again: {r}");
+}
+
+#[test]
+fn marking_a_block_as_new_lists_what_hung_on_its_own_id_and_saving_first_does_the_same() {
+    let d = dir();
+    let p = probe_project(d.path());
+    let mut s = reopen(d.path(), &p.root);
+    // A row that holds the block's own id, besides the one that holds its scene.
+    run(&mut s, "project.applyPatches", json!({"patches": [fact("f-3", p.ids[1])]}));
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+
+    edit_into_twins(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
+    run(&mut s, "project.confirmBlock", json!({"old": p.ids[1].to_string(), "same": false}));
+    let r = review(&mut s);
+    assert_eq!((count(&r, "pending"), count(&r, "dangling")), (0, 1), "{r}");
+    assert_eq!((r["dangling"][0]["why"].as_str(), r["dangling"][0]["links"][0]["row"].as_str()), (Some("newBlock"), Some("f-3")));
+    assert!(s.undo());
+    assert_eq!(count(&review(&mut s), "pending"), 1, "undo takes the answer back");
+
+    run(&mut s, "file.save", json!({}));
+    let r = review(&mut s);
+    assert_eq!((count(&r, "pending"), count(&r, "dangling")), (0, 1), "saving without an answer makes it a new block: {r}");
+    let st = store(&p.root);
+    let t = st.tombstone(&p.ids[1].to_string()).unwrap().expect("retired at the save");
+    assert_eq!(t.reason, storycraft_project::RetireReason::Ambiguous);
+    assert_eq!(t.last_fingerprint, Fingerprint::of(A1).as_str(), "with the fingerprint the store held, not the candidate's");
+}
+
+#[test]
+fn an_unchanged_file_opens_with_the_stored_ids_and_leaves_no_review_behind() {
+    let d = dir();
+    let p = probe_project(d.path());
+    let mut s = reopen(d.path(), &p.root);
+    assert_eq!(ids(&s.script), p.ids);
+    let r = review(&mut s);
+    assert_eq!((count(&r, "pending"), count(&r, "others"), count(&r, "dangling"), count(&r, "resolved")), (0, 0, 0, 0));
+    assert!(link(&s).take_notes().is_empty());
+    assert!(store(&p.root).side_rows("identity_review").unwrap().is_empty());
+}
+
+#[test]
+fn every_saved_block_carries_its_signature_and_element_kind() {
+    let d = dir();
+    let p = probe_project(d.path());
+    let rows = store(&p.root).doc_state(&p.doc).unwrap().rows;
+    let script = storycraft_fountain_src::SourceDoc::open(probe_text().as_bytes()).unwrap().script().clone();
+    assert_eq!(rows.len(), script.paras.len());
+    for (row, para) in rows.iter().zip(&script.paras) {
+        let (kind, sig) = storycraft_identity::decode_saved_signature(row.signature.as_deref().expect("a signature")).expect("it decodes");
+        assert_eq!((kind, sig), (Some(para.element), storycraft_identity::Signature::of(&para.text)));
+    }
+}
+
+/// Save the same text and ids again with the signatures of the first schema version: none.
+fn strip_signatures(p: &Probe) {
+    let mut pr = Project::open(&p.root, &OpenOptions::default()).unwrap();
+    pr.recover().unwrap();
+    let state = pr.doc_state(&p.doc).unwrap();
+    let blocks = state.rows.into_iter().map(|r| storycraft_project::BlockRow { signature: None, ..r }).collect();
+    let rows = storycraft_project::IdentityRows { blocks, ..Default::default() };
+    let bytes = std::fs::read(p.root.join("scripts/probe.fountain")).unwrap();
+    pr.save(&p.doc, state.revision, &storycraft_project::SaveRequest::new(bytes, rows), &storycraft_project::SaveOptions::default()).unwrap();
+    assert!(pr.doc_state(&p.doc).unwrap().rows.iter().all(|r| r.signature.is_none()));
+}
+
+#[test]
+fn rows_saved_without_a_signature_still_reconcile_and_never_attach_an_id_by_guess() {
+    let d = dir();
+    let p = probe_project(d.path());
+    strip_signatures(&p);
+    let reworded = D1.replace("une heure déjà", "une heure et demie déjà");
+    edit_script(&p.root, |t| {
+        t.replace(D1, &reworded).replacen("INT. SALON - JOUR", "Une ligne toute neuve s'intercale ici.\n\nINT. SALON - JOUR", 1)
+    });
+    let s = open_changed(d.path(), &p.root);
+    let now = ids(&s.script);
+    for old in (0..14).filter(|&i| i != 3) {
+        let new = if old < 6 { old } else { old + 1 };
+        assert_eq!(now[new], p.ids[old], "block {old} lost its id for want of a signature");
+    }
+    assert!(!p.ids.contains(&now[3]) && !p.ids.contains(&now[6]), "what has no stored text to compare with is a new block");
 }

@@ -1189,7 +1189,12 @@ pub(crate) fn confirm_block(s: &mut Session, v: &Value) -> CmdResult {
     } else {
         (None, Decision::row(false, &item.fingerprints))
     };
-    let patch = SidePatch { table: T_CORRESPONDENCE.into(), id: old.to_string(), expect: link.side_row(T_CORRESPONDENCE, &old.to_string()).map_err(CmdError::Failed)?, value: Some(value) };
+    let patch = SidePatch {
+        table: T_CORRESPONDENCE.into(),
+        id: old.to_string(),
+        expect: link.side_row(T_CORRESPONDENCE, &old.to_string()).map_err(CmdError::Failed)?,
+        value: Some(value),
+    };
     if patch.expect == patch.value {
         return Ok(json!({"old": old.to_string(), "same": same, "changed": false}));
     }
