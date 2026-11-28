@@ -591,7 +591,7 @@ fn script_notes_are_sent_in_the_notes_section_under_the_consent_with_their_own_r
     h.state_mut().execute("note.add", json!({"text": "Elle ment ici."})).unwrap();
     select_line(&mut h, "Il fait chaud.");
     ask(&mut h, "Tighten");
-    h.get_by_label_contains("Your script notes");
+    h.get_by_label_contains("Your notes (in the text and of the project)");
     click(&mut h, "Allow and send");
     settle(&mut h);
     assert!(seen.lock().unwrap().contains(&(Scope::PrivateNotes, "Elle ment ici.".to_string())));

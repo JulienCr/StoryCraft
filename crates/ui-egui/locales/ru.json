@@ -715,7 +715,7 @@
   "What would be sent": "Что будет отправлено",
   "Write what you want, or pick one of the requests.": "Напишите запрос или выберите один из готовых.",
   "The request is too long: keep it under {n} characters.": "Запрос слишком длинный: не более {n} символов.",
-  "Your script notes (sent as the author's own notes, labelled as such, never as manuscript text)": "Ваши заметки к сценарию (отправляются как заметки автора, с пометкой, а не как текст рукописи)",
+  "Your notes (in the text and of the project): private notes, sent as the author's own notes, labelled as such, never as manuscript text": "Ваши заметки (в тексте и проекта): личные заметки, отправляются как заметки автора, с пометкой, а не как текст рукописи",
   "bible": "библия",
   "bytes": "байт",
   "days": "дн.",
@@ -746,7 +746,7 @@
   "{n} proposals ready for review.": "Предложений к просмотру: {n}.",
   "{n} requests are already running: wait for one to finish.": "Уже выполняется запросов: {n}. Дождитесь завершения одного.",
   "{provider} · model {model} · {endpoint} — {place}": "{provider} · модель {model} · {endpoint} — {place}",
-  "• Script notes: none in this scene.": "• Заметки к сценарию: в этой сцене нет.",
+  "• Private notes: none in this scene.": "• Личные заметки: в этой сцене нет.",
   "Choose a provider in the AI settings first.": "Сначала выберите поставщика в настройках ИИ.",
   "The chosen provider is not available in this build.": "Выбранный поставщик недоступен в этой сборке.",
   "Accept": "Принять",
@@ -837,5 +837,9 @@
   "Open notes": "Открытые",
   "This scene": "Эта сцена",
   "Reopen": "Открыть снова",
-  "{max} project changes are waiting to be saved, which is the most one save takes: save the project first": "{max} изменений проекта ждут сохранения, это максимум для одного сохранения: сначала сохраните проект"
+  "{max} project changes are waiting to be saved, which is the most one save takes: save the project first": "{max} изменений проекта ждут сохранения, это максимум для одного сохранения: сначала сохраните проект",
+  "Project notes that are not private": "Заметки проекта, не личные",
+  "Save or cancel the current note": "Сохраните или отмените текущую заметку",
+  "The note changed elsewhere": "Заметка изменилась в другом месте",
+  "Reload": "Загрузить заново"
 }

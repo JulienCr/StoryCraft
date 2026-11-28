@@ -260,6 +260,7 @@ fn dangling_note_card_offers_reanchor_detach_delete_and_the_card_leaves_after_th
     h.state_mut().execute("file.save", json!({})).unwrap();
     notes_tab(&mut h);
     h.get_by_label("Links left without a block");
+    assert!(h.query_by_label_contains("The script changed outside StoryCraft").is_none(), "no outside-edit preamble over links left without a block");
     let (card, again) = ("Note: keep-me", "Note: history-me, edited");
     h.get_by_label(card);
     assert!(h.query_by_label_contains(&keep).is_none(), "the screen names a note by its words, not by its id");
@@ -313,6 +314,29 @@ fn lost_passage_section_lists_a_note_whose_block_is_alive() {
     assert!(h.query_by_label("Changed passages").is_none(), "the section leaves with the note's passage");
 }
 
+#[test]
+fn the_outside_edit_preamble_is_there_when_a_block_is_in_doubt() {
+    let dir = scratch("pending");
+    let mut h = project_window(&dir, Language::English, egui::vec2(1280.0, 800.0));
+    create(&mut h, |h| on_block(h, "Rose entre. La rose se fane sur la table."), "garder la chaleur", json!({}));
+    h.state_mut().execute("file.save", json!({})).unwrap();
+    h.state_mut().execute("ui.closeProject", json!({})).unwrap();
+    let root = dir.join("Rose.storycraft");
+    let script = root.join("scripts/rose.fountain");
+    let text = std::fs::read_to_string(&script).unwrap();
+    let (old, new) = ("Rose entre. La rose se fane sur la table.\n\n", "Rose entre. La rose se fane sur la table de nuit.\n\n");
+    let edited = text.replacen(old, &format!("{new}{old}"), 1);
+    assert_ne!(text, edited);
+    std::fs::write(&script, edited).unwrap();
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap(), "acceptExternal": true})).unwrap();
+    step(&mut h, 3);
+    notes_tab(&mut h);
+    h.get_by_label("Links to check");
+    h.get_by_label_contains("The script changed outside StoryCraft");
+    h.get_by_label("Note: garder la chaleur");
+    assert!(h.query_by_label("Nothing is waiting for your answer.").is_none());
+}
+
 // ---- plain .fountain ----
 
 #[test]
@@ -345,27 +369,21 @@ fn provider(seen: Arc<Mutex<Vec<(Scope, String)>>>) -> Arc<dyn AiProvider> {
     }))
 }
 
-#[test]
-fn private_and_ordinary_project_notes_enter_the_pack_in_the_labelled_sections() {
-    let mut h = english("pack");
+/// What the assistant is sent as notes for the scene of "Il fait chaud.", sorted by text.
+fn notes_sent(h: &mut Window) -> Vec<(Scope, String)> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     h.state_mut().ai.provider_override = Some(provider(seen.clone()));
     h.state_mut().execute("ai.ceiling.set", json!({"ceiling": "allowed"})).unwrap();
-    let chaud = para_of(&h, "Il fait chaud.");
-    h.state_mut().execute("select.range", json!({"anchor": {"para": chaud, "off": 0}, "focus": {"para": chaud, "off": 2}})).unwrap();
-    h.state_mut().execute("note.add", json!({"text": "inline: elle ment"})).unwrap();
-    create(&mut h, |h| on_block(h, "Il fait chaud."), "secret de Rose", json!({}));
-    create(&mut h, |h| on_scene(h, "INT. CUISINE - JOUR"), "verifier la rime", json!({"category": "editorial"}));
-    create(&mut h, |h| on_block(h, "Je reste."), "autre scene", json!({"category": "editorial"}));
+    let chaud = para_of(h, "Il fait chaud.");
     h.state_mut().execute("caret.set", json!({"para": chaud, "off": 0})).unwrap();
-    step(&mut h, 2);
+    step(h, 2);
     h.state_mut().execute("ui.ai.ask", json!({})).unwrap();
-    step(&mut h, 3);
+    step(h, 3);
     h.get_by_label("Tighten").click();
-    step(&mut h, 2);
+    step(h, 2);
     h.get_by_label("Send").click();
     for _ in 0..500 {
-        step(&mut h, 1);
+        step(h, 1);
         if h.state().ai.in_flight() == 0 {
             break;
         }
@@ -373,14 +391,59 @@ fn private_and_ordinary_project_notes_enter_the_pack_in_the_labelled_sections() 
     }
     let mut got = seen.lock().unwrap().clone();
     got.sort_by(|a, b| a.1.cmp(&b.1));
+    got
+}
+
+#[test]
+fn private_and_ordinary_project_notes_enter_the_pack_in_the_labelled_sections() {
+    let mut h = english("pack");
+    let chaud = para_of(&h, "Il fait chaud.");
+    h.state_mut().execute("select.range", json!({"anchor": {"para": chaud, "off": 0}, "focus": {"para": chaud, "off": 2}})).unwrap();
+    h.state_mut().execute("note.add", json!({"text": "inline: elle ment"})).unwrap();
+    create(&mut h, |h| on_block(h, "Il fait chaud."), "secret de Rose", json!({}));
+    create(&mut h, |h| on_scene(h, "INT. CUISINE - JOUR"), "verifier la rime", json!({"category": "editorial"}));
+    create(&mut h, |h| on_block(h, "Je reste."), "autre scene", json!({"category": "editorial"}));
     assert_eq!(
-        got,
+        notes_sent(&mut h),
         [
             (Scope::PrivateNotes, "inline: elle ment".to_string()),
             (Scope::PrivateNotes, "secret de Rose".to_string()),
             (Scope::Notes, "verifier la rime".to_string()),
         ],
         "a private note is labelled private, an ordinary one is not, and a note of another scene stays home"
+    );
+}
+
+#[test]
+fn a_note_with_a_category_or_status_this_version_does_not_know_is_sent_as_private() {
+    let mut h = english("pack-unknown");
+    let known = create(&mut h, |h| on_block(h, "Il fait chaud."), "verifier la rime", json!({"category": "editorial", "private": false}));
+    let stored = h.state().session.side_rows("annotation").unwrap().unwrap().into_iter().find(|(id, _)| *id == known).unwrap().1;
+    let mut odd_category = stored.clone();
+    odd_category["text"] = json!("categorie d'une version future");
+    odd_category["category"] = json!("rehearsal");
+    let mut odd_status = stored;
+    odd_status["text"] = json!("statut d'une version future");
+    odd_status["status"] = json!("parked");
+    let patches: Vec<Value> = [("n-future-category", odd_category), ("n-future-status", odd_status)]
+        .into_iter()
+        .map(|(id, mut v)| {
+            v["id"] = json!(id);
+            v["private"] = json!(false);
+            json!({"table": "annotation", "id": id, "expect": null, "value": v})
+        })
+        .collect();
+    h.state_mut().execute("project.applyPatches", json!({"patches": patches})).unwrap();
+    step(&mut h, 2);
+    assert_eq!(notes(&h).len(), 3, "the three rows are readable");
+    assert_eq!(
+        notes_sent(&mut h),
+        [
+            (Scope::PrivateNotes, "categorie d'une version future".to_string()),
+            (Scope::PrivateNotes, "statut d'une version future".to_string()),
+            (Scope::Notes, "verifier la rime".to_string()),
+        ],
+        "a value this version cannot read is never sent as an ordinary note, even when the row says `private: false`"
     );
 }
 
@@ -479,6 +542,89 @@ fn a_selection_over_two_blocks_is_refused_with_a_hint_and_a_caret_makes_a_block_
     h.get_by_label("Add Note").click();
     step(&mut h, 3);
     h.get_by_label("On the block “Il fait chaud.”");
+}
+
+#[test]
+fn an_unsaved_draft_is_not_replaced_by_opening_another_note_or_starting_a_new_one() {
+    let mut h = english("draft");
+    let first = create(&mut h, |h| on_block(h, "Il fait chaud."), "premiere note", json!({}));
+    let second = create(&mut h, |h| on_block(h, "Je reste."), "seconde note", json!({}));
+    annotation_ui::open(h.state_mut(), &first);
+    step(&mut h, 3);
+    assert!(h.query_by_label("Save or cancel the current note").is_none(), "nothing to say yet");
+    annotation_ui::open(h.state_mut(), &second);
+    step(&mut h, 3);
+    assert_eq!(field_value(&h), "seconde note", "a clean editor gives way to the other note");
+    type_in_the_editor(&mut h, " et plus");
+    let draft = field_value(&h);
+    assert!(draft.contains(" et plus"));
+
+    annotation_ui::open(h.state_mut(), &first);
+    step(&mut h, 3);
+    assert_eq!(field_value(&h), draft, "the draft is still there");
+    h.get_by_label("Save or cancel the current note");
+    h.get_by_label("Cancel").click();
+    step(&mut h, 3);
+    annotation_ui::open(h.state_mut(), &first);
+    step(&mut h, 3);
+    assert_eq!(field_value(&h), "premiere note", "once cancelled, the other note opens");
+
+    h.get_by_label("×").click();
+    step(&mut h, 3);
+    select(&mut h, "Je reste.", 3, 8);
+    h.get_by_label("Add Note").click();
+    step(&mut h, 3);
+    type_in_the_editor(&mut h, "une note neuve");
+    annotation_ui::open(h.state_mut(), &first);
+    h.get_by_label("Add Note").click();
+    step(&mut h, 3);
+    assert_eq!(field_value(&h), "une note neuve", "a new note's text is kept too");
+    h.get_by_label("Save or cancel the current note");
+}
+
+#[test]
+fn a_note_changed_elsewhere_keeps_the_draft_and_offers_to_reload() {
+    let mut h = english("stale");
+    let id = create(&mut h, |h| on_block(h, "Il fait chaud."), "texte stocke", json!({}));
+    annotation_ui::open(h.state_mut(), &id);
+    step(&mut h, 3);
+    h.state_mut().execute("annotation.setStatus", json!({"id": id, "status": "resolved"})).unwrap();
+    step(&mut h, 3);
+    assert!(h.query_by_label("The note changed elsewhere").is_none(), "no draft: the editor follows the stored note without a word");
+    h.get_by_label("Reopen");
+
+    type_in_the_editor(&mut h, " et brouillon");
+    let draft = field_value(&h);
+    assert!(draft.contains(" et brouillon"));
+    h.state_mut().execute("annotation.setStatus", json!({"id": id, "status": "open"})).unwrap();
+    step(&mut h, 3);
+    assert_eq!(field_value(&h), draft, "an undo or a repair elsewhere does not overwrite what was typed");
+    h.get_by_label("The note changed elsewhere");
+    assert_eq!(note(&h, &id).unwrap().note.text, "texte stocke");
+
+    h.get_by_label("Reload").click();
+    step(&mut h, 3);
+    assert_eq!(field_value(&h), "texte stocke");
+    assert!(h.query_by_label("The note changed elsewhere").is_none());
+}
+
+#[test]
+fn deleting_a_note_with_history_asks_once_when_the_editor_and_a_card_show_it() {
+    let mut h = english("confirm-once");
+    let id = create(&mut h, |h| on_block(h, "Tu viens ?"), "avec historique", json!({}));
+    h.state_mut().execute("annotation.edit", json!({"id": id, "text": "avec historique, revu"})).unwrap();
+    let from = para_of(&h, "MARC");
+    let to = para_of(&h, "Tu viens ?");
+    h.state_mut().execute("select.range", json!({"anchor": {"para": from, "off": 0}, "focus": {"para": to, "off": 10}})).unwrap();
+    h.state_mut().execute("text.delete", json!({})).unwrap();
+    h.state_mut().execute("file.save", json!({})).unwrap();
+    notes_tab(&mut h);
+    annotation_ui::open(h.state_mut(), &id);
+    step(&mut h, 3);
+    h.get_by_label("Links left without a block");
+    click_below(&mut h, "Project note", "Delete");
+    assert_eq!(h.get_all_by_label("Delete this note and its history?").count(), 1, "the editor asks, the banner and the card do not");
+    assert!(note(&h, &id).is_some());
 }
 
 // ---- screenshots ----
@@ -609,4 +755,26 @@ fn renders_the_project_notes_screenshots() {
     let mut h = plain_window_over(&dir, Language::French, laptop, BAL);
     h.state_mut().inspector_tab = INSPECTOR_NOTES;
     shot(&mut h, "06-fountain-simple-sans-projet-1366x768.png");
+
+    let (mut h, passage) = bal_with_notes("shot-draft", big);
+    h.state_mut().nav_tab = 2;
+    annotation_ui::open(h.state_mut(), &passage);
+    step(&mut h, 3);
+    type_in_the_editor(&mut h, " Voir avec le décorateur.");
+    let other = notes(&h).into_iter().find(|v| v.note.id != passage).unwrap().note.id;
+    annotation_ui::open(h.state_mut(), &other);
+    shot(&mut h, "08-brouillon-protege.png");
+
+    let (mut h, _) = bal_with_notes("shot-consent", big);
+    let info = ProviderInfo { provider_id: "fake".into(), model: "m1".into(), endpoint: None, locality: Locality::Remote };
+    let remote: Arc<dyn AiProvider> = Arc::new(SimulatedProvider::new(info, |_: &AiRequest| Ok(json!({"proposals": []}).to_string())));
+    h.state_mut().ai.provider_override = Some(remote);
+    h.state_mut().execute("ai.ceiling.set", json!({"ceiling": "allowed"})).unwrap();
+    h.state_mut().execute("ui.ai.ask", json!({})).unwrap();
+    step(&mut h, 3);
+    h.get_by_label("Resserrer").click();
+    step(&mut h, 2);
+    h.get_by_label("Envoyer").click();
+    step(&mut h, 3);
+    shot(&mut h, "07-consentement-notes-privees.png");
 }

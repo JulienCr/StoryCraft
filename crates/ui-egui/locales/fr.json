@@ -715,7 +715,7 @@
   "What would be sent": "Ce qui serait envoyé",
   "Write what you want, or pick one of the requests.": "Écrivez votre demande, ou choisissez-en une.",
   "The request is too long: keep it under {n} characters.": "La demande est trop longue : gardez moins de {n} caractères.",
-  "Your script notes (sent as the author's own notes, labelled as such, never as manuscript text)": "Vos notes de scénario (envoyées comme notes de l’auteur, étiquetées comme telles, jamais comme texte du manuscrit)",
+  "Your notes (in the text and of the project): private notes, sent as the author's own notes, labelled as such, never as manuscript text": "Vos notes (dans le texte et du projet) : notes privées, envoyées comme notes de l’auteur, étiquetées comme telles, jamais comme texte du manuscrit",
   "bible": "bible",
   "bytes": "octets",
   "days": "jours",
@@ -746,7 +746,7 @@
   "{n} proposals ready for review.": "{n} propositions à relire.",
   "{n} requests are already running: wait for one to finish.": "{n} demandes sont déjà en cours : attendez qu’une se termine.",
   "{provider} · model {model} · {endpoint} — {place}": "{provider} · modèle {model} · {endpoint} — {place}",
-  "• Script notes: none in this scene.": "• Notes de scénario : aucune dans cette scène.",
+  "• Private notes: none in this scene.": "• Notes privées : aucune dans cette scène.",
   "Choose a provider in the AI settings first.": "Choisissez d’abord un fournisseur dans les réglages de l’IA.",
   "The chosen provider is not available in this build.": "Le fournisseur choisi n’est pas disponible dans cette version.",
   "Accept": "Accepter",
@@ -837,5 +837,9 @@
   "Open notes": "Ouvertes",
   "This scene": "Cette scène",
   "Reopen": "Rouvrir",
-  "{max} project changes are waiting to be saved, which is the most one save takes: save the project first": "{max} changements du projet attendent d’être enregistrés, ce qui est le maximum pour un enregistrement : enregistrez d’abord le projet"
+  "{max} project changes are waiting to be saved, which is the most one save takes: save the project first": "{max} changements du projet attendent d’être enregistrés, ce qui est le maximum pour un enregistrement : enregistrez d’abord le projet",
+  "Project notes that are not private": "Notes du projet non privées",
+  "Save or cancel the current note": "Enregistrez ou annulez la note en cours",
+  "The note changed elsewhere": "La note a changé ailleurs",
+  "Reload": "Recharger"
 }

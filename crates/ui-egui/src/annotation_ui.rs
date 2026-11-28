@@ -72,7 +72,7 @@ fn delete_button(ui: &mut Ui, lang: Language, ctx: &RepairCtx, brief: &Brief) ->
 /// The repair buttons of one note: re-anchor on the selection, keep as a general note, and delete.
 pub fn repair_row(ui: &mut Ui, lang: Language, ctx: &RepairCtx, id: &str, with_delete: bool) -> Option<Repair> {
     let brief = ctx.briefs.get(id)?;
-    if ctx.confirming.as_deref() == Some(id) {
+    if with_delete && ctx.confirming.as_deref() == Some(id) {
         return delete_button(ui, lang, ctx, brief);
     }
     let mut out = None;
@@ -173,6 +173,10 @@ mod native {
         /// `None` follows the category's default until the author chooses.
         private: Option<bool>,
         grab: bool,
+        /// The stored note changed (undo, a repair) while this draft had unsaved changes: the draft is kept.
+        stale: bool,
+        /// Another note or a new one was asked for while this draft had unsaved changes.
+        blocked: bool,
     }
 
     impl Editor {
@@ -187,7 +191,21 @@ mod native {
                 category: n.category.clone(),
                 private: Some(n.private),
                 grab: false,
+                stale: false,
+                blocked: false,
             }
+        }
+
+        /// Whether the author typed or chose something that is not stored yet.
+        fn has_draft(&self) -> bool {
+            match &self.loaded {
+                None => !self.text.trim().is_empty(),
+                Some(_) => self.changed(),
+            }
+        }
+
+        fn matches(&self, n: &Annotation) -> bool {
+            self.text.trim() == n.text && self.category == n.category && self.private() == n.private
         }
 
         fn private(&self) -> bool {
@@ -239,10 +257,15 @@ mod native {
             None if !has_project => st.editor = None,
             None => {}
             Some(id) => match st.views.iter().find(|v| v.note.id == id) {
+                None if ed.has_draft() => ed.stale = true,
                 None => st.editor = None,
                 Some(v) if ed.loaded.as_ref() != Some(&v.note) => {
-                    let label = ed.label.clone();
-                    *ed = Editor::load(v, label);
+                    if ed.has_draft() && !ed.matches(&v.note) {
+                        ed.stale = true;
+                    } else {
+                        let label = ed.label.clone();
+                        *ed = Editor::load(v, label);
+                    }
                 }
                 Some(_) => {}
             },
@@ -275,7 +298,12 @@ mod native {
             .map(|v| (v.note.id.clone(), brief(v)))
             .collect();
         let titles = st.views.iter().map(|v| (v.note.id.clone(), short(&v.note.text, 60))).collect();
-        RepairCtx { briefs, titles, target: Some(selection_target(app).map(|(anchor, _)| anchor)), confirming: st.confirm_delete.clone() }
+        RepairCtx {
+            briefs,
+            titles,
+            target: Some(selection_target(app).map(|(anchor, _)| anchor)),
+            confirming: st.confirm_delete.clone().filter(|id| st.editor.as_ref().and_then(|e| e.id.as_deref()) != Some(id.as_str())),
+        }
     }
 
     /// Do what a repair card asked.
@@ -313,10 +341,26 @@ mod native {
     pub fn open(app: &mut ScriptApp, id: &str) {
         let lang = app.prefs.appearance.language;
         let Some(v) = app.annotation_ui.views.iter().find(|v| v.note.id == id).cloned() else { return };
-        let label = describe(app, lang, v.note.anchor.kind, v.para, v.note.anchor.quote.as_deref());
-        app.annotation_ui.editor = Some(Editor::load(&v, label));
         app.inspector = true;
         app.inspector_tab = crate::shell::INSPECTOR_NOTES;
+        if keep_draft(app, Some(id)) {
+            return;
+        }
+        let label = describe(app, lang, v.note.anchor.kind, v.para, v.note.anchor.quote.as_deref());
+        app.annotation_ui.editor = Some(Editor::load(&v, label));
+    }
+
+    /// Whether the editor holds unsaved changes that opening `next` (a note id, or `None` for a new note) would discard.
+    /// When it does, the editor stays and says why.
+    fn keep_draft(app: &mut ScriptApp, next: Option<&str>) -> bool {
+        match app.annotation_ui.editor.as_mut() {
+            Some(ed) if ed.has_draft() && (next.is_none() || ed.id.as_deref() != next) => {
+                ed.blocked = true;
+                true
+            }
+            Some(ed) => ed.has_draft(),
+            None => false,
+        }
     }
 
     /// The passage notes' markers as last drawn in the margin, with the note each one stands for.
@@ -681,8 +725,21 @@ mod native {
 
     /// Start a new note on `anchor`.
     fn start(app: &mut ScriptApp, anchor: Value, label: String) {
-        app.annotation_ui.editor =
-            Some(Editor { id: None, anchor, label, loaded: None, text: String::new(), category: Category::Personal, private: None, grab: true });
+        if keep_draft(app, None) {
+            return;
+        }
+        app.annotation_ui.editor = Some(Editor {
+            id: None,
+            anchor,
+            label,
+            loaded: None,
+            text: String::new(),
+            category: Category::Personal,
+            private: None,
+            grab: true,
+            stale: false,
+            blocked: false,
+        });
     }
 
     /// The notes of the scene under the caret, then the general ones.
@@ -765,13 +822,16 @@ mod native {
         Status(Status),
         Restore(usize),
         Repair(Repair),
+        Reload,
     }
 
     fn editor_card(app: &mut ScriptApp, ui: &mut Ui) {
         let Some(mut ed) = app.annotation_ui.editor.take() else { return };
         let (lang, t) = (app.prefs.appearance.language, app.tokens());
         let view = ed.id.as_ref().and_then(|id| app.annotation_ui.views.iter().find(|v| &v.note.id == id)).cloned();
-        let ctx = repair_ctx(app);
+        let mut ctx = repair_ctx(app);
+        ctx.confirming = app.annotation_ui.confirm_delete.clone();
+        ed.blocked &= ed.has_draft();
         let mut act = None;
         egui::Frame::NONE
             .fill(t.card)
@@ -790,6 +850,17 @@ mod native {
                     });
                 });
                 ui.label(RichText::new(&ed.label).italics().size(11.5).color(t.text_soft));
+                if ed.blocked {
+                    ui.label(RichText::new(lang.text("Save or cancel the current note")).color(t.warn));
+                }
+                if ed.stale {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(lang.text("The note changed elsewhere")).color(t.warn));
+                        if ui.button(lang.text("Reload")).clicked() {
+                            act = Some(Act::Reload);
+                        }
+                    });
+                }
                 if let Some(v) = &view {
                     state_banner(ui, lang, &t, v, &ctx, &mut act);
                 }
@@ -883,6 +954,12 @@ mod native {
             (Some(Act::Repair(r)), _) => {
                 apply(app, r);
                 true
+            }
+            (Some(Act::Reload), _) => {
+                if let Some(v) = &view {
+                    app.annotation_ui.editor = Some(Editor::load(v, ed.label.clone()));
+                }
+                false
             }
             (Some(_), None) => true,
         };

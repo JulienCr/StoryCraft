@@ -715,7 +715,7 @@
   "What would be sent": "What would be sent",
   "Write what you want, or pick one of the requests.": "Write what you want, or pick one of the requests.",
   "The request is too long: keep it under {n} characters.": "The request is too long: keep it under {n} characters.",
-  "Your script notes (sent as the author's own notes, labelled as such, never as manuscript text)": "Your script notes (sent as the author's own notes, labelled as such, never as manuscript text)",
+  "Your notes (in the text and of the project): private notes, sent as the author's own notes, labelled as such, never as manuscript text": "Your notes (in the text and of the project): private notes, sent as the author's own notes, labelled as such, never as manuscript text",
   "bible": "bible",
   "bytes": "bytes",
   "days": "days",
@@ -746,7 +746,7 @@
   "{n} proposals ready for review.": "{n} proposals ready for review.",
   "{n} requests are already running: wait for one to finish.": "{n} requests are already running: wait for one to finish.",
   "{provider} · model {model} · {endpoint} — {place}": "{provider} · model {model} · {endpoint} — {place}",
-  "• Script notes: none in this scene.": "• Script notes: none in this scene.",
+  "• Private notes: none in this scene.": "• Private notes: none in this scene.",
   "Choose a provider in the AI settings first.": "Choose a provider in the AI settings first.",
   "The chosen provider is not available in this build.": "The chosen provider is not available in this build.",
   "Accept": "Accept",
@@ -837,5 +837,9 @@
   "Open notes": "Open notes",
   "This scene": "This scene",
   "Reopen": "Reopen",
-  "{max} project changes are waiting to be saved, which is the most one save takes: save the project first": "{max} project changes are waiting to be saved, which is the most one save takes: save the project first"
+  "{max} project changes are waiting to be saved, which is the most one save takes: save the project first": "{max} project changes are waiting to be saved, which is the most one save takes: save the project first",
+  "Project notes that are not private": "Project notes that are not private",
+  "Save or cancel the current note": "Save or cancel the current note",
+  "The note changed elsewhere": "The note changed elsewhere",
+  "Reload": "Reload"
 }
