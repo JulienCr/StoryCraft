@@ -693,7 +693,7 @@ fn choose_mode(s: &mut Session, target: &Path, v: &Value) -> Result<Mode, CmdErr
 
 /// The bytes a new file at `target` would hold (no file is read or written), through the same
 /// checks as a save: native data, encoding, losses. `original` names the file kept untouched.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn plan_new_file(s: &mut Session, target: &Path, original: &Path, v: &Value) -> Result<(Vec<u8>, Encoding), CmdError> {
     let opts = SaveOpts::from(v)?;
     // The new file belongs to a project, which keeps the settings in its own store.

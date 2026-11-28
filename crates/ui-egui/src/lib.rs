@@ -297,10 +297,14 @@ pub struct FindBar {
     pub focus: bool,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 const MIGRATION_COPIED: &str = "Your ScriptCraft settings and data were copied to StoryCraft. The ScriptCraft folder was left untouched.";
+#[cfg(not(target_arch = "wasm32"))]
 const MIGRATION_FAILED: &str = "Could not copy your ScriptCraft folder ({e}). It is used as it is for this session.";
 
 impl ScriptApp {
+    // The browser build has unit-struct states here that the desktop build fills with fields.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::default_constructed_unit_structs))]
     pub fn new(session: Session) -> Self {
         ScriptApp {
             session,

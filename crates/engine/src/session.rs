@@ -569,6 +569,7 @@ impl Session {
     }
 
     /// [`Session::identity_mapping`] for another script that carries ids (the file as it reads back).
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn identity_mapping_for(&self, script: &Script) -> storycraft_identity::Mapping {
         self.identity.export_mapping(script)
     }
