@@ -48,6 +48,8 @@ struct Journaled {
     session_rev: u64,
     keep_pristine: bool,
     events_upto: usize,
+    /// The save is a diverged restore: finishing it must reload the window from the file.
+    restore: Option<Restoring>,
 }
 
 /// An autosave found at open, waiting for the author.
@@ -919,9 +921,13 @@ fn keep_session_edits(s: &Session, g: &Inner) -> Result<(Option<String>, Option<
 }
 
 /// Everything a diverged restore keeps before the journaled text is written over the file.
+#[derive(Clone)]
 struct Restoring {
     bytes: Vec<u8>,
     encoding: Encoding,
+    /// The identity rows of the journaled save, read before the journal was given up.
+    rows: IdentityRows,
+    events_upto: Option<usize>,
     disk_copy: Option<String>,
     interrupted_save: String,
     session_text: Option<String>,
@@ -941,8 +947,11 @@ fn prepare_restore(s: &mut Session, g: &mut Inner) -> Result<Restoring, CmdError
         Err(e) => return Err(failed(e)),
     };
     let (session_text, session_script) = keep_session_edits(s, g)?;
+    let rows =
+        g.project.pending_identity_rows(&doc_id).map_err(failed)?.ok_or_else(|| CmdError::Failed("the interrupted save has no journal".into()))?;
     let done = g.project.resolve_diverged_keep_file(&doc_id).map_err(failed)?;
     let journaled = g.journaled.take();
+    let events_upto = journaled.as_ref().map(|j| j.events_upto);
     let (bytes, encoding) = match journaled {
         Some(j) => (j.bytes, j.encoding),
         None => {
@@ -951,7 +960,16 @@ fn prepare_restore(s: &mut Session, g: &mut Inner) -> Result<Restoring, CmdError
             (bytes, encoding)
         }
     };
-    Ok(Restoring { bytes, encoding, disk_copy, interrupted_save: done.journal_copy.display().to_string(), session_text, session_script })
+    Ok(Restoring {
+        bytes,
+        encoding,
+        rows,
+        events_upto,
+        disk_copy,
+        interrupted_save: done.journal_copy.display().to_string(),
+        session_text,
+        session_script,
+    })
 }
 
 /// The session shows `doc` (the file as it is now) with the ids the project stores for it; `rev` is the revision they belong to.
@@ -997,6 +1015,13 @@ fn keep_disk_file(s: &mut Session, g: &mut Inner, v: &Value) -> CmdResult {
     }))
 }
 
+/// `Project::save` removed the autosave file; an offer nobody answered is still the only copy of the crashed work.
+/// Returns the sentence to add to the status when it could not be kept.
+fn keep_pending_autosave(s: &Session, g: &Inner) -> Option<String> {
+    let (offer, dir) = (g.offer.as_ref()?, s.autosave_dir.as_ref()?);
+    storycraft_project::autosave::write(dir, &offer.found.record).err().map(|e| format!("; the pending autosave could not be kept: {e}"))
+}
+
 /// The journaled text is on disk: the window shows it, ids as the project stored them, and names the copies.
 fn finish_restore(s: &mut Session, g: &mut Inner, r: &Restoring, revision: i64) -> Value {
     let path = g.script_path.clone();
@@ -1011,6 +1036,9 @@ fn finish_restore(s: &mut Session, g: &mut Inner, r: &Restoring, revision: i64) 
     s.status = format!("Restored the text of the interrupted save over {}; {kept}", path.display());
     if let Some(c) = r.session_text.as_ref().or(r.session_script.as_ref()) {
         s.status.push_str(&format!(", and the edits made since in {c}"));
+    }
+    if let Some(why) = keep_pending_autosave(s, g) {
+        s.status.push_str(&why);
     }
     json!({
         "path": path.display().to_string(), "revision": revision, "written": true, "outcome": "restoredJournaledText",
@@ -1058,6 +1086,10 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             if j.keep_pristine {
                 g.pristine = Some(root.join(pristine_rel(&doc_id)));
             }
+            if let Some(r) = &j.restore {
+                let revision = g.revision;
+                return Ok(finish_restore(s, &mut g, r, revision));
+            }
             if s.revision() == j.session_rev {
                 s.dirty = false;
                 s.status = format!("Saved {} (project, revision {})", script_path.display(), g.revision);
@@ -1092,12 +1124,18 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
         Err(Stop::Failed(m)) => return Err(CmdError::Failed(m)),
     };
     let was_written = restoring.is_some() || s.source.as_ref().is_none_or(|x| x.doc.original_bytes() != bytes.as_slice());
-    let read = readback(&bytes, &[encoding], &s.script);
-    let plan = g.plan(&s.script);
-    let built = build_rows(s, &g.project, &doc_id, g.events_saved, true, &read, &plan)?;
+    let (rows, events_upto) = match &restoring {
+        Some(r) => (r.rows.clone(), r.events_upto.unwrap_or(g.events_saved)),
+        None => {
+            let read = readback(&bytes, &[encoding], &s.script);
+            let plan = g.plan(&s.script);
+            let built = build_rows(s, &g.project, &doc_id, g.events_saved, true, &read, &plan)?;
+            (built.rows, built.events_upto)
+        }
+    };
     let mut patches = g.pending();
     patches.extend(g.stale_answers());
-    let req = SaveRequest::new(bytes.clone(), built.rows).with_patches(patches.clone());
+    let req = SaveRequest::new(bytes.clone(), rows).with_patches(patches.clone());
     let backup_before = g.last_backup.is_none_or(|t| t.elapsed() >= BACKUP_EVERY);
     let base = g.revision;
     match g.project.save(&doc_id, base, &req, &SaveOptions { backup_before, keep_pristine }) {
@@ -1109,7 +1147,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             g.revision = out.revision;
             g.checkpoint(&patches);
             g.after_save();
-            g.events_saved = built.events_upto;
+            g.events_saved = events_upto;
             if keep_pristine {
                 g.pristine = Some(root.join(pristine_rel(&doc_id)));
             }
@@ -1124,11 +1162,8 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             for k in &kept {
                 s.status.push_str(&format!("; their version is kept in {}", k.display()));
             }
-            // `Project::save` removed the autosave file; an offer nobody answered is still the only copy of the crashed work.
-            if let (Some(offer), Some(dir)) = (&g.offer, &s.autosave_dir)
-                && let Err(e) = storycraft_project::autosave::write(dir, &offer.found.record)
-            {
-                s.status.push_str(&format!("; the pending autosave could not be kept: {e}"));
+            if let Some(why) = keep_pending_autosave(s, &g) {
+                s.status.push_str(&why);
             }
             Ok(json!({
                 "path": script_path.display().to_string(), "revision": out.revision, "written": was_written, "outcome": kind,
@@ -1146,7 +1181,8 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
                     patches,
                     session_rev: s.revision(),
                     keep_pristine,
-                    events_upto: built.events_upto,
+                    events_upto,
+                    restore: restoring.clone(),
                 });
             }
             Err(store_error(s, e, &script_path, &doc_id))

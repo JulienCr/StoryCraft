@@ -603,12 +603,65 @@ fn restoring_the_journaled_text_keeps_the_edits_typed_since_the_interrupted_save
     );
     let doc = link(&s).doc_id();
     type_at(&mut s, 1, " LATER");
+    let want = ids(&s.script);
 
     let done = run(&mut s, "file.save", json!({"restoreJournaledText": true}));
     let kept = PathBuf::from(done["sessionText"].as_str().expect("the edits typed since are kept"));
     assert!(kept.starts_with(root.join("backups/diverged").join(&doc)) && kept.extension().is_some_and(|e| e == "fountain"));
     assert!(std::fs::read_to_string(&kept).unwrap().contains("OURS LATER"));
     assert!(s.status.contains(kept.to_str().unwrap()), "{}", s.status);
+    assert_eq!(ids(&s.script), want, "every block comes back with its journal-time id, the reworded one included");
+    let stored: Vec<String> = store(&root).doc_state(&doc).unwrap().rows.iter().map(|r| r.block_id.clone()).collect();
+    assert_eq!(stored, want.iter().map(ToString::to_string).collect::<Vec<_>>(), "the project stores those ids");
+}
+
+#[test]
+fn a_restore_whose_write_failed_is_finished_by_the_retry_and_shows_the_restored_text() {
+    let d = dir();
+    let (mut s, root, script_path) = diverged_session(
+        d.path(),
+        "Written by someone else.
+",
+    );
+    type_at(&mut s, 1, " LATER");
+    let want = ids(&s.script);
+
+    let crash = storycraft_fs::fault::crash_after_on(storycraft_fs::Stage::TempSynced, "story.fountain");
+    assert!(s.run("file.save", &json!({"restoreJournaledText": true})).is_err());
+    drop(crash);
+    let done = run(&mut s, "file.save", json!({}));
+    assert_eq!(done["outcome"], "restoredJournaledText");
+    assert!(std::fs::read_to_string(&script_path).unwrap().contains("OURS"));
+    assert!(s.script.paras[1].text.contains("OURS") && !s.script.paras[1].text.contains("LATER"), "the window shows the restored text");
+    assert!(!s.dirty);
+    assert_eq!(ids(&s.script), want);
+    assert!(root.join("backups/diverged").is_dir());
+}
+
+#[test]
+fn restoring_the_journaled_text_leaves_an_unanswered_autosave_offered() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    type_at(&mut s, 1, " CRASHED");
+    run(&mut s, "project.autosave", json!({}));
+    drop(s);
+    let mut s = reopen(d.path(), &root);
+    assert!(link(&s).autosave_offer().is_some());
+    type_at(&mut s, 1, " OURS");
+    link(&s).with_project(|p| p.inject_fault(Some(Fault { at: Step::JournalCommitted, mode: FaultMode::Error })));
+    assert!(s.run("file.save", &json!({})).is_err());
+    std::fs::write(
+        root.join("scripts/story.fountain"),
+        "Written by someone else.
+",
+    )
+    .unwrap();
+    assert!(s.run("file.save", &json!({})).is_err());
+
+    run(&mut s, "file.save", json!({"restoreJournaledText": true}));
+    assert_eq!(autosave_files(d.path()), 1, "the crashed work is still on disk: nobody answered the offer");
+    assert!(link(&s).autosave_offer().is_some());
 }
 
 #[test]
