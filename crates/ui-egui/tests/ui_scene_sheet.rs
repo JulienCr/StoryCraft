@@ -177,6 +177,29 @@ fn a_draft_is_written_before_any_other_command_runs() {
 }
 
 #[test]
+fn a_draft_the_engine_refuses_stays_on_screen_until_the_author_decides() {
+    let dir = scratch("refused");
+    let (mut h, _) = project_window(&dir);
+    type_into(&mut h, CONFLICT, "The pot is empty");
+    let para = h.state().session.script.scenes()[0].para;
+    h.state_mut().session.script.paras.remove(para);
+    h.state_mut().execute("scene.goto", json!({"index": 0})).unwrap();
+    step(&mut h, 3);
+    assert!(h.state().status_message().is_some(), "the refusal is reported");
+    h.get_by_label("The pot is empty");
+    h.get_by_label("Try again");
+
+    h.state_mut().set_status("");
+    step(&mut h, 400);
+    h.get_by_label("The pot is empty");
+
+    h.get_by_label("Discard").click();
+    step(&mut h, 3);
+    assert!(h.query_by_label("The pot is empty").is_none(), "discarded on purpose");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_sheet_survives_a_save_and_a_reopen() {
     let dir = scratch("reopen");
     let (mut h, root) = project_window(&dir);

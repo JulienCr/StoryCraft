@@ -88,6 +88,12 @@ mod native {
         text: String,
     }
 
+    /// A draft `scene.setSheet` refused: kept, with the reason, until the author retries or discards it.
+    struct Refused {
+        draft: Draft,
+        why: String,
+    }
+
     /// What the sheet remembers between frames.
     #[derive(Default)]
     pub struct State {
@@ -95,6 +101,7 @@ mod native {
         seen: Option<(PathBuf, i64, u64)>,
         sheets: BTreeMap<String, SceneSheet>,
         draft: Option<Draft>,
+        refused: Vec<Refused>,
     }
 
     /// Read the sheets again when the project's rows moved. Call it before drawing anything that reads them.
@@ -130,7 +137,13 @@ mod native {
 
     /// Write the field being typed in as one `scene.setSheet`.
     pub fn flush(app: &mut ScriptApp) {
-        let Some(draft) = app.scene_sheet.draft.take() else { return };
+        if let Some(draft) = app.scene_sheet.draft.take() {
+            write(app, draft);
+        }
+    }
+
+    /// Run `scene.setSheet` for `draft`; when the engine refuses, the text is kept in `refused`, never dropped.
+    fn write(app: &mut ScriptApp, draft: Draft) {
         let value = if draft.field == Field::Timeline {
             match draft.text.trim() {
                 "" => json!(null),
@@ -146,8 +159,44 @@ mod native {
         } else {
             json!(draft.text)
         };
-        if app.execute("scene.setSheet", json!({"scene": draft.scene, draft.field.key(): value})).is_ok() {
-            app.scene_sheet.seen = None;
+        let params = json!({"scene": draft.scene, draft.field.key(): value});
+        match app.execute("scene.setSheet", params) {
+            Ok(_) => {
+                app.scene_sheet.refused.retain(|r| r.draft.scene != draft.scene || r.draft.field != draft.field);
+                app.scene_sheet.seen = None;
+            }
+            Err(e) => app.scene_sheet.refused.push(Refused { draft, why: e.to_string() }),
+        }
+    }
+
+    /// The drafts the engine refused, with what to do about each. Shown until each is written or discarded.
+    fn refused_notice(app: &mut ScriptApp, ui: &mut Ui) {
+        let (t, lang) = (app.tokens(), app.prefs.appearance.language);
+        let (mut retry, mut discard) = (None, None);
+        for (i, r) in app.scene_sheet.refused.iter().enumerate() {
+            egui::Frame::NONE.fill(t.warn_soft).corner_radius(6.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let says = lang.format(
+                    "Not written to the scene sheet ({field}): {why}",
+                    &[("field", lang.text(r.draft.field.label()).to_string()), ("why", r.why.clone())],
+                );
+                ui.label(RichText::new(says).size(12.5).color(t.warn));
+                ui.label(RichText::new(&r.draft.text).size(12.5).color(t.text));
+                ui.horizontal(|ui| {
+                    if ui.button(lang.text("Try again")).clicked() {
+                        retry = Some(i);
+                    }
+                    if ui.button(lang.text("Discard")).clicked() {
+                        discard = Some(i);
+                    }
+                });
+            });
+        }
+        if let Some(i) = discard {
+            app.scene_sheet.refused.remove(i);
+        } else if let Some(i) = retry {
+            let r = app.scene_sheet.refused.remove(i);
+            write(app, r.draft);
         }
     }
 
@@ -189,6 +238,7 @@ mod native {
     /// at scene `index` whose heading is paragraph `para`. Needs a project.
     pub fn fields(app: &mut ScriptApp, ui: &mut Ui, index: usize, para: usize) {
         sync(app);
+        refused_notice(app, ui);
         let Some(scene) = scene_of(app, para) else { return };
         let sheet = app.scene_sheet.sheets.get(&scene).cloned().unwrap_or_default();
         for field in Field::ALL {

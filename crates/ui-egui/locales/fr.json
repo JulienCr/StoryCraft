@@ -231,6 +231,7 @@
   "No cue yet.": "Aucune réplique pour l’instant.",
   "No facts yet.": "Aucun fait pour l’instant.",
   "No relations yet.": "Aucune relation pour l’instant.",
+  "Not written to the scene sheet ({field}): {why}": "Non enregistré dans la fiche de scène ({field}) : {why}",
   "Not set": "Non précisé",
   "Nothing in the bible comes from this scene yet.": "Rien dans la bible ne vient encore de cette scène.",
   "Objective": "Objectif",

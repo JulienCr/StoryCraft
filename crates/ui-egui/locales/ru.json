@@ -231,6 +231,7 @@
   "No cue yet.": "Реплик пока нет.",
   "No facts yet.": "Фактов пока нет.",
   "No relations yet.": "Связей пока нет.",
+  "Not written to the scene sheet ({field}): {why}": "Не записано в карточку сцены ({field}): {why}",
   "Not set": "Не задано",
   "Nothing in the bible comes from this scene yet.": "Пока ничто в библии не взято из этой сцены.",
   "Objective": "Цель",
