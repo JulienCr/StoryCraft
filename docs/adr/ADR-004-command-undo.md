@@ -282,7 +282,7 @@ Pourquoi `begin_group` ne réutilise pas `squash_history` et `rollback_history` 
 | `a_batch_of_proposals_is_all_or_nothing_in_one_step` et `a_per_item_batch_gives_one_step_each_and_a_failure_only_drops_its_item` | AI-072 | à écrire |
 | `a_proposal_appended_by_the_pipeline_is_not_undoable_and_survives_unrelated_undos` | décision 3 | à écrire |
 | `rejecting_a_proposal_is_an_undoable_status_change` | AI-002 | à écrire |
-| `an_mcp_mutation_goes_through_apply_and_the_user_can_undo_it` | ARCH-021 | à écrire (permissions d'undo : question 5) |
+| `an_mcp_mutation_goes_through_apply_and_the_user_can_undo_it` | ARCH-021 | à écrire (permissions d'undo : question 5, tranchée par ADR-005) |
 
 **SC-004 et moteur** (la partie qui conditionne le reste)
 
@@ -310,7 +310,7 @@ Les questions 1 et 4 sont tranchées (voir § Décisions de l'orchestrateur). Le
 2. **Politique d'un conflit d'undo.** Aujourd'hui l'undo est refusé et le pas reste. Il faut sans doute un geste « oublier ce pas et les plus anciens » pour ne pas bloquer l'auteur ; non conçu. Propriétaire : SC-013 (première action réelle).
 3. **Bornes** `MAX_PATCHES_PER_ACTION` et `MAX_SIDE_BYTES` : non mesurées. À calibrer sur un projet réel. Propriétaire : SC-013.
 4. **Résolue.** Le patch amont est la première PR de SC-009, après SC-004 (§ Décisions de l'orchestrateur).
-5. **Qui peut défaire par le MCP.** Un agent peut-il annuler les pas de l'auteur ? Proposition : seulement les pas qu'il a lui-même créés, par un jeton de pas. Non conçu. Propriétaire : SC-019 (permissions MCP).
+5. **Qui peut défaire par le MCP.** Tranchée par ADR-005 (décision 13, ★9, 2026-11-28). Un agent peut défaire ses propres actions **acceptées** par une **nouvelle action compensatoire** ajoutée à l'historique unique (patchs compare-and-set, refusée avec un conflit si l'auteur a modifié le passage depuis). Il ne dépile ni ne réécrit jamais la pile de l'auteur et ne peut jamais défaire une action de l'auteur ; le « jeton de pas » esquissé ici est abandonné. Propriétaire : SC-019 (permissions MCP).
 6. **Acceptation partielle d'une proposition (AI-031)** : une action avec le sous-ensemble choisi, ou une action par changement indépendant ? Proposition : un sous-ensemble par clic. Propriétaire : SC-020.
 7. **`replace_script` après une modification externe** (DATA-032) : l'historique est vidé ; que devient `pending` (garder le texte local garde les patchs, importer les jette) ? À décrire avec SC-009. Propriétaire : SC-009.
 8. **Patchs non rattachés à un document** (fiche de bible partagée entre épisodes) : dans quelle transaction B montent-ils quand plusieurs documents sont sales ? S2 (séries). Propriétaire : SC-023.
