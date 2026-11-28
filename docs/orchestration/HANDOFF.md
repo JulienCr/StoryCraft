@@ -35,24 +35,20 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 - **Blocage** : passer la tâche en `BLOCKED` dans la roadmap avec la cause, préparer une feuille de décision, passer à la tâche suivante. Ne jamais improviser une décision structurante.
 - Toujours interdit sans l'humain : dépense payante (fal, API), publication, changement de licence du code, migration destructive.
 
-## 4. En vol (mise à jour 2026-11-28, après-midi)
+## 4. En vol (mise à jour 2026-11-28, soir)
 
 | Travail | PR | Prochaine étape |
 | --- | --- | --- |
-| SC-014 fiche de scène | #89 | intégration (fiche orpheline signalée dans « Liens à vérifier », brouillon conservé en cas d'échec) |
-| SC-019c IA dans l'app | #91 | retour 1 : verrou `poc/undo-spike`, classe de tables « journal », purge sur validation, tests `claude -p` distant et annulation |
-| SC-012b profil Théâtre (3 styles, actes/scènes, distribution, A4, texte comédien) | à ouvrir | plan à valider par l'orchestrateur |
+| SC-012b profil Théâtre (3 styles, actes, distribution, A4, texte comédien) | #94 | retour 1 : distribution sur plusieurs pages, distribution depuis la bible pour tous les exports, style inline sans bascule silencieuse (décision orchestrateur, D-016), réimport PDF (issue à ouvrir), trous de tests |
 | SC-033 base de connaissance | `sc-033/craft-kb` (session `storycraft-98`) | PR par cette session |
-
-Issues de suivi : #75, #76, #79, #87, #90, #92.
 
 ## 5. Prochaines tâches
 
-1. Validation humaine : gate S0 (`docs/qa/S0-GATE.md`, Windows) ; visuel SC-011/SC-013 ; ★1 (conditions `claude -p`) et ★2 (premier appel réel).
-2. SC-012b : 3 mises en page théâtre par document (nom centré / « NOM. — » / nom à gauche en gras puis réplique à la ligne), actes/scènes, distribution, A4, texte comédien.
-3. SC-019c : branchement de `storycraft-ai` dans l'app (réglages IA au niveau de l'application, diff dans la page, D-006), après #83.
-4. SC-015, SC-016 (recherche du Navigateur), SC-017, puis gate S1 (SC-018).
-5. Issues ouvertes : #75, #76, #79.
+1. Après #94 : **#95** (un document de projet perd la plupart de ses `Settings` à la réouverture : perte de données, à traiter en priorité, en généralisant `doc_settings`).
+2. **SC-012c** : vues théâtre masquables (ruban actes/scènes, colonne Distribution, « qui est en scène ? »), profil Théâtre seulement.
+3. **SC-015**, **SC-016** (recherche du Navigateur, synchronisation navigateur/cartes/inspecteur), **SC-017** (formats, imports/exports), puis **gate S1** (SC-018).
+4. Issues : #75, #76, #79, #87, #90, #92, #96 (et celle du réimport PDF théâtre).
+5. Humain : gate S0 (`docs/qa/S0-GATE.md`, Windows), validation visuelle SC-011/013/014, ★1 et ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`).
 
 ## 6. Comment reprendre
 
