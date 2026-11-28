@@ -90,7 +90,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
                         Align2::LEFT_TOP,
                         elide(&sc.heading, 30),
                         FontId::new(13.0, egui::FontFamily::Name("courier-bold".into())),
-                        t.ink,
+                        t.text,
                     );
                     // Tags as chips.
                     let mut x = r.left() + 12.0;
@@ -157,6 +157,27 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
     }
 }
 
+/// The colour swatches and a "No colour" button. Returns the choice made: `Some(None)` for no colour.
+pub fn colour_picker(ui: &mut Ui, lang: crate::i18n::Language, color: Option<CardColor>) -> Option<Option<CardColor>> {
+    let mut choice = None;
+    ui.horizontal(|ui| {
+        for c in CardColor::ALL {
+            let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+            ui.painter().circle_filled(r.center(), 8.0, card_rgb(c));
+            if color == Some(c) {
+                ui.painter().circle_stroke(r.center(), 9.5, Stroke::new(1.5, ui.visuals().text_color()));
+            }
+            if resp.on_hover_text(c.id()).clicked() {
+                choice = Some(Some(c));
+            }
+        }
+    });
+    if ui.button(lang.text("No colour")).clicked() {
+        choice = Some(None);
+    }
+    choice
+}
+
 fn card_menu(
     app: &mut ScriptApp,
     ui: &mut Ui,
@@ -167,21 +188,8 @@ fn card_menu(
 ) {
     let lang = app.prefs.appearance.language;
     ui.label(RichText::new(lang.text("Colour")).strong());
-    ui.horizontal(|ui| {
-        for c in CardColor::ALL {
-            let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
-            ui.painter().circle_filled(r.center(), 8.0, card_rgb(c));
-            if color == Some(c) {
-                ui.painter().circle_stroke(r.center(), 9.5, Stroke::new(1.5, ui.visuals().text_color()));
-            }
-            if resp.on_hover_text(c.id()).clicked() {
-                actions.push(("scene.setColor", json!({"index": index, "color": c.id()})));
-                ui.close();
-            }
-        }
-    });
-    if ui.button(lang.text("No colour")).clicked() {
-        actions.push(("scene.setColor", json!({"index": index, "color": null})));
+    if let Some(choice) = colour_picker(ui, lang, color) {
+        actions.push(("scene.setColor", json!({"index": index, "color": choice.map(|c| c.id())})));
         ui.close();
     }
     ui.separator();

@@ -1,17 +1,16 @@
-//! The « Liens à vérifier » window (SC-005b): blocks whose identity an outside edit left in doubt and
-//! that something in the project points at. The widget only reads the engine's review and sends
-//! `project.confirmBlock`, so it can move into the inspector tab later.
+//! The « Liens à vérifier » panel (SC-005b): blocks whose identity an outside edit left in doubt and
+//! that something in the project points at. It lives in the Notes tab of the Inspector; the widget
+//! only reads the engine's review and sends `project.confirmBlock`.
 
-use egui::{Align2, RichText, Ui, vec2};
+use egui::{RichText, Ui};
 use serde_json::{Value, json};
 
 use crate::ScriptApp;
 use crate::i18n::Language;
 
-/// What the window remembers between frames.
+/// What the panel remembers between frames.
 #[derive(Default)]
 pub struct State {
-    open: bool,
     /// The session revision, the saved revision and the project the cached view was read at.
     seen: Option<(u64, Option<i64>, std::path::PathBuf)>,
     view: View,
@@ -103,13 +102,41 @@ fn refresh(app: &mut ScriptApp) {
 #[cfg(target_arch = "wasm32")]
 fn refresh(_app: &mut ScriptApp) {}
 
+/// Per frame: read the review again when the script or the project changed.
+pub fn tick(app: &mut ScriptApp) {
+    refresh(app);
+}
+
+/// Links waiting for an answer.
+pub fn pending(app: &ScriptApp) -> usize {
+    app.links_ui.view.links
+}
+
+/// The pill text of the top bar: links to check, else links left without a block; `None` when there is neither.
+pub fn badge(app: &ScriptApp) -> Option<String> {
+    let (lang, view) = (app.prefs.appearance.language, &app.links_ui.view);
+    if view.links > 0 {
+        Some(count_text(lang, view.links))
+    } else if view.dangling_links > 0 {
+        Some(dangling_text(lang, view.dangling_links))
+    } else {
+        None
+    }
+}
+
+/// Open the Inspector on its Notes tab, where the review is.
+pub fn reveal(app: &mut ScriptApp) {
+    app.inspector = true;
+    app.inspector_tab = crate::shell::INSPECTOR_NOTES;
+}
+
 /// After a project was opened: say how many links need checking, and show them.
 pub fn after_open(app: &mut ScriptApp) {
     app.links_ui.seen = None;
     refresh(app);
     let n = app.links_ui.view.links;
     if n > 0 {
-        app.links_ui.open = true;
+        reveal(app);
         let lang = app.prefs.appearance.language;
         app.set_status(count_text(lang, n));
     }
@@ -147,7 +174,7 @@ fn links_block(ui: &mut Ui, lang: Language, links: &[Link]) {
     }
 }
 
-/// The content of the window; the caller sends the command it returns.
+/// The review's content; the caller sends the command it returns.
 fn content(ui: &mut Ui, lang: Language, view: &View) -> Option<Value> {
     let mut command = None;
     ui.label(
@@ -214,38 +241,17 @@ fn content(ui: &mut Ui, lang: Language, view: &View) -> Option<Value> {
     command
 }
 
-/// Draw the window, or the small button that brings it back while answers are waiting.
-pub fn window(app: &mut ScriptApp, ctx: &egui::Context) {
-    refresh(app);
+/// Draw the review in the Inspector's Notes tab. Returns `false`, drawing nothing, when there is none.
+pub fn tab(app: &mut ScriptApp, ui: &mut Ui) -> bool {
     if app.links_ui.view.is_empty() {
-        app.links_ui.open = false;
-        return;
+        return false;
     }
     let lang = app.prefs.appearance.language;
-    let mut command = None;
-    if app.links_ui.open {
-        let view = app.links_ui.view.clone();
-        let mut open = true;
-        let corner = egui::pos2((ctx.content_rect().right() - 480.0).max(0.0), 96.0);
-        egui::Window::new(lang.text("Links to check"))
-            .id(egui::Id::new("links-to-check"))
-            .open(&mut open)
-            .default_width(460.0)
-            .default_pos(corner)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| command = content(ui, lang, &view));
-            });
-        app.links_ui.open = open;
-    } else if app.links_ui.view.links > 0 || app.links_ui.view.dangling_links > 0 {
-        let view = &app.links_ui.view;
-        let label = if view.links > 0 { count_text(lang, view.links) } else { dangling_text(lang, view.dangling_links) };
-        let clicked = egui::Area::new(egui::Id::new("links-to-check-badge"))
-            .anchor(Align2::RIGHT_BOTTOM, vec2(-12.0, -36.0))
-            .show(ctx, |ui| ui.button(RichText::new(label).size(12.0)).clicked())
-            .inner;
-        app.links_ui.open = clicked;
-    }
-    if let Some(v) = command {
+    let view = app.links_ui.view.clone();
+    ui.label(RichText::new(lang.text("Links to check")).strong());
+    ui.add_space(2.0);
+    if let Some(v) = content(ui, lang, &view) {
         app.run("project.confirmBlock", v);
     }
+    true
 }

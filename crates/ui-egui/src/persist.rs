@@ -46,6 +46,7 @@ pub struct Prefs {
     pub editing: Editing,
     pub files: Files,
     pub speech: Speech,
+    pub layout: Layout,
 }
 
 /// `[appearance]`
@@ -97,6 +98,41 @@ pub struct Files {
 impl Default for Files {
     fn default() -> Self {
         Files { recent: Vec::new(), autosave_seconds: 60, backups_kept: 5 }
+    }
+}
+
+/// `[layout]`: the side panels of the window. Added after 0.3, so a file without it loads with these defaults.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layout {
+    pub navigator_open: bool,
+    pub inspector_open: bool,
+    /// Panel widths in points.
+    pub navigator_width: f64,
+    pub inspector_width: f64,
+    /// Active tab: navigator 0 scenes, 1 characters, 2 notes, 3 bookmarks; inspector 0 scene, 1 character, 2 notes, 3 AI.
+    pub navigator_tab: u8,
+    pub inspector_tab: u8,
+}
+
+/// Width limits of the side panels, in points.
+pub const PANEL_WIDTH: std::ops::RangeInclusive<f64> = 180.0..=520.0;
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout { navigator_open: true, inspector_open: true, navigator_width: 240.0, inspector_width: 290.0, navigator_tab: 0, inspector_tab: 0 }
+    }
+}
+
+impl Layout {
+    fn sanitized(mut self) -> Layout {
+        let d = Layout::default();
+        let width = |w: f64, fallback: f64| if w.is_finite() { w.clamp(*PANEL_WIDTH.start(), *PANEL_WIDTH.end()).round() } else { fallback };
+        self.navigator_width = width(self.navigator_width, d.navigator_width);
+        self.inspector_width = width(self.inspector_width, d.inspector_width);
+        self.navigator_tab = self.navigator_tab.min(3);
+        self.inspector_tab = self.inspector_tab.min(3);
+        self
     }
 }
 
@@ -154,6 +190,7 @@ impl Prefs {
         self.files.backups_kept = self.files.backups_kept.min(100);
         self.speech.rate = self.speech.rate.clamp(80, 400);
         self.speech.narrator_voice = scriptcraft_doc::voices::clean_voice_name(&self.speech.narrator_voice).unwrap_or_default();
+        self.layout = self.layout.sanitized();
         self
     }
 }
@@ -193,6 +230,7 @@ pub fn parse_legacy_prefs(bytes: &[u8]) -> Result<Prefs, String> {
             backups_kept: old.backups.unwrap_or(d.files.backups_kept),
         },
         speech: d.speech,
+        layout: d.layout,
     }
     .sanitized())
 }

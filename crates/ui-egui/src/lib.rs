@@ -26,6 +26,7 @@ pub mod printing;
 pub mod production;
 pub mod project_ui;
 mod reports;
+pub mod shell;
 pub mod speech;
 pub mod split;
 pub mod storymap;
@@ -94,6 +95,9 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.view.outline", "Outline", "View", "Mod+Alt+5"),
     ("ui.toggleStoryMap", "Story Map", "View", "Mod+Alt+M"),
     ("ui.toggleNavigator", "Navigator", "View", "Mod+Alt+N"),
+    ("ui.toggleInspector", "Inspector", "View", "Mod+Alt+I"),
+    ("ui.distractionFree", "Distraction-Free Mode", "View", "Mod+Alt+F"),
+    ("ui.mode", "Workspace", "View", ""),
     ("ui.theme.toggle", "Dark Mode", "View", "Mod+Alt+D"),
     ("ui.theme.dark", "Dark Theme", "View", ""),
     ("ui.theme.light", "Light Theme", "View", ""),
@@ -153,6 +157,12 @@ pub struct ScriptApp {
     pub navigator: bool,
     /// Which navigator tab: 0 scenes, 1 characters, 2 notes, 3 bookmarks.
     pub nav_tab: usize,
+    /// The Inspector on the right is shown.
+    pub inspector: bool,
+    /// Which inspector tab: 0 scene, 1 character, 2 notes, 3 AI.
+    pub inspector_tab: usize,
+    /// Bible or Rehearsal: a placeholder screen replaces the views until another view is chosen.
+    pub placeholder: Option<shell::Mode>,
     /// Split screen: the second pane and which pane has focus.
     pub split: split::Split,
     /// The beat board's pan, zoom, selection and Beat window.
@@ -275,6 +285,9 @@ impl ScriptApp {
             dark: false,
             navigator: true,
             nav_tab: 0,
+            inspector: true,
+            inspector_tab: 0,
+            placeholder: None,
             split: split::Split::default(),
             board: beatboard::BoardState::default(),
             bookmark_edit: None,
@@ -413,6 +426,10 @@ impl ScriptApp {
         self.canvas.zoom = p.appearance.zoom as f32;
         self.spelling = p.editing.spelling;
         self.enter_picker = p.editing.element_list_on_enter;
+        self.navigator = p.layout.navigator_open;
+        self.inspector = p.layout.inspector_open;
+        self.nav_tab = usize::from(p.layout.navigator_tab);
+        self.inspector_tab = usize::from(p.layout.inspector_tab);
         self.prefs = p;
     }
 
@@ -422,6 +439,11 @@ impl ScriptApp {
         self.prefs.appearance.zoom = (f64::from(self.canvas.zoom) * 100.0).round() / 100.0;
         self.prefs.editing.spelling = self.spelling;
         self.prefs.editing.element_list_on_enter = self.enter_picker;
+        let layout = &mut self.prefs.layout;
+        layout.navigator_open = self.navigator;
+        layout.inspector_open = self.inspector;
+        layout.navigator_tab = u8::try_from(self.nav_tab.min(3)).unwrap_or(0);
+        layout.inspector_tab = u8::try_from(self.inspector_tab.min(3)).unwrap_or(0);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(store) = self.settings.as_mut()
             && store.get() != &self.prefs
@@ -708,7 +730,10 @@ impl ScriptApp {
                     .ok_or_else(|| CmdError::Params("`view` (page, cards, reports, outline, beats) is required".into()))?;
                 let v = View::parse(v).ok_or_else(|| CmdError::Params(format!("unknown view `{v}`")))?;
                 match p.get("pane").and_then(Value::as_u64) {
-                    Some(0) => self.view = v,
+                    Some(0) => {
+                        self.view = v;
+                        self.placeholder = None;
+                    }
                     Some(1) => {
                         if !self.split.on() {
                             self.split.mode = split::SplitMode::SideBySide;
@@ -748,6 +773,15 @@ impl ScriptApp {
                 self.nav_tab = 3;
             }
             "ui.toggleNavigator" => self.navigator = !self.navigator,
+            "ui.toggleInspector" => self.inspector = !self.inspector,
+            "ui.distractionFree" => {
+                let hide = self.navigator || self.inspector;
+                (self.navigator, self.inspector) = (!hide, !hide);
+            }
+            "ui.mode" => {
+                let m = p.get("mode").and_then(Value::as_str).and_then(shell::Mode::parse);
+                shell::set_mode(self, m.ok_or_else(|| CmdError::Params("`mode` (writing, plan, bible, rehearsal) is required".into()))?);
+            }
             "ui.palette" => self.palette.open(),
             "ui.theme.toggle" => {
                 self.dark = !self.dark;
@@ -883,7 +917,7 @@ impl ScriptApp {
             other => return Err(CmdError::Unknown(other.to_string())),
         }
         Ok(
-            json!({"view": self.view.id(), "split": self.split.mode.id(), "second": self.split.second.id(), "focusPane": self.split.focus, "dark": self.dark, "zoom": self.canvas.zoom, "navigator": self.navigator, "showTags": self.show_tags, "alternates": self.alt_window, "language": self.prefs.appearance.language}),
+            json!({"view": self.view.id(), "split": self.split.mode.id(), "second": self.split.second.id(), "focusPane": self.split.focus, "dark": self.dark, "zoom": self.canvas.zoom, "navigator": self.navigator, "inspector": self.inspector, "mode": shell::mode(self).id(), "showTags": self.show_tags, "alternates": self.alt_window, "language": self.prefs.appearance.language}),
         )
     }
 
@@ -1099,20 +1133,28 @@ impl ScriptApp {
         palette::show(self, &ctx);
         chrome::global_shortcuts(self, &ctx);
         chrome::menu_bar(self, ui);
+        shell::top_bar(self, ui);
         chrome::toolbar(self, ui);
         if self.find.is_some() {
             chrome::find_bar(self, ui);
         }
         let status = self.status.as_ref().map(|(s, _)| s.clone());
         chrome::status_bar(self, ui, status);
+        links_ui::tick(self);
         if self.navigator {
             chrome::navigator(self, ui);
+        }
+        if self.inspector {
+            shell::inspector(self, ui);
         }
         if self.story_map {
             storymap::panel(self, ui);
         }
         let t = self.tokens();
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.desk)).show(ui, |ui| split::central(self, ui));
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.desk)).show(ui, |ui| match self.placeholder {
+            Some(m) => shell::placeholder(self, ui, m),
+            None => split::central(self, ui),
+        });
         self.dialog_buttons.clear();
         chrome::dialogs(self, &ctx);
         annotations::dialogs(self, &ctx);
@@ -1120,6 +1162,5 @@ impl ScriptApp {
         collab_ui::window(self, &ctx);
         speech::windows(self, &ctx);
         drafts::dialogs(self, &ctx);
-        links_ui::window(self, &ctx);
     }
 }

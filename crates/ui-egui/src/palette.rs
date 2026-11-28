@@ -106,6 +106,8 @@ const ENTRIES: &[Entry] = &[
     with("View › Split Screen", "Side by Side", "ui.split", r#"{"mode":"sideBySide"}"#),
     with("View › Split Screen", "Stacked", "ui.split", r#"{"mode":"stacked"}"#),
     e("View", "Navigator", "ui.toggleNavigator"),
+    e("View", "Inspector", "ui.toggleInspector"),
+    e("View", "Distraction-Free Mode", "ui.distractionFree"),
     e("View", "Scene Numbers", "view.toggleSceneNumbers"),
     e("View", "Dark Mode", "ui.theme.toggle"),
     e("View", "Zoom In", "ui.zoomIn"),
@@ -463,6 +465,7 @@ mod tests {
     /// `ui.*` commands that are not in a menu (or need parameters a palette cannot ask for).
     const NOT_OFFERED: &[&str] = &[
         "ui.palette",
+        "ui.mode",
         "ui.theme.dark",
         "ui.theme.light",
         "ui.splitView",
