@@ -1087,6 +1087,7 @@ impl ScriptApp {
             ctx.request_repaint();
             return;
         }
+        palette::restore_focus(self, &ctx);
         palette::show(self, &ctx);
         chrome::global_shortcuts(self, &ctx);
         chrome::menu_bar(self, ui);

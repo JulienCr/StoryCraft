@@ -185,6 +185,10 @@ pub struct Palette {
     selected: usize,
     /// Indices into [`ENTRIES`], most recent first. Kept for the session only.
     recent: Vec<usize>,
+    /// The widget that had keyboard focus when the palette opened.
+    return_focus: Option<Id>,
+    just_opened: bool,
+    restore: Option<(Id, u8)>,
 }
 
 impl Palette {
@@ -193,7 +197,7 @@ impl Palette {
     }
 
     pub fn open(&mut self) {
-        *self = Palette { open: true, recent: std::mem::take(&mut self.recent), ..Palette::default() };
+        *self = Palette { open: true, just_opened: true, recent: std::mem::take(&mut self.recent), ..Palette::default() };
     }
 
     /// The labels (English keys) of the commands run from the palette, most recent first.
@@ -205,6 +209,18 @@ impl Palette {
         self.recent.retain(|i| *i != entry);
         self.recent.insert(0, entry);
         self.recent.truncate(RECENT_KEPT);
+    }
+}
+
+/// Hands the keyboard back one frame after the modal is gone: egui blocks the widgets under a modal.
+pub fn restore_focus(app: &mut ScriptApp, ctx: &egui::Context) {
+    match app.palette.restore.take() {
+        Some((id, 0)) => ctx.memory_mut(|m| m.request_focus(id)),
+        Some((id, wait)) => {
+            app.palette.restore = Some((id, wait - 1));
+            ctx.request_repaint();
+        }
+        None => {}
     }
 }
 
@@ -305,6 +321,9 @@ fn rank(items: &[Item], query: &str, recent: &[usize]) -> Vec<usize> {
 pub fn show(app: &mut ScriptApp, ctx: &egui::Context) {
     if !app.palette.open {
         return;
+    }
+    if std::mem::take(&mut app.palette.just_opened) {
+        app.palette.return_focus = ctx.memory(|m| m.focused());
     }
     let items = build_items(app);
     let (esc, up, down, enter, toggle) = ctx.input_mut(|i| {
@@ -408,8 +427,8 @@ pub fn show(app: &mut ScriptApp, ctx: &egui::Context) {
     }
     if close {
         app.palette.open = false;
-        let pane = app.split.focus.min(1);
-        ctx.memory_mut(|m| m.request_focus(crate::canvas::canvas_id_for(pane)));
+        let back = app.palette.return_focus.take().unwrap_or_else(|| crate::canvas::canvas_id_for(app.split.focus.min(1)));
+        app.palette.restore = Some((back, 1));
     }
     if let Some((id, params)) = run {
         app.run(id, params);

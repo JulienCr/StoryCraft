@@ -189,6 +189,20 @@ fn clicking_a_result_keeps_the_focused_split_pane() {
 }
 
 #[test]
+fn escape_returns_focus_to_the_field_that_had_it() {
+    let (mut h, file) = dirty_window("focus");
+    h.state_mut().execute("ui.find", json!({})).unwrap();
+    step(&mut h, 3);
+    type_text(&mut h, "ab");
+    open_palette(&mut h);
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    type_text(&mut h, "cd");
+    assert_eq!(h.state().find.as_ref().unwrap().find, "abcd", "typing went back to the find field");
+    assert!(script_text(&h).ends_with("EDITED"), "the page did not receive the text");
+    cleanup(&file);
+}
+
+#[test]
 fn an_accent_free_query_finds_an_accented_label() {
     let (mut h, file) = dirty_window("accent");
     open_palette(&mut h);
