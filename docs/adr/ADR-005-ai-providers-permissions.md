@@ -191,7 +191,7 @@ Source de chaque option : `claude --help` de la version 2.1.332, exécuté le 20
 ### 9. Journal d'audit
 
 - Table `ai_audit` dans le paquet de projet (migration additive d'ADR-003), **exclue des exports** (ARCH-033), effaçable sans toucher au canon (AI-075), visible dans l'onglet IA. Une ligne par tentative, y compris refusée ou en échec : requête, fournisseur, modèle, localité, portées, liste des passages (source, rôle, hash), octets, jetons estimés, SHA-256 de la charge utile, résultat (refusé, envoyé, terminé avec n acceptées et m rejetées, échec), usage, nombre de demandes d'outil refusées.
-- Le texte exact envoyé est **conservé aussi longtemps que le projet existe** (★7). L'utilisateur peut à tout moment **purger le texte exact des N derniers jours** (N de son choix) et choisir de **ne garder que le manifeste** (réglage d'application). Le manifeste et le hash suffisent alors à reconstituer ce qui est parti. Conséquence : le journal contient du texte du manuscrit, et des notes privées si elles ont été envoyées ; il reste exclu des exports (ARCH-033) et effaçable.
+- Le texte exact envoyé est **conservé aussi longtemps que le projet existe** (★7). L'utilisateur peut à tout moment **purger le texte exact de plus de N jours** (N de son choix ; rétention glissante, décision humaine du 2026-11-28) et choisir de **ne garder que le manifeste** (réglage d'application). Le manifeste et le hash suffisent alors à reconstituer ce qui est parti. Conséquence : le journal contient du texte du manuscrit, et des notes privées si elles ont été envoyées ; il reste exclu des exports (ARCH-033) et effaçable.
 - Jamais de clé, d'en-tête d'autorisation, de stderr complet. Les logs applicatifs ne portent que des identifiants et des compteurs (AI-073).
 
 ### 10. Défenses contre l'injection
@@ -306,7 +306,7 @@ Le spike n'a pas à changer dans cette PR. Où il diffère des décisions du 202
 - Ancrage par citation exacte : des rejets légitimes seront visibles pour l'auteur (« relancer »). Le coût d'une relance est réel (budget).
 - Première dépendance réseau du dépôt (client HTTP, TLS) et première dépendance trousseau : audit de licences et de sécurité à faire en SC-019, pas ici.
 - Le risque de persuasion dans la cible choisie n'est pas éliminable (décision 10).
-- Le journal d'audit conserve par défaut le texte exact envoyé, notes privées comprises : plus sensible qu'un simple manifeste. Compensation : purge des N derniers jours, option « manifeste seul », exclusion des exports.
+- Le journal d'audit conserve par défaut le texte exact envoyé, notes privées comprises : plus sensible qu'un simple manifeste. Compensation : purge du texte de plus de N jours, option « manifeste seul », exclusion des exports.
 - Les notes privées partent chez le fournisseur choisi (sous plafond et consentement) : la boîte de consentement doit les lister.
 - Plusieurs demandes en vol : réservation atomique du budget à écrire, quota d'abonnement consommable en rafale.
 - Un agent MCP peut défaire ses propres propositions acceptées : une mutation non humaine, bornée par les patchs compare-and-set et tracée dans l'onglet IA.
@@ -354,7 +354,7 @@ Le spike n'a pas à changer dans cette PR. Où il diffère des décisions du 202
 | `two_requests_on_different_scenes_run_together_and_a_second_on_the_same_scene_is_refused` | AI-065 | à écrire |
 | `concurrent_requests_reserve_the_budget_atomically` | AI-063 | à écrire |
 | `one_retry_on_429_and_5xx_and_never_after_a_validation_rejection_or_a_cancellation` | AI-065 | à écrire |
-| `the_exact_sent_text_is_kept_until_purged_and_purge_last_n_days_and_manifest_only_work` | AI-075 | à écrire |
+| `the_exact_sent_text_is_kept_until_purged_and_purge_older_than_n_days_and_manifest_only_work` | AI-075 | à écrire |
 
 **SC-020 : propositions**
 
@@ -404,7 +404,7 @@ L'humain a répondu aux questions ★1 à ★16. Les décisions ci-dessus en tie
 - ★4 **Environnement filtré** : `ANTHROPIC_API_KEY` n'est jamais transmise à `claude -p`.
 - ★5 **Shim npm `.cmd`** : refusé sous Windows, installation native demandée.
 - ★6 **Découpage** : confirmé. Le projet ne porte que le plafond (`off` / `local_only` / `allowed`) ; le consentement reste sur la machine. Nouveau : **tous** les réglages IA (fournisseur, service, modèle, point d'accès, clés) sont au niveau de l'application.
-- ★7 **Rétention** : le texte exact envoyé est gardé aussi longtemps que le projet existe ; option pour purger les N derniers jours (N choisi par l'utilisateur) et option pour ne garder que le manifeste.
+- ★7 **Rétention** : le texte exact envoyé est gardé aussi longtemps que le projet existe ; option pour purger le texte de plus de N jours (N choisi par l'utilisateur ; sens confirmé le 2026-11-28) et option pour ne garder que le manifeste.
 - ★8 **Provenance** : vue à la demande, désactivée par défaut, qui surligne le texte issu de propositions IA acceptées ; le `.fountain` reste non marqué.
 - ★9 **MCP** : un agent peut proposer, retirer ses propositions en attente et défaire ses propres actions acceptées, par une action compensatoire ajoutée à l'historique (compare-and-set, conflit si l'auteur a modifié le passage) ; jamais dépiler la pile de l'auteur, jamais défaire une action de l'auteur. Réponse à la question 5 d'ADR-004.
 - ★10 **Ancrage** (citation exacte ou segments numérotés) : inchangé, calibré par mesure en SC-019.
@@ -416,7 +416,7 @@ L'humain a répondu aux questions ★1 à ★16. Les décisions ci-dessus en tie
 - ★16 **Caractères invisibles** : retirés de la copie envoyée avec un avertissement visible ; le manuscrit n'est jamais modifié ; ceux de la sortie du modèle restent refusés.
 - ★1 à ★3, synthèse : `claude -p` est implémenté en premier ; présélectionné quand il est détecté ; sinon la suggestion par défaut est OpenAI-compatible (Ollama) ; aucun binaire diffusé n'embarque `claude -p` tant que ★1 n'est pas vérifiée. Interprétation de l'orchestrateur, à confirmer.
 
-**Points d'interprétation à confirmer** : (a) le plafond du projet se réduit au mode (la liste de portées interdites est abandonnée) ; (b) `PrivateNotes` reste une portée visible dans la boîte de consentement, accordée avec les autres, sans question par requête ; (c) « purger les N derniers jours » est lu littéralement (le texte des N derniers jours est effacé) ; (d) la clé d'exclusion de ★13 est la scène de la cible ; (e) les erreurs de transport ne sont plus relancées automatiquement et `claude -p` n'est pas relancé par StoryCraft ; (f) `proposal.revert` referme la pile redo comme toute action.
+**Points d'interprétation à confirmer** : (a) le plafond du projet se réduit au mode (la liste de portées interdites est abandonnée) ; (b) `PrivateNotes` reste une portée visible dans la boîte de consentement, accordée avec les autres, sans question par requête ; (c) « purger les N derniers jours » est **confirmé par l'humain : on efface ce qui a plus de N jours** ; (d) la clé d'exclusion de ★13 est la scène de la cible ; (e) les erreurs de transport ne sont plus relancées automatiquement et `claude -p` n'est pas relancé par StoryCraft ; (f) **confirmé par l'humain** : `proposal.revert` referme la pile redo comme toute action.
 
 Hors humain : audit de licences et de sécurité de l'arbre `ureq`/rustls et de `keyring` (SC-019) ; tuage d'arbre sous Windows (R4).
 
