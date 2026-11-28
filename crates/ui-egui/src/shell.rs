@@ -175,7 +175,7 @@ fn vertical_rule(ui: &mut Ui, t: &Tokens) {
 /// The wordmark with its ink-drop dot, then the breadcrumb when there is room for more than a stub.
 fn left_group(app: &ScriptApp, ui: &mut Ui, t: &Tokens) {
     ui.spacing_mut().item_spacing.x = 6.0;
-    ui.label(RichText::new("StoryCraft").size(19.0).strong());
+    ui.label(RichText::new("StoryCraft").font(egui::FontId::new(19.0, egui::FontFamily::Name(crate::theme::WORDMARK_FAMILY.into()))));
     let (dot, _) = ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover());
     ui.painter().circle_filled(dot.center() + vec2(0.0, 5.0), 3.0, t.accent);
     vertical_rule(ui, t);

@@ -16,6 +16,7 @@ the window icon in `apps/scriptcraft/src/main.rs`).
 | `crates/fonts/fonts/CourierBadi-Italic.ttf` | same | same | SIL OFL 1.1 |
 | `crates/fonts/fonts/CourierBadi-BoldItalic.ttf` | same | same | SIL OFL 1.1 |
 | `crates/fonts/fonts/NotoEmoji-Subset.ttf` | Google LLC (Noto Emoji, monochrome) | https://github.com/google/fonts/tree/5026800714d07231937d92eb4cceabf06e05d74e/ofl/notoemoji (`NotoEmoji[wght].ttf`, SHA-256 `de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551`), instanced at weight 400 and subset to the emoji and pictograph blocks with fontTools; subset SHA-256 `84a193afd752a96cc652d4ff406e73e508ce30f702b893a7ce3320df00a3c3e1` | SIL Open Font License 1.1 (`crates/fonts/fonts/OFL-NotoEmoji.txt`) |
+| `crates/fonts/fonts/SourceSerif4-SemiBold-Subset.ttf` | The Source Serif 4 Project Authors (Adobe; Source Serif 4, drawn by Frank Grießhammer) | https://github.com/google/fonts/tree/5026800714d07231937d92eb4cceabf06e05d74e/ofl/sourceserif4 (`SourceSerif4[opsz,wght].ttf`, SHA-256 `97b2d4da6e3cb494b5a1e66ae176914d852ccabef49e0c02c0df25f3e39aca0b`), instanced at wght 600 and opsz 20 and subset to Basic Latin and Latin-1 with fontTools (used only by the wordmark); subset SHA-256 `cd5f62f3f3b8808f119c33be83ca8200f6f0600e8b6ce3f1cbac5c44a023efdb` | SIL Open Font License 1.1 (`crates/fonts/fonts/OFL-SourceSerif4.txt`, from the same commit, SHA-256 `5f94c3fd3a23131a417ab5a0c8452de57e70c3cfb9f604d88241f7065ebf9fd9`) |
 
 ## Word lists
 

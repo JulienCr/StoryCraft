@@ -17,6 +17,10 @@ pub const BOLD_ITALIC: &[u8] = include_bytes!("../fonts/CourierBadi-BoldItalic.t
 pub const EMOJI: &[u8] = include_bytes!("../fonts/NotoEmoji-Subset.ttf");
 /// Licence text of the emoji fallback font.
 pub const EMOJI_LICENSE: &str = include_str!("../fonts/OFL-NotoEmoji.txt");
+/// Source Serif 4 SemiBold (wght 600, opsz 20, Basic Latin and Latin-1): the wordmark's face only. SIL OFL 1.1.
+pub const WORDMARK: &[u8] = include_bytes!("../fonts/SourceSerif4-SemiBold-Subset.ttf");
+/// Licence text of the wordmark font.
+pub const WORDMARK_LICENSE: &str = include_str!("../fonts/OFL-SourceSerif4.txt");
 /// The font's licence text.
 pub const LICENSE: &str = include_str!("../fonts/OFL.txt");
 /// The family name.
@@ -116,6 +120,18 @@ const BODY_CENTRE: f32 = 0.33;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_wordmark_font_is_semibold_and_covers_basic_latin_and_latin_1() {
+        let face = ttf_parser::Face::parse(super::WORDMARK, 0).expect("the wordmark font parses");
+        assert_eq!(face.weight(), ttf_parser::Weight::SemiBold);
+        assert!(!face.is_variable(), "the weight is instanced, not left variable");
+        for code in (0x20u32..=0x7e).chain(0xa0..=0xff) {
+            let c = char::from_u32(code).expect("a scalar value");
+            assert!(face.glyph_index(c).is_some(), "U+{code:04X} is missing");
+        }
+        assert!(super::WORDMARK_LICENSE.contains("SIL Open Font License"));
+    }
+
     #[test]
     fn emoji_resolve_to_the_fallback_font_not_the_primary() {
         use super::{Fallback, face_for};
