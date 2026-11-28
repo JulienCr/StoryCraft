@@ -143,10 +143,6 @@ fn click(h: &mut Window, label: &str) {
     step(h, 3);
 }
 
-fn has(h: &Window, label: &str) -> bool {
-    h.query_all_by_label(label).next().is_some()
-}
-
 fn has_part(h: &Window, label: &str) -> bool {
     h.query_all_by_label_contains(label).next().is_some()
 }
@@ -400,14 +396,8 @@ fn the_card_is_drawn_in_the_page_under_the_line_it_concerns_and_can_be_collapsed
     settle(&mut h);
     let para = para_of(&h, "Il fait chaud.");
     let layout = h.state_mut().session.view_layout();
-    let (page, line) = layout
-        .pages
-        .iter()
-        .enumerate()
-        .flat_map(|(i, p)| p.lines.iter().map(move |l| (i, l.clone())))
-        .filter(|(_, l)| l.para == Some(para))
-        .last()
-        .unwrap();
+    let (page, line) =
+        layout.pages.iter().enumerate().flat_map(|(i, p)| p.lines.iter().map(move |l| (i, l.clone()))).rfind(|(_, l)| l.para == Some(para)).unwrap();
     let page_rect = h.state().canvas.page_rects[page];
     let line_bottom = page_rect.top() + (line.y + scriptcraft_geom::LINE_H) * h.state().canvas.zoom;
     let accept = h.get_by_label("Accept").rect();
@@ -650,8 +640,7 @@ fn the_settings_window_says_claude_p_is_unavailable_without_the_feature_and_neve
 #[test]
 fn a_build_with_the_feature_reports_a_missing_binary_without_calling_anything() {
     use scriptcraft_ui_egui::ai_ui::settings::{Status, detect};
-    let mut prefs = scriptcraft_ui_egui::persist::AiPrefs::default();
-    prefs.claude_path = "no-such-claude-binary".into();
+    let prefs = scriptcraft_ui_egui::persist::AiPrefs { claude_path: "no-such-claude-binary".into(), ..Default::default() };
     assert_eq!(detect(&prefs), Status::Missing);
 }
 

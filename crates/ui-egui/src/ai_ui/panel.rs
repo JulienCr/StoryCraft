@@ -92,7 +92,7 @@ fn focus_section(app: &ScriptApp, ui: &mut Ui, t: &Tokens, lang: Language, e: &E
     section(ui, lang.text("Proposal"));
     let kind = if e.proposal.row.kind == Kind::Analysis { lang.text("Analysis") } else { lang.text("Rewrite") };
     ui.label(RichText::new(format!("{kind} · {}", standing_label(lang, e.standing))).size(12.0).color(t.accent));
-    ui.label(RichText::new(&e.proposal.row.instruction).size(11.5).italics().color(t.text_soft));
+    ui.label(RichText::new(super::dialogs::instruction_text(lang, &e.proposal.row.instruction)).size(11.5).italics().color(t.text_soft));
     ui.add_space(2.0);
     ui.label(RichText::new(lang.text("No change is applied to the text until you accept.")).size(11.0).color(t.accent));
     if e.proposal.row.kind == Kind::Rewrite && e.standing == Standing::Pending {

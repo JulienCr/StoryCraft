@@ -105,7 +105,7 @@ fn banner(ui: &mut Ui, t: &Tokens, lang: Language) {
 }
 
 /// Pending rewrites, grouped by variant siblings: `(group, entries of the group)` in the order of the view.
-pub fn groups<'a>(entries: &'a [Entry]) -> Vec<(String, Vec<&'a Entry>)> {
+pub fn groups(entries: &[Entry]) -> Vec<(String, Vec<&Entry>)> {
     let mut out: Vec<(String, Vec<&Entry>)> = Vec::new();
     for e in entries.iter().filter(|e| e.standing == Standing::Pending && e.proposal.row.kind == Kind::Rewrite) {
         let g = e.proposal.group();
@@ -141,7 +141,7 @@ pub fn paint_cards(app: &mut ScriptApp, ui: &mut Ui, layout: &Layout, rects: &[R
             .flat_map(|(i, p)| p.lines.iter().map(move |l| (i, l)))
             .filter(|(_, l)| l.para == Some(para))
             .map(|(i, l)| (i, l.y + scriptcraft_geom::LINE_H))
-            .last()
+            .next_back()
         else {
             continue;
         };

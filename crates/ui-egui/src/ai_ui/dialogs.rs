@@ -26,6 +26,11 @@ const PRESETS: &[(&str, bool, &str)] = &[
     ),
 ];
 
+/// What the author asked, as the window shows it: a predefined request reads in the interface language.
+pub fn instruction_text(lang: Language, instruction: &str) -> String {
+    PRESETS.iter().find(|(_, _, text)| *text == instruction).map_or_else(|| instruction.to_string(), |(label, _, _)| lang.text(label).to_string())
+}
+
 pub fn show(app: &mut ScriptApp, ctx: &egui::Context) {
     composer(app, ctx);
     consent(app, ctx);
@@ -52,6 +57,7 @@ fn composer(app: &mut ScriptApp, ctx: &egui::Context) {
     let selection = super::pack::selection(&app.session);
     egui::Window::new(lang.text("Ask the Assistant"))
         .id(Id::new("ai-composer"))
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -154,12 +160,16 @@ fn consent(app: &mut ScriptApp, ctx: &egui::Context) {
     let mut decision: Option<bool> = None;
     let info = c.job.info.clone();
     let pack = c.job.request.pack.clone();
-    egui::Window::new(lang.text("Send to the provider?")).id(Id::new("ai-consent")).collapsible(false).resizable(false).default_width(480.0).show(
-        ctx,
-        |ui| {
+    egui::Window::new(lang.text("Send to the provider?"))
+        .id(Id::new("ai-consent"))
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .collapsible(false)
+        .resizable(false)
+        .default_width(480.0)
+        .show(ctx, |ui| {
             ui.label(RichText::new(lang.text("Recipient")).strong());
             let place = if info.locality == Locality::Local { lang.text("stays on this machine") } else { lang.text("leaves this machine") };
-            let endpoint = info.endpoint.clone().unwrap_or_else(|| lang.text("local command").to_string());
+            let endpoint = info.endpoint.clone().unwrap_or_else(|| lang.text("via the installed program").to_string());
             ui.label(lang.format(
                 "{provider} · model {model} · {endpoint} — {place}",
                 &[("provider", info.provider_id.clone()), ("model", info.model.clone()), ("endpoint", endpoint), ("place", place.to_string())],
@@ -208,8 +218,7 @@ fn consent(app: &mut ScriptApp, ctx: &egui::Context) {
                     decision = Some(false);
                 }
             });
-        },
-    );
+        });
     match decision {
         Some(true) => {
             let Consent { job, missing, remember } = c;
@@ -247,6 +256,7 @@ fn settings_window(app: &mut ScriptApp, ctx: &egui::Context) {
     let granted: Vec<(ProviderKey, Vec<Scope>)> = grants_list(&grants);
     egui::Window::new(lang.text("AI Settings"))
         .id(Id::new("ai-settings"))
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .open(&mut open)
         .collapsible(false)
         .resizable(false)

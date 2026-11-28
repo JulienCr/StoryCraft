@@ -721,7 +721,7 @@
   "default": "default",
   "for HTTP providers (not built yet)": "for HTTP providers (not built yet)",
   "leaves this machine": "leaves this machine",
-  "local command": "local command",
+  "via the installed program": "via the installed program",
   "none": "none",
   "notes": "notes",
   "on the PATH": "on the PATH",
@@ -747,5 +747,6 @@
   "{provider} · model {model} · {endpoint} — {place}": "{provider} · model {model} · {endpoint} — {place}",
   "• Script notes: none in this scene.": "• Script notes: none in this scene.",
   "Choose a provider in the AI settings first.": "Choose a provider in the AI settings first.",
-  "The chosen provider is not available in this build.": "The chosen provider is not available in this build."
+  "The chosen provider is not available in this build.": "The chosen provider is not available in this build.",
+  "Accept": "Accept"
 }

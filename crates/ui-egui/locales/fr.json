@@ -721,7 +721,7 @@
   "default": "par défaut",
   "for HTTP providers (not built yet)": "pour les fournisseurs HTTP (pas encore réalisés)",
   "leaves this machine": "quitte cette machine",
-  "local command": "commande locale",
+  "via the installed program": "via le programme installé",
   "none": "aucun",
   "notes": "notes",
   "on the PATH": "dans le PATH",
@@ -747,5 +747,6 @@
   "{provider} · model {model} · {endpoint} — {place}": "{provider} · modèle {model} · {endpoint} — {place}",
   "• Script notes: none in this scene.": "• Notes de scénario : aucune dans cette scène.",
   "Choose a provider in the AI settings first.": "Choisissez d’abord un fournisseur dans les réglages de l’IA.",
-  "The chosen provider is not available in this build.": "Le fournisseur choisi n’est pas disponible dans cette version."
+  "The chosen provider is not available in this build.": "Le fournisseur choisi n’est pas disponible dans cette version.",
+  "Accept": "Accepter"
 }

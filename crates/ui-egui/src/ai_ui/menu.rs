@@ -17,11 +17,9 @@ pub fn tools(app: &mut ScriptApp, ui: &mut Ui) {
         item(app, ui, "AI Settings…", "ui.ai.settings", "");
         ui.menu_button(lang.text("Project AI Mode"), |ui| {
             let current = app.ai.ceiling();
-            ui.add_enabled_ui(app.session.has_project(), |ui| {
-                check(app, ui, "Off", current == Some(AiCeiling::Off), "ai.ceiling.set", json!({"ceiling": "off"}));
-                check(app, ui, "Local only", current == Some(AiCeiling::LocalOnly), "ai.ceiling.set", json!({"ceiling": "local_only"}));
-                check(app, ui, "Allowed", current == Some(AiCeiling::Allowed), "ai.ceiling.set", json!({"ceiling": "allowed"}));
-            });
+            check(app, ui, "Off", current == Some(AiCeiling::Off), "ai.ceiling.set", json!({"ceiling": "off"}));
+            check(app, ui, "Local only", current == Some(AiCeiling::LocalOnly), "ai.ceiling.set", json!({"ceiling": "local_only"}));
+            check(app, ui, "Allowed", current == Some(AiCeiling::Allowed), "ai.ceiling.set", json!({"ceiling": "allowed"}));
         });
     });
 }
