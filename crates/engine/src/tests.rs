@@ -298,31 +298,85 @@ fn bold_italic_underline() {
 fn spelling() {
     let mut s = Session::sample();
     // Cast, places and title words are known; the sample's only unknowns are two real words.
-    let r = run(&mut s, "spell.check", json!({}));
+    let r = run(&mut s, "spell.check", json!({"lang": "en"}));
     let mut found: Vec<String> = r["misspellings"].as_array().unwrap().iter().map(|m| m["word"].as_str().unwrap().to_string()).collect();
     found.dedup();
     assert_eq!(found, vec!["dismasted", "Hesper"], "{r}");
     run(&mut s, "spell.addWord", json!({"word": "hesper"}));
     run(&mut s, "spell.ignore", json!({"word": "dismasted"}));
-    assert_eq!(run(&mut s, "spell.check", json!({}))["count"], 0);
+    assert_eq!(run(&mut s, "spell.check", json!({"lang": "en"}))["count"], 0);
     run(&mut s, "select.text", json!({"text": "squat"}));
     run(&mut s, "text.insert", json!({"text": "sqaut"}));
-    let r = run(&mut s, "spell.check", json!({}));
+    let r = run(&mut s, "spell.check", json!({"lang": "en"}));
     assert_eq!(r["count"], 1);
     assert_eq!(r["misspellings"][0]["word"], "sqaut");
     run(&mut s, "caret.docStart", json!({}));
-    let n = run(&mut s, "spell.next", json!({}));
+    let n = run(&mut s, "spell.next", json!({"lang": "en"}));
     assert_eq!(n["word"], "sqaut");
     assert_eq!(n["suggestions"][0], "squat");
     let (a, b) = s.sel.ordered();
     assert_eq!(s.script.text_between(a, b), "sqaut");
     run(&mut s, "spell.ignore", json!({}));
-    assert_eq!(run(&mut s, "spell.check", json!({}))["count"], 0);
+    assert_eq!(run(&mut s, "spell.check", json!({"lang": "en"}))["count"], 0);
     run(&mut s, "spell.addWord", json!({"word": "Glorp"}));
     assert!(s.user_words.contains("hesper"));
     assert!(s.user_words.contains("glorp"));
     assert!(s.run("spell.addWord", &json!({"word": "two words"})).is_err());
-    assert_eq!(run(&mut s, "spell.suggest", json!({"word": "barometr"}))["suggestions"][0], "barometer");
+    assert_eq!(run(&mut s, "spell.suggest", json!({"word": "barometr", "lang": "en"}))["suggestions"][0], "barometer");
+}
+
+fn french_script() -> Session {
+    let mut s = Session::new(scriptcraft_doc::Script::new());
+    let text = "INT. CUISINE - JOUR\n\nZÉPHIRINE\nL'école où j'ai appris à écrire était près de la rivière.\n\nLécole et ecrire.";
+    run(&mut s, "file.load", json!({"name": "fr.fountain", "text": text}));
+    s
+}
+
+#[test]
+fn french_is_the_default_spelling_language() {
+    let mut s = french_script();
+    let r = run(&mut s, "spell.check", json!({}));
+    let words: Vec<&str> = r["misspellings"].as_array().unwrap().iter().map(|m| m["word"].as_str().unwrap()).collect();
+    assert_eq!(words, ["Lécole", "ecrire"], "{r}");
+    let r = run(&mut s, "spell.suggest", json!({"word": "ecole"}));
+    assert_eq!(r["suggestions"][0], "école");
+    assert_eq!(r["correct"], false);
+    // Parity with English: cue names are known through the script, not skipped by case.
+    assert!(!words.contains(&"ZÉPHIRINE"));
+    let en = run(&mut s, "spell.check", json!({"lang": "en"}));
+    assert!(en["count"].as_u64().unwrap() > 5, "{en}");
+    assert_eq!(run(&mut s, "spell.suggest", json!({"word": "barometr", "lang": "en"}))["suggestions"][0], "barometer");
+}
+
+#[test]
+fn canvas_misspellings_and_suggestions_use_the_french_default() {
+    let mut s = Session::new(scriptcraft_doc::Script::new());
+    let text = "INT. CUISINE - JOUR\n\nZÉPHIRINE\nL'école où j'ai appris à écrire était près de la rivière.";
+    run(&mut s, "file.load", json!({"name": "fr.fountain", "text": text}));
+    assert!(cmd::spell::misspellings(&s, None).is_empty());
+    assert!(std::ptr::eq(cmd::spell::default_speller(), scriptcraft_spell::french()));
+    assert_eq!(cmd::spell::default_speller().suggest("ecole", 3)[0], "école");
+}
+
+#[test]
+fn decomposed_words_match_the_user_dictionary() {
+    let mut s = Session::new(scriptcraft_doc::Script::new());
+    run(&mut s, "file.load", json!({"name": "fr.fountain", "text": "Le Zaphe\u{301}ron passe."}));
+    assert_eq!(run(&mut s, "spell.check", json!({}))["count"], 1);
+    run(&mut s, "spell.addWord", json!({"word": "Zaphéron"}));
+    assert_eq!(run(&mut s, "spell.check", json!({}))["count"], 0);
+}
+
+#[test]
+fn user_dictionary_applies_in_french() {
+    let mut s = french_script();
+    run(&mut s, "spell.addWord", json!({"word": "Lécole"}));
+    run(&mut s, "spell.ignore", json!({"word": "ecrire"}));
+    assert_eq!(run(&mut s, "spell.check", json!({}))["count"], 0);
+    // The persisted user dictionary is keyed by `scriptcraft_spell::key`, the same key as here.
+    let mut t = french_script();
+    t.user_words.insert(scriptcraft_spell::key(" Lécole ".trim()));
+    assert_eq!(run(&mut t, "spell.check", json!({}))["count"], 1);
 }
 
 #[test]

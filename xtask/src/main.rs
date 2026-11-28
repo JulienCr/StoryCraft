@@ -99,7 +99,7 @@ fn assets() -> Result<(), String> {
     let mut files = Vec::new();
     walk(&r, &mut files);
     let exts = ["ttf", "otf", "woff", "woff2", "png", "jpg", "jpeg", "gif", "svg", "ico", "icns", "fountain", "fdx"];
-    let word_lists = ["words/en.txt", "words/common.txt"];
+    let word_lists = ["words/en.txt", "words/common.txt", "words/fr.txt", "words/fr-common.txt"];
     let mut missing = Vec::new();
     for f in files {
         let ext = f.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();

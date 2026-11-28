@@ -96,7 +96,7 @@ pub const FEATURES: &[Feature] = &[
         "Spelling check",
         Done,
         &["spell.check", "spell.next", "spell.suggest", "spell.ignore", "spell.addWord", "ui.toggleSpelling"],
-        "offline, English (US and British)",
+        "offline, French (default) and English (US and British)",
     ),
     f("Writing", "Thesaurus", Missing, &[], ""),
     f(
