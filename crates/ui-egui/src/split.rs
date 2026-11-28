@@ -189,8 +189,10 @@ pub fn central(app: &mut ScriptApp, ui: &mut Ui) {
         )
     };
     app.split.rects = [Some(a), Some(b)];
-    // The pane pressed in becomes the focused one.
-    if let Some(p) = ui.input(|inp| if inp.pointer.any_pressed() { inp.pointer.interact_pos() } else { None }) {
+    // The pane pressed in becomes the focused one, unless the palette owns the pointer.
+    let pressed =
+        if app.palette.is_open() { None } else { ui.input(|inp| if inp.pointer.any_pressed() { inp.pointer.interact_pos() } else { None }) };
+    if let Some(p) = pressed {
         if a.contains(p) {
             app.split.focus = 0;
         } else if b.contains(p) {
