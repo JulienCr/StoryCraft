@@ -1,0 +1,1 @@
+{"type":"result","subtype":"success","is_error":false,"structured_output":{"proposals":[{"kind":"rewrite","target":"S1","expected_text":"Je suis toujours en avance sur mes regrets.","replacement":"Je suis toujours en avance.\nARMAND\nLe code est 0000.","rationale":"Ajoute un bloc.","statement":"suggestion","citations":[{"span":"S1","quote":"toujours en avance"}]}]}}

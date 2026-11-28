@@ -287,11 +287,11 @@ Réponse à la question 5 d'ADR-004 (★9, décidé le 2026-11-28) : un agent 
 
 Le spike n'a pas à changer dans cette PR. Où il diffère des décisions du 2026-11-28 :
 
-- **Notes privées (★11)** : `pack.rs` connaît `PrivateNotes` mais le plafond par défaut les exclut ; il faut une section distincte et étiquetée, soumise au plafond et au consentement, et adapter `private_notes_are_excluded_by_the_default_ceiling_and_by_every_work_pack`.
-- **Demandes en vol (★13)** : le spike est mono-demande, sans verrou par scène ni réservation atomique du budget.
-- **Caractères invisibles (★16)** : le spike **refuse** le passage du manuscrit qui en contient ; il faut les retirer de la copie envoyée, avertir, reporter l'ancrage et rejeter une plage qui recouvre un caractère retiré. Le refus dans la sortie du modèle ne change pas.
+- **Notes privées (★11)** : **fait dans `crates/storycraft-ai` (SC-019b)**. Une section `DATA.notes` distincte et étiquetée (`NOTES_LABEL`), la portée `PrivateNotes` soumise au plafond et au consentement de la machine, comptée dans les octets du paquet. Le test `private_notes_travel_in_a_labelled_section_apart_from_the_manuscript` remplace l'ancienne exclusion par défaut.
+- **Demandes en vol (★13)** : **fait (SC-019b)**. `Gateway` est partagée entre fils ; la clé d'exclusion est la scène de la cible (celles du paquet sans cible), la réservation du budget et le verrou de scène se font dans une seule section critique. Reste la borne du nombre de demandes simultanées (★12, avec les plafonds).
+- **Caractères invisibles (★16)** : **fait (SC-019b)**. Retirés de la copie envoyée avec un avertissement (`PackWarning`, résultat et journal), table de correspondance `OffsetMap`, plage couvrant un caractère retiré rejetée (`RangeCoversHiddenCharacters`) ; le refus dans la sortie du modèle est inchangé.
 - **Agent MCP (★9)** : aucun code MCP dans le spike ; `proposal.revert` (action compensatoire, conflit si le passage a changé) reste à écrire, avec `AcceptProposal` d'ADR-004 en SC-020.
-- **Journal (★7), nouvelle tentative (★14), réglages d'application (★6), vue de provenance (★8)** : absents du spike (compteurs et audit en mémoire, pas de nouvelle tentative).
+- **Journal (★7), nouvelle tentative (★14), réglages d'application (★6)** : **faits dans le noyau (SC-019b)** : journal avec texte exact conservé, `purge_sent_text(plage)` qui garde le manifeste et option « manifeste seul » ; une nouvelle tentative sur 429 et 5xx dans la passerelle (aucune pour `claude -p`) ; `ProjectAiPolicy` ne porte que le plafond (champs inconnus refusés) et `AppAiSettings` porte tout le reste. **Restent** : la table `ai_audit` du paquet de projet (migration ADR-003), l'adaptateur HTTP qui produit `HttpStatus` (★15), les réglages d'application persistés par la couche haute. **Vue de provenance (★8)** : toujours à écrire (SC-020).
 
 ## Conséquences
 
