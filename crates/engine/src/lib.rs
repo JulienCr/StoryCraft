@@ -166,6 +166,8 @@ mod tests;
 #[cfg(test)]
 mod tests_annot;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_bible;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_collab;
 #[cfg(test)]
 mod tests_fountain;
