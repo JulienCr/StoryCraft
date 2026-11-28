@@ -1,6 +1,6 @@
 # Reprise de l'orchestration StoryCraft
 
-> État au 2026-11-27 (fin de session `main-orchestrator`). À lire avec [ROADMAP.md](../../ROADMAP.md), qui reste la source de vérité des statuts. Ce document décrit **comment** le travail est mené et **ce qui est en vol** au moment de la passation.
+> État au 2026-11-28 (exécution de nuit, session `main-orchestrator`). À lire avec [ROADMAP.md](../../ROADMAP.md), qui reste la source de vérité des statuts. Ce document décrit **comment** le travail est mené et **ce qui est en vol** au moment de la passation.
 
 ## 1. Protocole utilisé (fleet)
 
@@ -35,19 +35,23 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 - **Blocage** : passer la tâche en `BLOCKED` dans la roadmap avec la cause, préparer une feuille de décision, passer à la tâche suivante. Ne jamais improviser une décision structurante.
 - Toujours interdit sans l'humain : dépense payante (fal, API), publication, changement de licence du code, migration destructive.
 
-## 4. En vol au moment de la passation (mise à jour)
+## 4. En vol au moment de la passation (mise à jour 2026-11-28)
 
 | Travail | Branche / PR | Prochaine étape |
 | --- | --- | --- |
-| #53 + #52 récupération projet | `fix/project-recovery-53-52` | revue, intégration |
+| SC-005b panneau « Liens à vérifier » | [PR #65](https://github.com/JulienCr/StoryCraft/pull/65) | revue interne tour 2, puis intégration ; ajouter les clés `fr.json` (jeu prêt dans le corps de la PR) |
 | SC-033 base de connaissance personnelle | `sc-033/craft-kb` (session `storycraft-98`) | PR ouverte par cette session |
+
+Fusionnées cette nuit : #56 (#53/#52), #59 (SC-013a bible + schéma v2), #60 (ADR-005 Proposé), #61 (correcteur FR), #62 (UI FR + marque). Issues ouvertes nées de la nuit : #63, #64 (bible).
 
 ## 5. Prochaines tâches
 
-1. **SC-005b — panneau « Liens à vérifier »** : à l'ouverture d'un projet dont `scripts/*.fountain` a changé hors StoryCraft, construire `SavedMapping` depuis `block_map` (persister la `Signature` de chaque bloc : `block_map` v2, migration `storycraft-project`), appeler `storycraft_identity::reconcile` + `stamp`, tombstoner `orphaned` (`Deleted`) et `merges[].absorbed` (`MergedInto`), stocker `review`/ambiguïtés, afficher le panneau (direction UI A : onglet de l'inspecteur, maquette `docs/design/direction-a/A-05-liens-a-verifier.jpg`), confirmation humaine → nouvelle `Correspondence` persistée. Décision humaine : ne montrer que les ambiguïtés qui portent un lien (notes, ancres, fiches liées), avec un compteur des autres. Remplacer l'appariement préfixe/suffixe de `project_file.rs` par `reconcile`.
-2. **SC-010 — gate S0** : revue des critères `docs/spec/06-DELIVERY-QUALITY.md` S0 ; preuves CI ; la gate exige la validation manuelle Windows (checklist W1–W24, dialogues PR #24, 7 points PR #48) ; macOS reporté.
-3. Puis S1 : SC-011 (UI FR + marque, direction A, #15 police d'icônes/emoji, #16, #51), SC-012 (théâtre, sauts de ligne durs), SC-013 (bible : tables annexes ADR-004, stockage durable des données natives).
-4. Issues ouvertes : #15, #16, #38, #41, #49, #51, #52/#53 (en cours).
+1. **SC-005b** : terminer #65. Règle : une ambiguïté portant un lien reste ouverte (table `ambiguities`) jusqu'à la réponse de l'auteur, même après sauvegarde.
+2. **SC-010 — gate S0** : revue des critères `docs/spec/06-DELIVERY-QUALITY.md` S0 ; preuves CI ; la gate exige la validation manuelle Windows (checklist W1–W24, dialogues PR #24, 7 points PR #48) ; macOS reporté. Reste `REVIEW` jusqu'à la validation humaine.
+3. **SC-011 suite** : palette Ctrl+K sur `engine.commands` ; mise en page direction A (trois colonnes, inspecteur à onglets où le panneau Liens viendra se loger) ; #15 police d'icônes/emoji ; #51 ; préférence de langue du correcteur (le script d'exemple anglais est souligné tant qu'elle n'existe pas).
+4. **SC-013b — UI bible** : brancher `Bible::load`/`apply`, patches vers `pending` ADR-004, renommage avec cases à cocher pour les suspects, `HumanConfirmation` seulement dans le geste « confirmer au canon ».
+5. **ADR-005** : décision humaine sur ★1–★16 (notamment ★1 conditions d'utilisation de `claude -p`, ★2 premier appel réel fait par l'humain).
+6. Issues ouvertes : #15, #38, #41, #49, #51, #63, #64.
 
 ## 6. Comment reprendre
 
