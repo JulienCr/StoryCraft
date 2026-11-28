@@ -676,6 +676,30 @@ fn identity_events_made_after_a_restore_are_saved_even_when_the_restored_save_ca
 }
 
 #[test]
+fn a_restore_that_failed_before_its_journal_is_still_a_restore_when_retried() {
+    let d = dir();
+    let (mut s, root, script_path) = diverged_session(
+        d.path(),
+        "Written by someone else.
+",
+    );
+    let doc = link(&s).doc_id();
+    let want = ids(&s.script);
+    link(&s).with_project(|p| p.inject_fault(Some(Fault { at: Step::JournalBeforeCommit, mode: FaultMode::Error })));
+    assert!(s.run("file.save", &json!({"restoreJournaledText": true})).is_err());
+    assert!(store(&root).pending_save(&doc).unwrap().is_none(), "nothing was journaled");
+    type_at(&mut s, 1, " AFTER");
+
+    let done = run(&mut s, "file.save", json!({}));
+    assert_eq!(done["outcome"], "restoredJournaledText");
+    let disk = std::fs::read_to_string(&script_path).unwrap();
+    assert!(disk.contains("OURS") && !disk.contains("AFTER"), "the interrupted save's text is on disk, not the session's: {disk:?}");
+    assert!(diverged_copies(&root, &doc).iter().any(|(_, t)| t.contains("OURS AFTER")), "what was typed since is kept");
+    assert!(s.script.paras[1].text.contains("OURS") && !s.script.paras[1].text.contains("AFTER"));
+    assert_eq!(ids(&s.script), want);
+}
+
+#[test]
 fn restoring_the_journaled_text_keeps_the_edits_typed_since_the_interrupted_save() {
     let d = dir();
     let (mut s, root, _) = diverged_session(

@@ -75,6 +75,8 @@ struct Inner {
     overlay: BTreeMap<(String, String), Row>,
     pristine: Option<PathBuf>,
     journaled: Option<Journaled>,
+    /// A restore whose journal was given up but whose save has not committed: a retry finishes it. The revision is the session's when it was kept.
+    unfinished_restore: Option<(Restoring, u64)>,
     events_saved: usize,
     offer: Option<AutosaveOffer>,
     notes: Vec<String>,
@@ -718,6 +720,7 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
             overlay: BTreeMap::new(),
             pristine: None,
             journaled: None,
+            unfinished_restore: None,
             events_saved: 0,
             offer: offer.clone(),
             notes: notes.clone(),
@@ -815,6 +818,7 @@ pub(crate) fn create(s: &mut Session, v: &Value) -> CmdResult {
             overlay: BTreeMap::new(),
             pristine: None,
             journaled: None,
+            unfinished_restore: None,
             events_saved: events_upto,
             offer: None,
             notes: Vec::new(),
@@ -1025,6 +1029,7 @@ fn keep_pending_autosave(s: &Session, g: &Inner) -> Option<String> {
 /// The journaled text is on disk: the window shows it, ids as the project stored them, and names the copies.
 fn finish_restore(s: &mut Session, g: &mut Inner, r: &Restoring, revision: i64) -> Value {
     let path = g.script_path.clone();
+    g.unfinished_restore = None;
     let mut notes = Vec::new();
     let state = g.project.doc_state(&g.doc_id).ok();
     let stamp = match (crate::io::read_bytes(&path).ok().and_then(|b| SourceDoc::open_with_encoding(&b, r.encoding).ok()), &state) {
@@ -1066,6 +1071,15 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
     let mut kept: Vec<PathBuf> = Vec::new();
     let mut restoring: Option<Restoring> = None;
     let mut typed_since = (None, None);
+    if let Some((r, at)) = g.unfinished_restore.clone() {
+        let mut r = r;
+        if at != s.revision() {
+            let (text, script) = keep_session_edits(s, &g)?;
+            (r.session_text, r.session_script) = (text.or(r.session_text), script.or(r.session_script));
+            g.unfinished_restore = Some((r.clone(), s.revision()));
+        }
+        restoring = Some(r);
+    }
     if g.journaled.is_some() || g.project.pending_save(&doc_id).map_err(failed)?.is_some() {
         match g.project.recover() {
             Ok(r) if r.actions.iter().any(|(_, a)| *a == RecoveryAction::Diverged) => {
@@ -1075,7 +1089,9 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
                 if !p::bool(v, "restoreJournaledText").unwrap_or(false) {
                     return Err(pend(s, Pending::ProjectDiverged { path: script_path, doc: doc_id }));
                 }
-                restoring = Some(prepare_restore(s, &mut g)?);
+                let r = prepare_restore(s, &mut g)?;
+                g.unfinished_restore = Some((r.clone(), s.revision()));
+                restoring = Some(r);
             }
             Ok(_) => {}
             Err(e) => return Err(store_error(s, e, &script_path, &doc_id)),
@@ -1185,6 +1201,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
         Err(e) => {
             // A journal that committed will be finished by the next recovery, whatever stopped this save.
             if matches!(e, StoreError::TargetBusy { .. }) || g.project.pending_save(&doc_id).ok().flatten().is_some() {
+                g.unfinished_restore = None;
                 g.journaled = Some(Journaled {
                     bytes,
                     encoding,
