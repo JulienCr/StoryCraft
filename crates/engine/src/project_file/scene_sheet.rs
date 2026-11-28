@@ -62,17 +62,23 @@ impl SceneSheet {
     }
 }
 
-/// `text` as a field holds it: line breaks kept, other control characters dropped, trimmed, bounded.
+/// `text` as a field holds it: line breaks kept, other control characters dropped, trimmed.
 fn clean_text(text: &str) -> String {
     let unified = text.replace("\r\n", "\n").replace(['\r', '\u{2028}', '\u{2029}'], "\n");
-    let kept: String = unified.chars().filter(|c| *c == '\n' || !c.is_control()).take(MAX_TEXT).collect();
+    let kept: String = unified.chars().filter(|c| *c == '\n' || !c.is_control()).collect();
     kept.trim().to_string()
 }
 
 fn text_param(v: &Value, key: &str) -> Result<Option<String>, CmdError> {
     match v.get(key) {
         None => Ok(None),
-        Some(Value::String(s)) => Ok(Some(clean_text(s))),
+        Some(Value::String(s)) => {
+            let text = clean_text(s);
+            if text.chars().count() > MAX_TEXT {
+                return Err(CmdError::Params(format!("`{key}` is longer than {MAX_TEXT} characters")));
+            }
+            Ok(Some(text))
+        }
         Some(_) => Err(CmdError::Params(format!("`{key}` must be a string"))),
     }
 }
@@ -279,6 +285,20 @@ mod tests {
         }
         assert_eq!(s.undo_label(), label);
         assert_eq!(sheet(&s, &id).objective, "Get the coffee");
+    }
+
+    #[test]
+    fn a_text_over_the_limit_is_refused_whole_and_never_cut() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, _) = project(dir.path());
+        let id = scene_id(&s, 0);
+        let exact = "a".repeat(MAX_TEXT);
+        set(&mut s, &id, json!({"objective": format!("  {exact}\n ")}));
+        assert_eq!(sheet(&s, &id).objective, exact, "the limit itself is allowed");
+        let label = s.undo_label();
+        let too_long = format!("{exact}b");
+        assert!(s.run("scene.setSheet", &json!({"scene": id, "objective": too_long})).is_err());
+        assert_eq!((sheet(&s, &id).objective, s.undo_label()), (exact, label), "nothing was cut and stored");
     }
 
     #[test]
