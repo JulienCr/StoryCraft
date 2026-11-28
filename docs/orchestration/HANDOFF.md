@@ -39,15 +39,15 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 
 | Travail | PR | Prochaine étape |
 | --- | --- | --- |
-| SC-015a notes du projet (domaine, sans écran) | `feat/sc-015a-annotations` | PR brouillon puis revue interne |
+| SC-015c médias et suggestions d'ancrage | `feat/sc-015c-notes-media` | PR brouillon puis revue interne |
 | SC-033 base de connaissance | `sc-033/craft-kb` (session `storycraft-98`) | PR par cette session |
 
 ## 5. Prochaines tâches
 
 1. ~~SC-012c~~ fusionnée ([#102](https://github.com/JulienCr/StoryCraft/pull/102)).
-2. **SC-015** : plan dans la PR a ; a (domaine, `annotation.*` human_only, `project.confirmBlock` human_only) en cours ; b (écrans) puis c (médias) après la fusion de a (D-017).
+2. **SC-015** : a ([#107](https://github.com/JulienCr/StoryCraft/pull/107)) et b ([#110](https://github.com/JulienCr/StoryCraft/pull/110)) fusionnées ; c (médias, suggestions) en cours ; puis SC-034 (versions du script, amendement ADR-003 à soumettre à l'humain).
 3. **SC-015**, **SC-016** (recherche du Navigateur, synchronisation navigateur/cartes/inspecteur), **SC-017** (formats, imports/exports), puis **gate S1** (SC-018).
-4. Issues : #75, #76, #79, #87, #90, #92, #96, #103, #104 (et celle du réimport PDF théâtre).
+4. Issues : #75, #76, #87, #90, #92, #96, #104, #108, #109, #111, #112, #113, #115, #116 (et celle du réimport PDF théâtre).
 5. Humain : gate S0 (`docs/qa/S0-GATE.md`, Windows), validation visuelle SC-011/013/014, ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`).
 
 ## 6. Comment reprendre

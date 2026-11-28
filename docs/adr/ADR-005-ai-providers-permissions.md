@@ -1,6 +1,6 @@
 # ADR-005 : Fournisseurs IA, consentement, clés et permissions
 
-- **Statut :** Accepté (2026-11-28, décidé par l'humain ; voir « Décisions humaines du 2026-11-28 »). Ferme Q-008. Deux actions humaines restent ouvertes (★1, ★2) ; elles ne bloquent pas l'écriture de SC-019.
+- **Statut :** Accepté (2026-11-28, décidé par l'humain ; voir « Décisions humaines du 2026-11-28 »). Ferme Q-008. ★1 a été validé le 2026-11-28 (D-017) ; seule ★2 (le premier appel réel, fait par l'humain) reste ouverte ; elle ne bloque pas l'écriture de SC-019.
 - **Date :** rédigé le 2026-11-27, accepté le 2026-11-28
 - **Tâche :** SC-019a (étude préalable de SC-019 et SC-020) · **Questions :** Q-008 · **Exigences :** AI-001 à AI-004, AI-030 à AI-033, AI-040, AI-041, AI-060 à AI-065, AI-070 à AI-075, ARCH-001, ARCH-021 à ARCH-023, DATA-041 · **Décisions :** D-006
 - **Code cité :** commit `d965de6` de `main`. Aucun code IA n'existe encore dans le dépôt : l'ADR décrit une cible, le spike en prouve le noyau.
@@ -397,9 +397,9 @@ Le spike n'a pas à changer dans cette PR. Où il diffère des décisions du 202
 
 ## Décisions humaines du 2026-11-28
 
-L'humain a répondu aux questions ★1 à ★16. Les décisions ci-dessus en tiennent compte. ★1 et ★2 restent des **actions humaines ouvertes**.
+L'humain a répondu aux questions ★1 à ★16. Les décisions ci-dessus en tiennent compte. ★1 a été validé le 2026-11-28 (D-017) ; seule ★2 (le premier appel réel, fait par l'humain) reste une **action humaine ouverte**.
 
-- ★1 **Conditions d'utilisation de `claude -p` pour une application distribuée** : à vérifier par l'humain (action ouverte). Tant qu'elles ne le sont pas, usage personnel et aucun binaire diffusé n'embarque le backend. *Bloquant pour toute diffusion.*
+- ★1 **Conditions d'utilisation de `claude -p` pour une application distribuée** : validé par l'humain le 2026-11-28 (D-017). Avant cette validation, usage personnel et aucun binaire diffusé n'embarque le backend. *Bloquant pour toute diffusion.*
 - ★1 validé le 2026-11-28 (D-017).
 - ★2 **Premier appel réel de `claude -p`** : à faire par l'humain, avec son abonnement (action ouverte), pour capturer l'enveloppe JSON et confirmer R2, R5, R6. Le résultat devient une fixture (`claude_cli_live_smoke`).
 - ★3 **Présélection** : `claude -p` présélectionné, jamais activé automatiquement, activation manuelle.
