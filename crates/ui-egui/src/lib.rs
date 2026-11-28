@@ -15,9 +15,11 @@ pub mod collab_ui;
 pub mod control;
 pub mod drafts;
 pub mod fountain_dialogs;
+mod fuzzy;
 pub mod i18n;
 pub mod icons;
 pub mod outline;
+pub mod palette;
 pub mod persist;
 pub mod printing;
 pub mod production;
@@ -84,6 +86,7 @@ impl View {
 /// UI-only commands (`ui.*`): id, label, menu location, shortcut.
 pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.language", "Language", "View", ""),
+    ("ui.palette", "Command Palette…", "View", "Mod+K"),
     ("ui.view.page", "Page View", "View", "Mod+Alt+1"),
     ("ui.view.cards", "Index Cards", "View", "Mod+Alt+2"),
     ("ui.view.reports", "Reports", "View", "Mod+Alt+3"),
@@ -229,6 +232,8 @@ pub struct ScriptApp {
     pub fountain: fountain_dialogs::State,
     /// What the author answered "later" or "keep it" to in the project dialogs.
     pub project_ui: project_ui::State,
+    /// The Ctrl+K command palette.
+    pub palette: palette::Palette,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,
     /// Status-bar message and when it was set (seconds since start).
@@ -303,6 +308,7 @@ impl ScriptApp {
             confirm_replace: None,
             fountain: fountain_dialogs::State::default(),
             project_ui: project_ui::State::default(),
+            palette: palette::Palette::default(),
             dialog_buttons: Vec::new(),
             host: None,
             inbox: Inbox::default(),
@@ -725,6 +731,7 @@ impl ScriptApp {
                 self.nav_tab = 3;
             }
             "ui.toggleNavigator" => self.navigator = !self.navigator,
+            "ui.palette" => self.palette.open(),
             "ui.theme.toggle" => {
                 self.dark = !self.dark;
                 self.prefs.appearance.theme = if self.dark { persist::Theme::Dark } else { persist::Theme::Light };
@@ -1070,6 +1077,7 @@ impl ScriptApp {
             ctx.request_repaint();
             return;
         }
+        palette::show(self, &ctx);
         chrome::global_shortcuts(self, &ctx);
         chrome::menu_bar(self, ui);
         chrome::toolbar(self, ui);
