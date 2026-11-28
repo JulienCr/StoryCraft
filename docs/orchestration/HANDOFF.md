@@ -35,17 +35,16 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 - **Blocage** : passer la tâche en `BLOCKED` dans la roadmap avec la cause, préparer une feuille de décision, passer à la tâche suivante. Ne jamais improviser une décision structurante.
 - Toujours interdit sans l'humain : dépense payante (fal, API), publication, changement de licence du code, migration destructive.
 
-## 4. En vol (mise à jour 2026-11-28, midi)
+## 4. En vol (mise à jour 2026-11-28, après-midi)
 
 | Travail | PR | Prochaine étape |
 | --- | --- | --- |
-| SC-019b crate `storycraft-ai` | #83 | intégration (Codex) |
-| SC-012a vers (sauts de ligne durs) | #86 | plan validé ; implémentation ; compatibilité des projets existants (espace ↔ `
-`) exigée |
-| SC-014 fiche de scène | à ouvrir | implémentation |
+| SC-014 fiche de scène | #89 | intégration (fiche orpheline signalée dans « Liens à vérifier », brouillon conservé en cas d'échec) |
+| SC-019c IA dans l'app | #91 | retour 1 : verrou `poc/undo-spike`, classe de tables « journal », purge sur validation, tests `claude -p` distant et annulation |
+| SC-012b profil Théâtre (3 styles, actes/scènes, distribution, A4, texte comédien) | à ouvrir | plan à valider par l'orchestrateur |
 | SC-033 base de connaissance | `sc-033/craft-kb` (session `storycraft-98`) | PR par cette session |
 
-Règles humaines ajoutées : D-015 (IA), D-016 (théâtre, correcteur, fusion autonome des écrans conformes aux maquettes A). Commandes `human_only` (`bible.apply`, `project.applyPatches`) refusées aux agents (MCP et canal de contrôle).
+Issues de suivi : #75, #76, #79, #87, #90, #92.
 
 ## 5. Prochaines tâches
 
