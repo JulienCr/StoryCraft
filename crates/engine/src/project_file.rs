@@ -940,7 +940,7 @@ fn keep_session_edits(s: &Session, g: &Inner) -> Result<(Option<String>, Option<
     {
         let text = any_bytes(&src.doc, &s.script);
         let text_moved = g.journaled.as_ref().is_none_or(|j| j.bytes != text);
-        let native = !project_native(&s.script).is_empty();
+        let native = !native_fields(&s.script).is_empty();
         let stem = g.root.join("backups/diverged").join(&g.doc_id).join(format!("session-{:013x}", now_ms()));
         if text_moved {
             session_text = Some(keep_copy(&stem.with_extension("fountain"), &text)?);
@@ -1268,6 +1268,7 @@ pub(crate) fn autosave(s: &mut Session) -> CmdResult {
     let built = build_rows(s, &g.project, &doc_id, g.events_saved, false, &read, &plan)?;
     let mut patches = g.pending();
     patches.extend(g.stale_answers());
+    patches.extend(g.settings_patch(&s.script));
     let req = SaveRequest::new(bytes, built.rows).with_patches(patches);
     // The text alone cannot carry native data or ids exactly: the whole script rides along (ADR-003 section 13).
     let payload = encode_payload(&s.script).map_err(CmdError::Failed)?;
@@ -1323,6 +1324,9 @@ pub(crate) fn restore_autosave(s: &mut Session) -> CmdResult {
     g.review.adopt_candidates(&s.script, &rec.identity.ambiguities);
     if let Err(why) = g.apply(&rec.side.patches) {
         note.push_str(&format!("; its edits of the project data were not restored ({why})"));
+    }
+    if offer.script.is_none() {
+        s.script.settings.spell_lang = stored_spell_lang(g.current(T_DOC_SETTINGS, &g.doc_id).ok().flatten());
     }
     if !offer.native.is_empty() {
         note.push_str(&format!("; {}", native_note(&offer.native)));

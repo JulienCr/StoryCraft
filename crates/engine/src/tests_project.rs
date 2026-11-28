@@ -1977,6 +1977,59 @@ fn undoing_a_language_change_saves_the_previous_language() {
     assert_eq!(reopen(d.path(), &root).script.settings.spell_lang, "en", "the undone change is not stored");
 }
 
+fn text_only_autosave_restore(unsaved: Option<&str>) -> (Session, PathBuf, tempfile::TempDir) {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    run(&mut s, "file.save", json!({}));
+    if let Some(lang) = unsaved {
+        run(&mut s, "spell.setLanguage", json!({"lang": lang}));
+    }
+    link(&s).with_project(|p| {
+        let mut limits = p.limits();
+        limits.max_text_bytes = 500;
+        p.set_limits(limits);
+    });
+    type_at(&mut s, 1, " UNSAVED");
+    assert_eq!(run(&mut s, "project.autosave", json!({}))["scriptBytes"], 0, "the script is too large: only the text is kept");
+    drop(s);
+    let mut s = reopen(d.path(), &root);
+    assert_eq!(run(&mut s, "project.restoreAutosave", json!({}))["exactScript"], false);
+    (s, root, d)
+}
+
+#[test]
+fn a_text_only_autosave_restore_keeps_the_stored_spelling_language() {
+    let (mut s, root, d) = text_only_autosave_restore(None);
+    assert_eq!(s.script.settings.spell_lang, "en");
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    assert_eq!(reopen(d.path(), &root).script.settings.spell_lang, "en", "the save does not erase the stored language");
+}
+
+#[test]
+fn a_text_only_autosave_restore_brings_back_an_unsaved_spelling_language() {
+    let (s, _root, _d) = text_only_autosave_restore(Some("fr"));
+    assert_eq!(s.script.settings.spell_lang, "fr");
+}
+
+#[test]
+fn keeping_the_disk_file_keeps_an_unsaved_spelling_language_in_a_recovery_copy() {
+    let d = dir();
+    let (mut s, _root, _) = diverged_session(
+        d.path(),
+        "Written by someone else.
+
+And a second block.
+",
+    );
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    let kept = run(&mut s, "file.save", json!({"keepDiskFile": true}));
+    let copy = kept["sessionScript"].as_str().expect("the unsaved language is kept in a whole-script copy");
+    assert!(copy.contains("backups") && std::fs::read_to_string(copy).unwrap().contains("\"en\""), "{copy}");
+}
+
 #[test]
 fn a_project_made_from_an_english_script_keeps_its_language() {
     let d = dir();
