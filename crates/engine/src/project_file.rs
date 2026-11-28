@@ -83,6 +83,8 @@ struct Inner {
     review: Review,
     /// How the saved ids no paragraph carries leave the block map at the next save.
     retire: HashMap<String, Retire>,
+    /// Old ids whose open ambiguity a stored answer settled at open, until a save marks their rows resolved.
+    settled: Vec<String>,
 }
 
 /// The open project: shared with the hook that carries side effects through undo and redo.
@@ -143,14 +145,17 @@ impl Inner {
         self.overlay.retain(|_, r| r.base != r.cur);
     }
 
-    /// The author's current answer about the saved block `id`, unsaved ones included.
-    fn decision(&self, id: &BlockId) -> Option<Decision> {
-        self.current(T_CORRESPONDENCE, &id.to_string()).ok().flatten().as_ref().and_then(Decision::parse)
+    /// The author's current answer about the ambiguity of `item`, unsaved ones included. An answer the store
+    /// already held when the item was made belongs to an earlier ambiguity and says nothing about this one.
+    fn decision(&self, item: &review::ReviewItem) -> Option<Decision> {
+        let row = self.current(T_CORRESPONDENCE, &item.old.to_string()).ok().flatten()?;
+        if item.inherited.as_ref() == Some(&row) { None } else { Decision::parse(&row) }
     }
 
     /// What the next save writes about the review: the open-time retirements plus the author's answers.
     fn plan(&self, script: &Script) -> ReviewPlan {
-        let mut plan = self.review.plan(script, &|id| self.decision(id));
+        let mut plan = self.review.plan(script, &|item| self.decision(item));
+        plan.settled = self.settled.clone();
         for (id, why) in &self.retire {
             plan.retire.entry(id.clone()).or_insert_with(|| why.clone());
         }
@@ -160,6 +165,7 @@ impl Inner {
     /// A save made the open-time findings the store's own: the dangling links are read back from it.
     fn after_save(&mut self) {
         self.retire.clear();
+        self.settled.clear();
         let rows = self.project.doc_state(&self.doc_id).map(|s| s.rows).unwrap_or_default();
         self.review.refresh_gone(&self.project, &self.doc_id, &rows);
     }
@@ -507,7 +513,7 @@ fn build_rows(
     let mut ambiguities = project.ambiguities(doc_id).map_err(failed)?;
     let planned: HashSet<&Option<String>> = plan.ambiguities.iter().map(|a| &a.old_block_id).collect();
     ambiguities.retain(|a| !planned.contains(&a.old_block_id));
-    for a in ambiguities.iter_mut().filter(|a| a.old_block_id.as_ref().is_some_and(|o| plan.retire.contains_key(o))) {
+    for a in ambiguities.iter_mut().filter(|a| a.old_block_id.as_ref().is_some_and(|o| plan.retire.contains_key(o) || plan.settled.contains(o))) {
         a.resolved = true;
     }
     ambiguities.extend(plan.ambiguities.iter().cloned());
@@ -669,7 +675,7 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
     let (bytes, doc) = read_disk(s, &path, v)?;
     let state = project.doc_state(&info.doc_id).map_err(failed)?;
     let opened = stamped(&project, &info.doc_id, &doc, &state.rows, changed_outside, previous.as_deref(), &mut notes);
-    let review::Opened { script, stamp, review, found, retire, .. } = opened;
+    let review::Opened { script, stamp, review, found, retire, settled, .. } = opened;
     review::record(&mut project, &info.doc_id, state.revision, &found, &mut notes);
     if let Some(dir) = &s.autosave_dir {
         project.set_autosave_dir(dir);
@@ -706,6 +712,7 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
             payload_skipped: false,
             review,
             retire,
+            settled,
         })),
     };
     s.side_effects = Some(Box::new(Hook(link.clone())));
@@ -802,6 +809,7 @@ pub(crate) fn create(s: &mut Session, v: &Value) -> CmdResult {
             payload_skipped: false,
             review: Review::default(),
             retire: HashMap::new(),
+            settled: Vec::new(),
         })),
     };
     s.side_effects = Some(Box::new(Hook(link.clone())));
@@ -904,9 +912,9 @@ fn keep_disk_file(s: &mut Session, g: &mut Inner, v: &Value) -> CmdResult {
     let state = g.project.doc_state(&doc_id).map_err(failed)?;
     let mut notes = Vec::new();
     let opened = stamped(&g.project, &doc_id, &doc, &state.rows, true, done.adoption.previous_copy.as_deref(), &mut notes);
-    let review::Opened { script, stamp, review, found, retire, .. } = opened;
+    let review::Opened { script, stamp, review, found, retire, settled, .. } = opened;
     review::record(&mut g.project, &doc_id, state.revision, &found, &mut notes);
-    (g.review, g.retire) = (review, retire);
+    (g.review, g.retire, g.settled) = (review, retire, settled);
     s.reset_script(script);
     s.source = Some(Source { path: Some(path.clone()), doc });
     s.path = Some(path.clone());
@@ -1185,7 +1193,7 @@ pub(crate) fn apply_patches(s: &mut Session, v: &Value) -> CmdResult {
 fn review_value(s: &Session) -> Value {
     let Some(link) = &s.project else { return json!({"open": false}) };
     let g = link.lock();
-    let mut v = g.review.to_json(&s.script, &|id| g.decision(id));
+    let mut v = g.review.to_json(&s.script, &|item| g.decision(item));
     v["open"] = json!(true);
     v
 }
@@ -1231,9 +1239,9 @@ pub(crate) fn confirm_block(s: &mut Session, v: &Value) -> CmdResult {
         if retired.is_some_and(|t| t.revived_at_revision.is_none() && t.last_fingerprint != fp.as_str()) {
             return Err(CmdError::Failed("a save retired that id for its previous text: save once more, then answer".into()));
         }
-        (Some((k, fp.clone())), Decision::row(true, &[fp.as_str().to_string()], &item.row.fingerprint))
+        (Some((k, fp.clone())), Decision::row(true, &[fp.as_str().to_string()], now_ms()))
     } else {
-        (None, Decision::row(false, &item.fingerprints, &item.row.fingerprint))
+        (None, Decision::row(false, &item.fingerprints, now_ms()))
     };
     let patch = SidePatch {
         table: T_CORRESPONDENCE.into(),

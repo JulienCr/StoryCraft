@@ -58,6 +58,8 @@ pub struct ReviewItem {
     /// Fingerprints of those paragraphs as they were at open.
     pub fingerprints: Vec<String>,
     pub links: Vec<LinkRef>,
+    /// The answer the store already held when this item was made: it was about an earlier ambiguity.
+    pub inherited: Option<Value>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +111,8 @@ pub struct Plan {
     pub retire: HashMap<String, Retire>,
     pub ghosts: Vec<Ghost>,
     pub ambiguities: Vec<AmbiguityRow>,
+    /// Old ids whose open ambiguity a stored answer settled at open: their rows are marked resolved.
+    pub settled: Vec<String>,
 }
 
 /// The author's answer about one saved block.
@@ -116,9 +120,6 @@ pub struct Plan {
 pub struct Decision {
     pub same: bool,
     pub fingerprints: Vec<String>,
-    /// The fingerprint of the old block's saved row when the author answered "same": the answer binds only
-    /// while that row is as it was, and the row takes over once a save wrote the block under its old id.
-    pub was: Option<String>,
 }
 
 impl Decision {
@@ -132,19 +133,15 @@ impl Decision {
         if let Some(list) = v.get("fingerprints").and_then(Value::as_array) {
             fingerprints.extend(list.iter().filter_map(Value::as_str).map(str::to_string));
         }
-        Some(Decision { same, fingerprints, was: v.get("was").and_then(Value::as_str).map(str::to_string) })
+        Some(Decision { same, fingerprints })
     }
 
-    /// An answer given about an older state of the old block's row is not an answer about this one.
-    fn applies_to(&self, item: &ReviewItem) -> bool {
-        self.was.as_ref().is_none_or(|w| *w == item.row.fingerprint)
-    }
-
-    pub fn row(same: bool, fingerprints: &[String], was: &str) -> Value {
+    /// The stored form; `at` (ms) tells two answers apart, so that a new answer is never mistaken for an older one.
+    pub fn row(same: bool, fingerprints: &[String], at: i64) -> Value {
         if same {
-            json!({"decision": "same", "fingerprint": fingerprints.first(), "was": was})
+            json!({"decision": "same", "fingerprint": fingerprints.first(), "at": at})
         } else {
-            json!({"decision": "new", "fingerprints": fingerprints})
+            json!({"decision": "new", "fingerprints": fingerprints, "at": at})
         }
     }
 }
@@ -156,6 +153,7 @@ pub(super) struct Opened {
     /// What this open found by itself (not the ambiguities that were already open): what gets recorded.
     pub found: Review,
     pub retire: HashMap<String, Retire>,
+    pub settled: Vec<String>,
     pub problems: Vec<String>,
 }
 
@@ -204,7 +202,13 @@ fn open_ambiguities(project: &Project, doc_id: &str, rows: &[BlockRow], problems
 pub(super) fn open_script(project: &Project, doc_id: &str, doc: &SourceDoc, rows: &[BlockRow], previous: Option<&Path>) -> Opened {
     let mut script = doc.script().clone();
     let mut problems = Vec::new();
-    let open = open_ambiguities(project, doc_id, rows, &mut problems);
+    let answers = stored_answers(project, &mut problems);
+    let mut open = open_ambiguities(project, doc_id, rows, &mut problems);
+    // A stored answer lives as long as the open ambiguity it answers: that old block takes part in the
+    // reconciliation, bound by the answer. Once the row is resolved the answer is never read again.
+    let explicit = explicit_answers(&answers, &open);
+    let answered: HashSet<String> = explicit.iter().map(|c| c.block_id.to_string()).collect();
+    open.retain(|o| !answered.contains(&o.old.to_string()));
     let kept_open: HashSet<&str> = open.iter().map(|o| o.row.block_id.as_str()).collect();
     let plain: Vec<BlockRow> = rows.iter().filter(|r| !kept_open.contains(r.block_id.as_str())).cloned().collect();
     let side = load_side(project, &mut problems);
@@ -218,7 +222,6 @@ pub(super) fn open_script(project: &Project, doc_id: &str, doc: &SourceDoc, rows
         stamp = super::stamp_ids(&mut script, &plain);
     } else {
         let saved = saved_mapping(project, doc_id, &plain, &script, &mut problems);
-        let explicit = correspondences(project, rows, &mut problems);
         let recon = reconcile(&saved, &explicit, &script);
         recon.stamp(&mut script, &saved, &mut Uuid7Gen::default());
         let kept = recon.blocks.iter().filter(|b| b.id.is_some()).count();
@@ -245,7 +248,16 @@ pub(super) fn open_script(project: &Project, doc_id: &str, doc: &SourceDoc, rows
                 retire.insert(r.old.to_string(), ambiguous_retire(&r.old.to_string(), &ids, 0));
             }
             let fingerprints = paras.iter().map(|p| fingerprint_of(p)).collect();
-            fresh_items.push(ReviewItem { old: r.old, row: (*row).clone(), old_text: text_of(&r.old), candidates: ids, fingerprints, links });
+            let inherited = answers.get(&r.old.to_string()).cloned();
+            fresh_items.push(ReviewItem {
+                old: r.old,
+                row: (*row).clone(),
+                old_text: text_of(&r.old),
+                candidates: ids,
+                fingerprints,
+                links,
+                inherited,
+            });
         }
         for (old, into) in gone_ids {
             let (reason, event, detail) = match into {
@@ -266,11 +278,12 @@ pub(super) fn open_script(project: &Project, doc_id: &str, doc: &SourceDoc, rows
         }
     }
     review.items.extend(fresh_items.iter().cloned());
-    review.items.extend(reopened_items(&open, &script, &side, &texts, &mut retire));
+    review.items.extend(reopened_items(&open, &script, &side, &texts, &answers, &mut retire));
     review.gone.extend(fresh_gone.iter().cloned());
     review.gone.extend(persistent_gone(project, doc_id, rows, &side, &texts));
     let found = Review { items: fresh_items, gone: fresh_gone };
-    Opened { script, stamp, review, found, retire, problems }
+    let settled = answered.into_iter().filter(|o| script.paras.iter().any(|p| p.id.is_some_and(|id| id.to_string() == *o))).collect();
+    Opened { script, stamp, review, found, retire, settled, problems }
 }
 
 /// The open ambiguities whose candidates are still in the script and that still carry a link. The others
@@ -280,6 +293,7 @@ fn reopened_items(
     script: &Script,
     side: &[SideRow],
     texts: &HashMap<String, String>,
+    answers: &HashMap<String, Value>,
     retire: &mut HashMap<String, Retire>,
 ) -> Vec<ReviewItem> {
     let wanted: HashSet<String> = open.iter().flat_map(|o| std::iter::once(o.old.to_string()).chain(o.row.scene_id.clone())).collect();
@@ -294,7 +308,16 @@ fn reopened_items(
             continue;
         }
         let fingerprints = paras.iter().map(|p| fingerprint_of(p)).collect();
-        out.push(ReviewItem { old: o.old, row: o.row.clone(), old_text: texts.get(&o.old.to_string()).cloned(), candidates, fingerprints, links });
+        let inherited = answers.get(&o.old.to_string()).cloned();
+        out.push(ReviewItem {
+            old: o.old,
+            row: o.row.clone(),
+            old_text: texts.get(&o.old.to_string()).cloned(),
+            candidates,
+            fingerprints,
+            links,
+            inherited,
+        });
     }
     out
 }
@@ -360,21 +383,24 @@ fn tombstone_of(t: &StoredTombstone) -> Option<Tombstone> {
     })
 }
 
-/// The answers "this is the same block" the author gave earlier.
-fn correspondences(project: &Project, saved: &[BlockRow], problems: &mut Vec<String>) -> Vec<Correspondence> {
-    let rows = project.side_rows(T_CORRESPONDENCE).unwrap_or_else(|e| {
-        problems.push(format!("The answers about block identity could not be read: {e}"));
-        Vec::new()
-    });
-    rows.iter()
-        .filter_map(|(id, v)| {
-            let d = Decision::parse(v).filter(|d| d.same)?;
-            // A row saved under the old id since the answer has taken over: the answer would only match copies now.
-            let stale = d.was.as_ref().is_some_and(|w| saved.iter().any(|r| r.block_id == *id && r.fingerprint != *w));
-            if stale {
-                return None;
-            }
-            Some(Correspondence { block_id: id.parse().ok()?, fingerprint: Fingerprint::parse(d.fingerprints.first()?)? })
+/// Every answer the store holds, by old block id.
+fn stored_answers(project: &Project, problems: &mut Vec<String>) -> HashMap<String, Value> {
+    project
+        .side_rows(T_CORRESPONDENCE)
+        .unwrap_or_else(|e| {
+            problems.push(format!("The answers about block identity could not be read: {e}"));
+            Vec::new()
+        })
+        .into_iter()
+        .collect()
+}
+
+/// The "same block" answers about ambiguities that are still open.
+fn explicit_answers(answers: &HashMap<String, Value>, open: &[Open]) -> Vec<Correspondence> {
+    open.iter()
+        .filter_map(|o| {
+            let d = Decision::parse(answers.get(&o.old.to_string())?).filter(|d| d.same)?;
+            Some(Correspondence { block_id: o.old, fingerprint: Fingerprint::parse(d.fingerprints.first()?)? })
         })
         .collect()
 }
@@ -581,14 +607,14 @@ impl Review {
 
     /// What the next save writes: open ambiguities stay open (old block kept, candidates named), answered
     /// ones are written as resolved and a "new" answer retires the old block.
-    pub(super) fn plan(&self, script: &Script, decision: &dyn Fn(&BlockId) -> Option<Decision>) -> Plan {
+    pub(super) fn plan(&self, script: &Script, decision: &dyn Fn(&ReviewItem) -> Option<Decision>) -> Plan {
         let mut plan = Plan::default();
         let has = |id: &BlockId| script.paras.iter().any(|p| p.id == Some(*id));
         for item in self.items.iter().filter(|i| !i.links.is_empty()) {
             let all = |ids: &[BlockId]| ids.iter().take(64).map(ToString::to_string).collect::<Vec<_>>();
             let row = |candidates: Vec<String>, resolved| AmbiguityRow { old_block_id: Some(item.old.to_string()), candidates, resolved };
             let present: Vec<BlockId> = item.candidates.iter().filter(|c| has(c)).copied().collect();
-            match decision(&item.old).filter(|d| d.applies_to(item)) {
+            match decision(item) {
                 Some(d) if d.same && has(&item.old) => plan.ambiguities.push(row(all(&item.candidates), true)),
                 // Answered, then deleted: the save retires the block as deleted and the question is not asked again.
                 Some(d) if d.same => plan.ambiguities.push(row(all(&item.candidates), true)),
@@ -610,14 +636,14 @@ impl Review {
     }
 
     /// The review as the commands and the window show it. `decision` reads the author's current answer.
-    pub(super) fn to_json(&self, script: &Script, decision: &dyn Fn(&BlockId) -> Option<Decision>) -> Value {
+    pub(super) fn to_json(&self, script: &Script, decision: &dyn Fn(&ReviewItem) -> Option<Decision>) -> Value {
         let (mut pending, mut resolved, mut dangling, mut others) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
         let mut linked: HashSet<(&str, &str)> = HashSet::new();
         let mut dangling_links: HashSet<(&str, &str)> = HashSet::new();
         let gone_ids: HashSet<BlockId> = self.gone.iter().map(|g| g.old).collect();
         let dangle = |old: &BlockId, why: &str, into: Option<BlockId>, old_text: &Option<String>, links: &[LinkRef]| json!({"old": old.to_string(), "why": why, "into": into.map(|i| i.to_string()), "oldText": old_text, "links": links});
         for item in &self.items {
-            match decision(&item.old).filter(|d| d.applies_to(item)) {
+            match decision(item) {
                 Some(d) if d.same && script.paras.iter().any(|p| p.id == Some(item.old)) => {
                     resolved.push(json!({"old": item.old.to_string(), "decision": "same"}))
                 }

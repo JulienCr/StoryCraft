@@ -1087,28 +1087,91 @@ fn an_answer_not_saved_yet_comes_back_with_the_autosave_after_a_crash() {
     assert!(store(&p.root).side_row("identity_correspondence", &p.ids[1].to_string()).unwrap().is_some());
 }
 
+/// The store as an author's answer next to a still open ambiguity would leave it: written by hand, because
+/// the real flow saves the answer and resolves the ambiguity together.
+fn answer_beside_an_open_ambiguity(p: &Probe, answered: &str) {
+    let mut pr = Project::open(&p.root, &OpenOptions::default()).unwrap();
+    pr.recover().unwrap();
+    let state = pr.doc_state(&p.doc).unwrap();
+    let open = pr.ambiguities(&p.doc).unwrap();
+    assert!(open.iter().any(|a| !a.resolved && a.old_block_id.as_deref() == Some(&p.ids[1].to_string())), "a real open ambiguity: {open:?}");
+    let value = json!({"decision": "same", "fingerprint": Fingerprint::of(answered).as_str()});
+    let patch = storycraft_project::SidePatch { table: "identity_correspondence".into(), id: p.ids[1].to_string(), expect: None, value: Some(value) };
+    let rows = storycraft_project::IdentityRows { blocks: state.rows, ambiguities: open, ..Default::default() };
+    let bytes = std::fs::read(p.root.join("scripts/probe.fountain")).unwrap();
+    let req = storycraft_project::SaveRequest::new(bytes, rows).with_patches(vec![patch]);
+    pr.save(&p.doc, state.revision, &req, &storycraft_project::SaveOptions::default()).unwrap();
+}
+
+/// Twins in the first scene, saved without an answer: the old block keeps its row and its ambiguity stays open.
+fn saved_with_an_open_ambiguity(dir: &Path) -> Probe {
+    let p = probe_project(dir);
+    edit_into_twins(&p.root);
+    let mut s = open_changed(dir, &p.root);
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    p
+}
+
+fn insert_a_line_before_the_second_scene(root: &Path) {
+    edit_script(root, |t| t.replacen("INT. SALON - JOUR", "Une ligne toute neuve s'intercale ici.\n\nINT. SALON - JOUR", 1));
+}
+
 #[test]
-fn a_stored_answer_reattaches_the_block_at_the_next_open_without_asking_again() {
+fn a_stored_answer_reattaches_the_block_at_the_next_open_while_its_ambiguity_is_open() {
     let d = dir();
-    let p = probe_project(d.path());
+    let p = saved_with_an_open_ambiguity(d.path());
+    answer_beside_an_open_ambiguity(&p, A1_EDITED);
+    insert_a_line_before_the_second_scene(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
+    assert_eq!(s.script.paras[1].id, Some(p.ids[1]), "the stored answer binds the edited paragraph");
+    assert_eq!(carrying(&s, p.ids[1]), [1]);
+    let r = review(&mut s);
+    assert_eq!((count(&r, "pending"), count(&r, "others")), (0, 0), "nothing is asked again: {r}");
+    run(&mut s, "file.save", json!({}));
+    assert!(open_ambiguity(&p.root, p.ids[1]).is_some_and(|a| a.resolved), "the save closes the question the answer settled");
+}
+
+#[test]
+fn an_answer_whose_ambiguity_is_resolved_is_inert_even_when_a_verbatim_match_exists() {
+    let d = dir();
+    let p = saved_with_an_open_ambiguity(d.path());
+    answer_beside_an_open_ambiguity(&p, A1_EDITED);
+    {
+        // The ambiguity is closed by hand while the answer stays in the store.
+        let mut pr = Project::open(&p.root, &OpenOptions::default()).unwrap();
+        pr.recover().unwrap();
+        let state = pr.doc_state(&p.doc).unwrap();
+        let mut ambiguities = pr.ambiguities(&p.doc).unwrap();
+        ambiguities.iter_mut().for_each(|a| a.resolved = true);
+        let rows = storycraft_project::IdentityRows { blocks: state.rows, ambiguities, ..Default::default() };
+        let bytes = std::fs::read(p.root.join("scripts/probe.fountain")).unwrap();
+        let req = storycraft_project::SaveRequest::new(bytes, rows);
+        pr.save(&p.doc, state.revision, &req, &storycraft_project::SaveOptions::default()).unwrap();
+        assert!(pr.side_row("identity_correspondence", &p.ids[1].to_string()).unwrap().is_some(), "the answer row is still in the store");
+    }
+    insert_a_line_before_the_second_scene(&p.root);
+    let s = open_changed(d.path(), &p.root);
+    assert!(s.script.paras.iter().any(|para| para.text == A1_EDITED), "a verbatim match of the answer exists");
+    assert!(carrying(&s, p.ids[1]).iter().all(|i| s.script.paras[*i].text != A1_EDITED), "a resolved ambiguity's answer binds nothing");
+}
+
+#[test]
+fn an_answer_is_not_revived_by_typing_the_paragraph_back_to_its_old_text() {
+    let d = dir();
+    let p = answered_edited_saved(d.path());
     let mut s = reopen(d.path(), &p.root);
-    let answer = json!({"decision": "same", "fingerprint": Fingerprint::of(A1_EDITED).as_str()});
-    run(
-        &mut s,
-        "project.applyPatches",
-        json!({"patches": [{"table": "identity_correspondence", "id": p.ids[1].to_string(), "expect": null, "value": answer}]}),
-    );
+    let end = s.script.paras[1].text.len();
+    s.sel = Selection { anchor: Pos::new(1, 0), focus: Pos::new(1, end) };
+    run(&mut s, "text.insert", json!({"text": A1}));
+    assert_eq!(s.script.paras[1].id, Some(p.ids[1]));
     run(&mut s, "file.save", json!({}));
     run(&mut s, "project.close", json!({}));
     drop(s);
 
-    edit_into_twins(&p.root);
-    let mut s = open_changed(d.path(), &p.root);
-    assert_eq!(s.script.paras[1].id, Some(p.ids[1]), "the stored answer binds the edited paragraph");
-    let copy = s.script.paras[2].id.unwrap();
-    assert!(!p.ids.contains(&copy), "the verbatim copy is a new block");
-    let r = review(&mut s);
-    assert_eq!((count(&r, "pending"), count(&r, "others")), (0, 0), "nothing is asked again: {r}");
+    edit_script(&p.root, |t| t.replacen(&format!("{A3}\n\n"), &format!("{A3}\n\n{A1_EDITED}\n\n"), 1));
+    let s = open_changed(d.path(), &p.root);
+    assert_eq!(carrying(&s, p.ids[1]), [1], "the real paragraph keeps the id; the copy does not take it");
 }
 
 /// `probe_project` plus a row that holds the first action's own id (besides the one that holds its scene).
@@ -1275,6 +1338,12 @@ fn undoing_an_answer_after_the_save_puts_the_open_ambiguity_back() {
         drop(st);
         assert!(open_ambiguity(&p.root, p.ids[1]).is_some_and(|a| !a.resolved), "same={same}: the row is open again");
         assert_eq!(count(&review(&mut s), "pending"), 1);
+        // Redo brings the answer back, and the next save closes the question again.
+        assert!(s.redo(), "same={same}");
+        assert_eq!(count(&review(&mut s), "pending"), 0, "same={same}");
+        run(&mut s, "file.save", json!({}));
+        assert!(open_ambiguity(&p.root, p.ids[1]).is_some_and(|a| a.resolved), "same={same}: resolved again");
+        assert!(store(&p.root).side_row("identity_correspondence", &p.ids[1].to_string()).unwrap().is_some(), "same={same}");
     }
 }
 
