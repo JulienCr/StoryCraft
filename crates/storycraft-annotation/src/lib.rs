@@ -16,6 +16,7 @@ pub use anchor::{Anchor, AnchorKind, CONTEXT_CHARS, MAX_QUOTE_BYTES};
 pub use error::{AnnotationError, Result};
 pub use media::{
     ImageInfo, MAX_CAPTION_CHARS, MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE, MAX_LINK_BYTES, MAX_MEDIA, Media, check_link, inspect_image,
+    matches_hash,
 };
 pub use model::{
     Annotation, Category, MAX_AUTHOR_CHARS, MAX_REVISION_BYTES, MAX_REVISIONS, MAX_TEXT_BYTES, MediaKind, Origin, Revision, Status, T_ANNOTATION,

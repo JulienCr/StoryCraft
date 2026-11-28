@@ -339,6 +339,7 @@ pub fn tab(app: &mut ScriptApp, ui: &mut Ui) -> bool {
     }
     let lang = app.prefs.appearance.language;
     let view = app.links_ui.view.clone();
+    annotation_ui::ensure_places(app);
     let ctx = annotation_ui::repair_ctx(app);
     let mut action = None;
     if !view.is_empty() {

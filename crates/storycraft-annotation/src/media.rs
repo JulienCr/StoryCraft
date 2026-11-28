@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use storycraft_fs::sha256_hex;
 use storycraft_project::ids::is_sha256_hex;
 
 use crate::error::{Result, invalid};
@@ -155,6 +156,11 @@ pub fn check_link(url: &str) -> Result<String> {
         return invalid("the link has no valid host (an address with credentials or odd characters is refused)");
     }
     Ok(url.to_string())
+}
+
+/// Whether `bytes` are the file the package knows under `sha256`: a truncated or altered copy is not.
+pub fn matches_hash(bytes: &[u8], sha256: &str) -> bool {
+    sha256_hex(bytes) == sha256
 }
 
 impl Media {

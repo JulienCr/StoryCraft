@@ -35,8 +35,26 @@ pub enum Repair {
     AskDelete(String),
     Delete(String),
     CancelDelete,
+    /// Re-anchor note `id` on the words at `start..end` of block `block`: one of the suggested places.
+    MoveTo {
+        id: String,
+        block: String,
+        start: usize,
+        end: usize,
+    },
     /// Go to the note's block and open it in the Inspector.
     Open(String),
+}
+
+/// A block that holds the words of a note whose passage moved. It is shown, never chosen for the author.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub block: String,
+    /// The block's text now.
+    pub text: String,
+    /// Where the words sit in it, in bytes.
+    pub start: usize,
+    pub end: usize,
 }
 
 /// What the repair rows need from the window: the notes they may act on and where « Réancrer » would put one.
@@ -49,6 +67,8 @@ pub struct RepairCtx {
     pub target: Option<Result<Value, &'static str>>,
     /// The note whose deletion waits for a confirmation.
     pub confirming: Option<String>,
+    /// Where the words of each note that lost its place may be now, by note id.
+    pub places: HashMap<String, Vec<Place>>,
 }
 
 /// A delete button that asks first when the note has a history to lose.
@@ -69,13 +89,55 @@ fn delete_button(ui: &mut Ui, lang: Language, ctx: &RepairCtx, brief: &Brief) ->
         .then(|| if brief.has_history { Repair::AskDelete(brief.id.clone()) } else { Repair::Delete(brief.id.clone()) })
 }
 
-/// The repair buttons of one note: re-anchor on the selection, keep as a general note, and delete.
+/// The words of a place with its surroundings: what came before and after in soft ink, the words marked.
+fn excerpt(ui: &mut Ui, t: &crate::theme::Tokens, p: &Place) {
+    use egui::text::{LayoutJob, TextFormat};
+    let (Some(before), Some(words), Some(after)) = (p.text.get(..p.start), p.text.get(p.start..p.end), p.text.get(p.end..)) else {
+        ui.label(RichText::new(&p.text).size(11.5));
+        return;
+    };
+    let tail: String = before.chars().rev().take(36).collect::<Vec<_>>().into_iter().rev().collect();
+    let head: String = after.chars().take(36).collect();
+    let font = egui::FontId::proportional(11.5);
+    let soft = TextFormat { font_id: font.clone(), color: t.text_soft, ..Default::default() };
+    let mark = TextFormat { font_id: font, color: t.text, background: t.selection, ..Default::default() };
+    let mut job = LayoutJob::default();
+    job.append(&format!("{}{tail}", if tail.len() < before.len() { "…" } else { "" }), 0.0, soft.clone());
+    job.append(words, 0.0, mark);
+    job.append(&format!("{head}{}", if head.len() < after.len() { "…" } else { "" }), 0.0, soft);
+    ui.label(job);
+}
+
+/// Where the words of a note may be now, one card per block; no place is chosen unless the author clicks it.
+fn places_row(ui: &mut Ui, lang: Language, ctx: &RepairCtx, id: &str) -> Option<Repair> {
+    let places = ctx.places.get(id).filter(|p| !p.is_empty())?;
+    let t = crate::theme::Tokens::get(ui.visuals().dark_mode);
+    let mut out = None;
+    ui.add_space(2.0);
+    ui.label(RichText::new(lang.text("Where the words are now")).size(11.0).strong());
+    if places.len() > 1 {
+        ui.label(RichText::new(lang.text("Several places hold these words: none is chosen for you.")).size(11.0).color(t.text_soft));
+    }
+    for p in places {
+        egui::Frame::NONE.fill(t.panel).corner_radius(4.0).inner_margin(egui::Margin::same(5)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            excerpt(ui, &t, p);
+            if ui.small_button(lang.text("Re-anchor here")).on_hover_text(lang.text("Moves the note onto these words")).clicked() {
+                out = Some(Repair::MoveTo { id: id.to_string(), block: p.block.clone(), start: p.start, end: p.end });
+            }
+        });
+        ui.add_space(2.0);
+    }
+    out
+}
+
+/// The repair buttons of one note: the places its words may be, re-anchor on the selection, keep as a general note, and delete.
 pub fn repair_row(ui: &mut Ui, lang: Language, ctx: &RepairCtx, id: &str, with_delete: bool) -> Option<Repair> {
     let brief = ctx.briefs.get(id)?;
     if with_delete && ctx.confirming.as_deref() == Some(id) {
         return delete_button(ui, lang, ctx, brief);
     }
-    let mut out = None;
+    let mut out = places_row(ui, lang, ctx, id);
     ui.horizontal_wrapped(|ui| {
         let target = ctx.target.as_ref();
         let ok = target.is_some_and(|t| t.is_ok());
@@ -101,7 +163,7 @@ pub fn repair_row(ui: &mut Ui, lang: Language, ctx: &RepairCtx, id: &str, with_d
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
 
     use egui::{Align2, Color32, FontId, Painter, Rect, RichText, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
@@ -111,7 +173,7 @@ mod native {
     use serde_json::{Value, json};
     use storycraft_annotation::{AnchorKind, Annotation, Category, MAX_QUOTE_BYTES, MAX_TEXT_BYTES, Status, T_ANNOTATION};
 
-    use super::{Brief, Repair, RepairCtx, delete_button, repair_row};
+    use super::{Brief, Place, Repair, RepairCtx, delete_button, repair_row};
     use crate::ScriptApp;
     use crate::i18n::Language;
     use crate::icons::{self, Icon};
@@ -235,6 +297,41 @@ mod native {
         editor: Option<Editor>,
         confirm_delete: Option<String>,
         pastilles: Vec<Pastille>,
+        pub media: crate::annotation_media::State,
+        /// Where the words of the notes that lost their place may be now, read when the script changes.
+        places: HashMap<String, Vec<Place>>,
+        places_seen: Option<(u64, Option<(PathBuf, i64, u64)>)>,
+    }
+
+    /// Most notes whose suggestions are looked up at once: each lookup reads every block of the script.
+    const MAX_PLACE_NOTES: usize = 24;
+
+    /// Look up, once per change of the script, where the words of the notes that lost their place are now.
+    pub fn ensure_places(app: &mut ScriptApp) {
+        refresh_cache(app);
+        let key = (app.session.revision(), app.session.bible_key());
+        if app.annotation_ui.places_seen.as_ref() == Some(&key) {
+            return;
+        }
+        let lost: Vec<String> = app
+            .annotation_ui
+            .views
+            .iter()
+            .filter(|v| v.note.anchor.kind == AnchorKind::Selection && matches!(v.state, AnchorState::Orphaned | AnchorState::PassageLost))
+            .map(|v| v.note.id.clone())
+            .take(MAX_PLACE_NOTES)
+            .collect();
+        let mut places = HashMap::new();
+        for id in lost {
+            let found = app.session.anchor_suggestions(&id).unwrap_or_default();
+            let at: Vec<Place> =
+                found.into_iter().map(|f| Place { block: f.block_id, text: f.text, start: f.range.start, end: f.range.end }).collect();
+            if !at.is_empty() {
+                places.insert(id, at);
+            }
+        }
+        app.annotation_ui.places = places;
+        app.annotation_ui.places_seen = Some(key);
     }
 
     /// Read the notes again when the script or the project changed, and keep the editor in step with them.
@@ -261,6 +358,12 @@ mod native {
         }
     }
 
+    /// Whether `a` and `b` are the same note but for its attachments (which the editor writes at once, apart from the text).
+    fn only_attachments_differ(a: &Annotation, b: &Annotation) -> bool {
+        let bare = |n: &Annotation| Annotation { media: Vec::new(), edited_ms: 0, ..n.clone() };
+        bare(a) == bare(b)
+    }
+
     fn sync_editor(app: &mut ScriptApp) {
         let has_project = app.session.has_project();
         let st = &mut app.annotation_ui;
@@ -273,7 +376,11 @@ mod native {
                 None => st.editor = None,
                 Some(v) if ed.loaded.as_ref() != Some(&v.note) => {
                     if ed.has_draft() && !ed.matches(&v.note) {
-                        ed.stale = true;
+                        if ed.loaded.as_ref().is_some_and(|old| only_attachments_differ(old, &v.note)) {
+                            ed.loaded = Some(v.note.clone());
+                        } else {
+                            ed.stale = true;
+                        }
                     } else {
                         let label = ed.label.clone();
                         *ed = Editor::load(v, label);
@@ -315,6 +422,7 @@ mod native {
             titles,
             target: Some(selection_target(app).map(|(anchor, _)| anchor)),
             confirming: st.confirm_delete.clone().filter(|id| st.editor.as_ref().and_then(|e| e.id.as_deref()) != Some(id.as_str())),
+            places: st.places.clone(),
         }
     }
 
@@ -327,6 +435,9 @@ mod native {
                 }
             }
             Repair::Detach(id) => app.run("annotation.detach", json!({"id": id})),
+            Repair::MoveTo { id, block, start, end } => {
+                app.run("annotation.reanchor", json!({"id": id, "anchor": {"kind": "selection", "block": block, "start": start, "end": end}}))
+            }
             Repair::AskDelete(id) => app.annotation_ui.confirm_delete = Some(id),
             Repair::Delete(id) => {
                 app.annotation_ui.confirm_delete = None;
@@ -643,6 +754,14 @@ mod native {
         }
     }
 
+    /// How many attachments a note carries, when it carries any.
+    fn attachments_tag(ui: &mut Ui, lang: Language, t: &Tokens, n: &Annotation) {
+        if !n.media.is_empty() {
+            let text = lang.count(n.media.len(), "{n} attachment", "{n} attachments");
+            ui.label(RichText::new(text).size(10.5).color(t.text_soft));
+        }
+    }
+
     fn lock(ui: &mut Ui, lang: Language, color: Color32) {
         let (r, resp) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
         icons::paint(ui, Icon::Lock, r, color);
@@ -679,6 +798,7 @@ mod native {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(category_name(lang, &n.category)).size(11.0).color(t.text_soft));
                     state_pill(ui, lang, t, v.state);
+                    attachments_tag(ui, lang, t, n);
                     if n.status == Status::Resolved {
                         pill(ui, lang.text("Resolved"), t.card_band[1].gamma_multiply(0.22), t.card_band[1]);
                     }
@@ -820,6 +940,7 @@ mod native {
                         lock(ui, lang, t.text_soft);
                     }
                     state_pill(ui, lang, t, v.state);
+                    attachments_tag(ui, lang, t, n);
                     if n.status == Status::Resolved {
                         pill(ui, lang.text("Resolved"), t.card_band[1].gamma_multiply(0.22), t.card_band[1]);
                     }
@@ -849,12 +970,25 @@ mod native {
 
     fn editor_card(app: &mut ScriptApp, ui: &mut Ui) {
         let Some(mut ed) = app.annotation_ui.editor.take() else { return };
+        ensure_places(app);
         let (lang, t) = (app.prefs.appearance.language, app.tokens());
         let view = ed.id.as_ref().and_then(|id| app.annotation_ui.views.iter().find(|v| &v.note.id == id)).cloned();
         let mut ctx = repair_ctx(app);
         ctx.confirming = app.annotation_ui.confirm_delete.clone();
         ed.blocked &= ed.has_draft();
         let mut act = None;
+        let paths: HashMap<String, Option<PathBuf>> = view
+            .iter()
+            .flat_map(|v| v.note.media.iter())
+            .filter_map(|m| m.sha256.clone())
+            .map(|s| {
+                let file = app.session.asset_file(&s);
+                (s, file)
+            })
+            .collect();
+        let root = app.session.project_root();
+        let mut media = std::mem::take(&mut app.annotation_ui.media);
+        let mut media_act = None;
         egui::Frame::NONE
             .fill(t.card)
             .stroke(Stroke::new(1.0, t.accent.gamma_multiply(0.7)))
@@ -937,10 +1071,21 @@ mod native {
                 {
                     act = Some(Act::Repair(r));
                 }
+                match &view {
+                    Some(v) => media_act = crate::annotation_media::section(ui, lang, &t, &mut media, &v.note, &paths, root.as_deref()),
+                    None => {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(lang.text("Save the note first, then attach images or links to it.")).size(11.5).color(t.text_soft));
+                    }
+                }
                 if let Some(v) = &view {
                     history(ui, lang, &t, &v.note, &mut act);
                 }
             });
+        app.annotation_ui.media = media;
+        if let (Some(a), Some(id)) = (media_act, ed.id.clone()) {
+            crate::annotation_media::apply(app, &id, a);
+        }
         let author = app.prefs.editing.note_author.clone();
         let keep = match (act, ed.id.clone()) {
             (None, _) => true,
@@ -1085,6 +1230,7 @@ mod web {
 
     pub fn tick(_app: &mut ScriptApp) {}
     pub fn refresh_cache(_app: &mut ScriptApp) {}
+    pub fn ensure_places(_app: &mut ScriptApp) {}
     pub fn keeps_dangling(_app: &ScriptApp, _note_id: &str) -> bool {
         false
     }
