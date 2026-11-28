@@ -359,6 +359,7 @@ impl Review {
     /// The review as the commands and the window show it. `decision` reads the author's current answer.
     pub(super) fn to_json(&self, script: &Script, decision: &dyn Fn(&BlockId) -> Option<Decision>) -> Value {
         let (mut pending, mut resolved, mut dangling, mut others) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
+        let mut linked: HashSet<(&str, &str)> = HashSet::new();
         let dangle = |old: &BlockId, why: &str, into: Option<BlockId>, old_text: &Option<String>, links: &[LinkRef]| json!({"old": old.to_string(), "why": why, "into": into.map(|i| i.to_string()), "oldText": old_text, "links": links});
         for item in &self.items {
             let answer = decision(&item.old);
@@ -388,6 +389,7 @@ impl Review {
                     if item.links.is_empty() {
                         others += 1;
                     } else {
+                        linked.extend(item.links.iter().map(|l| (l.table.as_str(), l.row.as_str())));
                         pending.push(json!({"old": item.old.to_string(), "oldText": item.old_text, "candidates": candidates, "links": item.links}));
                     }
                 }
@@ -401,7 +403,8 @@ impl Review {
             };
             dangling.push(dangle(&g.old, why, g.into, &g.old_text, &g.links));
         }
-        let counts = json!({"pending": pending.len(), "others": others, "dangling": dangling.len(), "resolved": resolved.len()});
+        let counts =
+            json!({"pending": pending.len(), "links": linked.len(), "others": others, "dangling": dangling.len(), "resolved": resolved.len()});
         json!({"pending": pending, "others": others, "dangling": dangling, "resolved": resolved, "counts": counts})
     }
 }

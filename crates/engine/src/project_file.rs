@@ -1162,6 +1162,14 @@ pub(crate) fn identity_review(s: &Session) -> CmdResult {
     Ok(review_value(s))
 }
 
+impl Session {
+    /// What `project.identityReview` returns, without running a command (a window can ask every frame
+    /// without ending the typing run).
+    pub fn identity_review(&self) -> Value {
+        review_value(self)
+    }
+}
+
 /// `project.confirmBlock`: the author says a block of the saved version is (`same`) or is not one of the
 /// paragraphs that could be it. One undo step; the answer is kept at the next save and read by the next open.
 pub(crate) fn confirm_block(s: &mut Session, v: &Value) -> CmdResult {

@@ -17,6 +17,7 @@ pub mod drafts;
 pub mod fountain_dialogs;
 pub mod i18n;
 pub mod icons;
+pub mod links_ui;
 pub mod outline;
 pub mod persist;
 pub mod printing;
@@ -229,6 +230,8 @@ pub struct ScriptApp {
     pub fountain: fountain_dialogs::State,
     /// What the author answered "later" or "keep it" to in the project dialogs.
     pub project_ui: project_ui::State,
+    /// The links-to-check window (SC-005b).
+    pub links_ui: links_ui::State,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,
     /// Status-bar message and when it was set (seconds since start).
@@ -303,6 +306,7 @@ impl ScriptApp {
             confirm_replace: None,
             fountain: fountain_dialogs::State::default(),
             project_ui: project_ui::State::default(),
+            links_ui: links_ui::State::default(),
             dialog_buttons: Vec::new(),
             host: None,
             inbox: Inbox::default(),
@@ -630,6 +634,9 @@ impl ScriptApp {
                 if !self.session.status.is_empty() {
                     let s = std::mem::take(&mut self.session.status);
                     self.set_status(s);
+                }
+                if matches!(id, "file.open" | "file.load") {
+                    links_ui::after_open(self);
                 }
             }
             Err(e) => self.set_status(e.to_string()),
@@ -1093,5 +1100,6 @@ impl ScriptApp {
         collab_ui::window(self, &ctx);
         speech::windows(self, &ctx);
         drafts::dialogs(self, &ctx);
+        links_ui::window(self, &ctx);
     }
 }
