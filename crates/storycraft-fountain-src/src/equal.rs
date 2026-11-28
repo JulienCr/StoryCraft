@@ -18,7 +18,7 @@ pub(crate) fn effective(s: &Script) -> Vec<&Para> {
 /// board block, not in the paragraph's block: see [`para_eq`].
 pub(crate) fn para_eq_body(a: &Para, b: &Para) -> bool {
     a.element == b.element
-        && a.text == b.text
+        && same_text(a, b)
         && a.scene_number == b.scene_number
         && a.dual == b.dual
         && a.summary == b.summary
@@ -27,6 +27,13 @@ pub(crate) fn para_eq_body(a: &Para, b: &Para) -> bool {
         && a.tags == b.tags
         && a.structure == b.structure
         && a.notes.iter().map(|n| &n.text).eq(b.notes.iter().map(|n| &n.text))
+}
+
+/// Equal text; for a speech without styles also when only the empty verse lines and the blanks
+/// around lines differ, which a Fountain file cannot hold (a pending Shift+Enter, for one).
+fn same_text(a: &Para, b: &Para) -> bool {
+    let lines = |t: &'_ str| t.split('\n').map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    a.text == b.text || (a.element.keeps_line_breaks() && a.spans.is_empty() && b.spans.is_empty() && lines(&a.text) == lines(&b.text))
 }
 
 /// [`para_eq_body`] plus the bookmark and beat links.

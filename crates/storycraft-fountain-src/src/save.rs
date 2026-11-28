@@ -351,7 +351,8 @@ impl SourceDoc {
         if old.structure_tail != edited.structure_tail {
             return self.fallback(edited, target, FallbackReason::OutlineTailEdited);
         }
-        match self.patch(edited, fault) {
+        // The tight patch keeps the lines of a block that read the same; a patch that does not verify is retried whole.
+        match self.patch(edited, fault, true).or_else(|_| self.patch(edited, fault, false)) {
             Ok(c) => match text::encode(&c.text, target, self.bom) {
                 Ok(bytes) => SaveOutcome::Patched { bytes, rewritten_blocks: c.blocks, normalizations: c.normalizations },
                 Err(unrepresentable) => SaveOutcome::NeedsEncodingChoice { unrepresentable },
@@ -360,7 +361,7 @@ impl SourceDoc {
         }
     }
 
-    fn patch(&self, edited: &Script, fault: Option<PatchFault>) -> Result<Candidate, FallbackReason> {
+    fn patch(&self, edited: &Script, fault: Option<PatchFault>, tight: bool) -> Result<Candidate, FallbackReason> {
         let (old, idx) = (&self.script, &self.index);
         let om = eff_map(old);
         let new_eff = effective(edited);
@@ -435,7 +436,7 @@ impl SourceDoc {
                     ok = false;
                     break;
                 }
-                match self.render_run(&new_eff[ns..ne], units.clone(), fault) {
+                match self.render_run(&new_eff[ns..ne], units.clone(), fault, tight) {
                     Ok(run) => parts.push(run),
                     Err(PatchError::Unclosed { kind, line }) if widen == 0 => return Err(FallbackReason::UnclosedRegionInEditedBlock { kind, line }),
                     Err(PatchError::Unclosed { .. }) => {
@@ -536,7 +537,13 @@ impl SourceDoc {
     /// The replacement of the units `units` by the canonical text of `new_paras`; boneyards and
     /// free blocks of the span are put in front of it.
     #[cfg_attr(not(feature = "fault-injection"), allow(unused_variables, unused_mut))]
-    fn render_run<'a>(&'a self, new_paras: &[&Para], units: Range<usize>, fault: Option<PatchFault>) -> Result<Run<'a>, PatchError> {
+    fn render_run<'a>(
+        &'a self,
+        new_paras: &[&Para],
+        units: Range<usize>,
+        fault: Option<PatchFault>,
+        tight: bool,
+    ) -> Result<Run<'a>, PatchError> {
         let (idx, body) = (&self.index, self.text.as_str());
         let (first, last) = (&idx.units[units.start], &idx.units[units.end - 1]);
         let span = idx.segs[first.segs.start].range.start..idx.segs[last.segs.end - 1].range.end;
@@ -600,6 +607,13 @@ impl SourceDoc {
             repl = format!("INJECTED PATCH{eol}");
         }
         let trims_tail = repl.is_empty() && to == body.len() && !self.final_newline;
+        if tight
+            && !repl.is_empty()
+            && let Some(keep) = shared_lines(&body[from..to], &repl)
+        {
+            repl = repl[keep.new_start..repl.len() - keep.new_end].to_string();
+            (from, to) = (from + keep.old_start, to - keep.old_end);
+        }
 
         let (mut joined, mut inline, mut breaks) = (0, 0, 0);
         for k in units.clone() {
@@ -635,6 +649,43 @@ impl SourceDoc {
         r.native = native_fields(edited);
         r
     }
+}
+
+/// Bytes of the old and new text that a tight patch leaves out at each end.
+struct Shared {
+    old_start: usize,
+    new_start: usize,
+    old_end: usize,
+    new_end: usize,
+}
+
+/// The leading and trailing lines `old` and `new` share, compared without surrounding blanks, so
+/// an edited verse keeps its other lines byte for byte. A new line ending in a space is the
+/// guard against a parenthetical reading and never matches. The last line of either text is
+/// never a leading match (it may lack its terminator). `None` when nothing is shared or nothing differs.
+fn shared_lines(old: &str, new: &str) -> Option<Shared> {
+    let (lo, ln) = (text::lines(old), text::lines(new));
+    let same = |a: &Range<usize>, b: &Range<usize>| {
+        let (x, y) = (old[a.clone()].trim_end_matches(['\r', '\n']), new[b.clone()].trim_end_matches(['\r', '\n']));
+        x.trim() == y.trim() && !y.ends_with(' ')
+    };
+    let mut p = 0;
+    while p + 1 < lo.len() && p + 1 < ln.len() && same(&lo[p], &ln[p]) {
+        p += 1;
+    }
+    let mut s = 0;
+    while s < lo.len() - p && s < ln.len() - p && same(&lo[lo.len() - 1 - s], &ln[ln.len() - 1 - s]) {
+        s += 1;
+    }
+    if (p == 0 && s == 0) || (p + s == lo.len() && p + s == ln.len()) {
+        return None;
+    }
+    Some(Shared {
+        old_start: p.checked_sub(1).map_or(0, |i| lo[i].end),
+        new_start: p.checked_sub(1).map_or(0, |i| ln[i].end),
+        old_end: if s == 0 { 0 } else { old.len() - lo[lo.len() - s].start },
+        new_end: if s == 0 { 0 } else { new.len() - ln[ln.len() - s].start },
+    })
 }
 
 /// What to do with the private board block for this edit.

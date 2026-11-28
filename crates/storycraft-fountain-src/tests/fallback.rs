@@ -107,7 +107,7 @@ fn losses_report_what_a_full_write_would_remove() {
     assert_eq!(l.boneyards, 1);
     assert_eq!(l.page_breaks, 1);
     assert_eq!(l.inline_notes, 1);
-    assert_eq!(l.joined_lines, 2, "one line folded in the action, one in the dialogue");
+    assert_eq!(l.joined_lines, 1, "one line folded in the action; the speech keeps its hard line break");
     assert_eq!(l.unknown_title_keys, vec!["Revision".to_string()]);
     assert!(l.unclosed_regions.is_empty() && l.truncated_tail.is_none() && l.native.is_empty());
 
