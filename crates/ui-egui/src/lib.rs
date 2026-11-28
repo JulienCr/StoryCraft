@@ -996,6 +996,7 @@ impl ScriptApp {
         for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
             fonts.families.entry(family).or_default().push("courier-badi".into());
         }
+        crate::theme::add_emoji_fallback(&mut fonts);
         ctx.set_fonts(fonts);
         self.fonts_installed = true;
     }

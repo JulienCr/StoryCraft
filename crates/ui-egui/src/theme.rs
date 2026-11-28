@@ -127,6 +127,25 @@ mod emoji_tests {
     }
 
     #[test]
+    fn the_apps_real_font_setup_resolves_emoji_through_the_fallback() {
+        let measure = |ctx: &egui::Context| {
+            let mut w = 0.0;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let id = egui::FontId::new(14.0, egui::FontFamily::Name("courier".into()));
+                w = ui.ctx().fonts_mut(|f| f.layout_no_wrap("\u{1F3AC}".into(), id, egui::Color32::BLACK).size().x);
+            });
+            out.textures_delta.clear();
+            w
+        };
+        let bare = egui::Context::default();
+        bare.set_fonts(page_fonts());
+        let ctx = egui::Context::default();
+        let mut app = crate::ScriptApp::new(scriptcraft_engine::Session::new(Default::default()));
+        app.install_fonts(&ctx);
+        assert!((measure(&ctx) - measure(&bare)).abs() > 0.01, "app fonts draw the missing glyph for an emoji");
+    }
+
+    #[test]
     fn page_family_draws_emoji_only_with_the_fallback_registered() {
         let base = page_fonts();
         let mut with = base.clone();
