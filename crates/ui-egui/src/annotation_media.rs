@@ -272,6 +272,8 @@ fn confirm_open(ui: &mut Ui, lang: Language, t: &Tokens, st: &mut State, url: &s
 
 fn item(ui: &mut Ui, lang: Language, t: &Tokens, st: &mut State, i: usize, m: &Media) -> Option<Act> {
     let mut act = None;
+    let url = m.url.clone().unwrap_or_default();
+    let asked = st.confirming.as_ref().is_some_and(|(n, u)| *n == i && *u == url);
     egui::Frame::NONE.fill(t.card).stroke(Stroke::new(1.0, t.chrome_line)).corner_radius(6.0).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_top(|ui| {
@@ -280,7 +282,6 @@ fn item(ui: &mut Ui, lang: Language, t: &Tokens, st: &mut State, i: usize, m: &M
                 _ => link_box(ui, t),
             }
             ui.vertical(|ui| {
-                let url = m.url.clone().unwrap_or_default();
                 let title = match (m.caption.is_empty(), &m.kind) {
                     (false, _) => m.caption.clone(),
                     (true, MediaKind::Link) => host_of(&url),
@@ -310,9 +311,7 @@ fn item(ui: &mut Ui, lang: Language, t: &Tokens, st: &mut State, i: usize, m: &M
                         );
                     }
                 }
-                let asked = st.confirming.as_ref().is_some_and(|(n, u)| *n == i && *u == url);
                 if asked {
-                    confirm_open(ui, lang, t, st, &url);
                     return;
                 }
                 ui.horizontal_wrapped(|ui| {
@@ -341,6 +340,9 @@ fn item(ui: &mut Ui, lang: Language, t: &Tokens, st: &mut State, i: usize, m: &M
                 });
             });
         });
+        if asked {
+            confirm_open(ui, lang, t, st, &url);
+        }
     });
     ui.add_space(3.0);
     act
@@ -377,19 +379,22 @@ pub fn section(
     } else {
         let caption = egui::TextEdit::singleline(&mut st.caption).char_limit(MAX_CAPTION_CHARS).desired_width(f32::INFINITY);
         crate::bible_ui::hinted(ui, caption, lang.text("Caption (optional)"));
-        ui.horizontal(|ui| {
-            let link = egui::TextEdit::singleline(&mut st.link).desired_width((ui.available_width() - 96.0).max(60.0));
-            crate::bible_ui::hinted(ui, link, lang.text("Address of a web page (http or https)"));
+        let link = egui::TextEdit::singleline(&mut st.link).desired_width(f32::INFINITY);
+        crate::bible_ui::hinted(ui, link, lang.text("Address of a web page (http or https)"));
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(lang.text("Attach an image…")).on_hover_text(lang.text("PNG or JPEG, up to 20 MiB")).clicked() {
+                act = Some(Act::PickImage);
+            }
             if ui.add_enabled(!st.link.trim().is_empty(), egui::Button::new(lang.text("Add the link"))).clicked() {
                 act = Some(Act::AddLink(st.link.clone()));
             }
         });
-        if ui.button(lang.text("Attach an image…")).on_hover_text(lang.text("PNG or JPEG, up to 20 MiB")).clicked() {
-            act = Some(Act::PickImage);
-        }
     }
     if let Some(e) = &st.error {
-        ui.label(RichText::new(lang.text(e)).size(11.5).color(Color32::from_rgb(0xd0, 0x3a, 0x3a)));
+        let said = lang.text(e);
+        let mut chars = said.chars();
+        let sentence: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+        ui.label(RichText::new(sentence).size(11.5).color(Color32::from_rgb(0xd0, 0x3a, 0x3a)));
     }
     act
 }

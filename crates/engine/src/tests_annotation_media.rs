@@ -35,8 +35,7 @@ fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
 pub(crate) fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
     let mut raw = Vec::new();
     for _ in 0..h {
-        raw.push(0);
-        (0..w).for_each(|_| raw.extend(rgb));
+        raw.extend(std::iter::once(0).chain((0..w).flat_map(|_| rgb)));
     }
     let mut z = vec![0x78, 0x01];
     let blocks: Vec<&[u8]> = raw.chunks(65_535).collect();

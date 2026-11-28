@@ -165,7 +165,7 @@ fn an_attached_image_shows_a_thumbnail_and_a_damaged_one_a_placeholder() {
         } else if sha == swap {
             std::fs::write(&file, b"this is not an image at all").unwrap();
         } else {
-            std::fs::write(&file, &bytes[..bytes.len() * 6 / 10]).unwrap();
+            std::fs::write(&file, &bytes[..bytes.len() - 2]).unwrap();
         }
     }
 
@@ -174,7 +174,7 @@ fn an_attached_image_shows_a_thumbnail_and_a_damaged_one_a_placeholder() {
     assert_eq!(settle(&mut h, jpeg), Thumb::Ready, "a JPEG is decoded too");
     for (what, sha) in [
         ("a PNG that was truncated before it was attached", cut_p),
-        ("a JPEG cut short on disk", cut_j),
+        ("a JPEG that lost its last two bytes on disk", cut_j),
         ("a missing file", gone),
         ("a file that is not an image", swap),
     ] {
@@ -334,7 +334,7 @@ fn a_refused_file_says_why_in_the_window_and_changes_nothing() {
     let steps = h.state().session.undo_depth();
     scriptcraft_ui_egui::annotation_media::attach_file(h.state_mut(), &id, fake.to_str().unwrap());
     step(&mut h, 3);
-    h.get_by_label("only PNG and JPEG images can be attached");
+    h.get_by_label("Only PNG and JPEG images can be attached");
     assert_eq!((h.state().session.undo_depth(), note(&h, &id).note.media.len()), (steps, 0));
 
     let mut fr = project_window_over(&scratch("refused-fr"), Language::French, egui::vec2(1280.0, 800.0), SCRIPT);
@@ -342,7 +342,7 @@ fn a_refused_file_says_why_in_the_window_and_changes_nothing() {
     open_note(&mut fr, &id);
     scriptcraft_ui_egui::annotation_media::attach_file(fr.state_mut(), &id, fake.to_str().unwrap());
     step(&mut fr, 3);
-    fr.get_by_label("seules les images PNG et JPEG peuvent être jointes");
+    fr.get_by_label("Seules les images PNG et JPEG peuvent être jointes");
 }
 
 #[test]
@@ -589,8 +589,9 @@ fn renders_the_note_attachment_screenshots() {
         step(h, 4);
         h.render().expect("render").save(out.join(name)).expect("save");
     };
-    let big = egui::vec2(1536.0, 960.0);
+    let big = egui::vec2(1536.0, 1100.0);
     let laptop = egui::vec2(1366.0, 768.0);
+    let tall = egui::vec2(1366.0, 900.0);
 
     for (dark, name) in [(false, "01-pieces-jointes-clair.png"), (true, "02-pieces-jointes-sombre.png")] {
         let (mut h, dir, id) = bal_note(&format!("shot-strip-{dark}"), dark, big);
@@ -619,7 +620,7 @@ fn renders_the_note_attachment_screenshots() {
         shot(&mut h, name);
     }
 
-    let (mut h, _dir, id) = bal_note("shot-link", false, laptop);
+    let (mut h, _dir, id) = bal_note("shot-link", false, tall);
     h.state_mut()
         .execute(
             "annotation.attachMedia",
@@ -629,7 +630,7 @@ fn renders_the_note_attachment_screenshots() {
     open_note(&mut h, &id);
     h.get_by_label("Ouvrir…").click();
     step(&mut h, 3);
-    shot(&mut h, "03-lien-confirmation-1366x768.png");
+    shot(&mut h, "03-lien-confirmation-1366x900.png");
 
     let (mut h, dir, id) = bal_note("shot-refused", false, laptop);
     open_note(&mut h, &id);
