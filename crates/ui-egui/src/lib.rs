@@ -15,10 +15,12 @@ pub mod collab_ui;
 pub mod control;
 pub mod drafts;
 pub mod fountain_dialogs;
+mod fuzzy;
 pub mod i18n;
 pub mod icons;
 pub mod links_ui;
 pub mod outline;
+pub mod palette;
 pub mod persist;
 pub mod printing;
 pub mod production;
@@ -85,6 +87,7 @@ impl View {
 /// UI-only commands (`ui.*`): id, label, menu location, shortcut.
 pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.language", "Language", "View", ""),
+    ("ui.palette", "Command Palette…", "View", "Mod+K"),
     ("ui.view.page", "Page View", "View", "Mod+Alt+1"),
     ("ui.view.cards", "Index Cards", "View", "Mod+Alt+2"),
     ("ui.view.reports", "Reports", "View", "Mod+Alt+3"),
@@ -230,6 +233,12 @@ pub struct ScriptApp {
     pub fountain: fountain_dialogs::State,
     /// What the author answered "later" or "keep it" to in the project dialogs.
     pub project_ui: project_ui::State,
+    /// The Ctrl+K command palette.
+    pub palette: palette::Palette,
+    /// Every `(command, params)` that [`ScriptApp::run`] received, when a test turns recording on.
+    #[cfg(feature = "test-hooks")]
+    #[doc(hidden)]
+    pub run_log: Option<Vec<(String, Value)>>,
     /// The links-to-check window (SC-005b).
     pub links_ui: links_ui::State,
     /// When the script was last autosaved (seconds of UI time).
@@ -306,6 +315,9 @@ impl ScriptApp {
             confirm_replace: None,
             fountain: fountain_dialogs::State::default(),
             project_ui: project_ui::State::default(),
+            palette: palette::Palette::default(),
+            #[cfg(feature = "test-hooks")]
+            run_log: None,
             links_ui: links_ui::State::default(),
             dialog_buttons: Vec::new(),
             host: None,
@@ -646,6 +658,10 @@ impl ScriptApp {
 
     /// Run and ignore the result (menus, buttons).
     pub fn run(&mut self, id: &str, params: Value) {
+        #[cfg(feature = "test-hooks")]
+        if let Some(log) = &mut self.run_log {
+            log.push((id.to_string(), params.clone()));
+        }
         let _ = self.execute(id, params);
     }
 
@@ -732,6 +748,7 @@ impl ScriptApp {
                 self.nav_tab = 3;
             }
             "ui.toggleNavigator" => self.navigator = !self.navigator,
+            "ui.palette" => self.palette.open(),
             "ui.theme.toggle" => {
                 self.dark = !self.dark;
                 self.prefs.appearance.theme = if self.dark { persist::Theme::Dark } else { persist::Theme::Light };
@@ -1077,6 +1094,8 @@ impl ScriptApp {
             ctx.request_repaint();
             return;
         }
+        palette::restore_focus(self, &ctx);
+        palette::show(self, &ctx);
         chrome::global_shortcuts(self, &ctx);
         chrome::menu_bar(self, ui);
         chrome::toolbar(self, ui);

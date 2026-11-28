@@ -33,8 +33,8 @@ pub fn dispatch_shortcut(app: &mut ScriptApp, key: Key, m: Modifiers) -> bool {
 
 /// Shortcuts that work wherever the keyboard focus is (when the page view does not have it).
 pub fn global_shortcuts(app: &mut ScriptApp, ctx: &egui::Context) {
-    // A page view with the keyboard handles its own keys.
-    if crate::split::page_has_keys(app, ctx) {
+    // A page view with the keyboard handles its own keys; so does the open palette.
+    if app.palette.is_open() || crate::split::page_has_keys(app, ctx) {
         return;
     }
     let page_focused = (0..2).any(|i| ctx.memory(|m| m.has_focus(crate::canvas::canvas_id_for(i))));
@@ -71,16 +71,23 @@ fn item(app: &mut ScriptApp, ui: &mut Ui, label: &str, id: &str, key: &str) {
     }
 }
 
+/// Whether a project command of the File menu can run now.
+pub(crate) fn project_enabled(app: &ScriptApp, id: &str) -> bool {
+    let (open, collab) = (app.session.has_project(), app.session.collab.active());
+    match id {
+        "ui.openProject" => !collab,
+        "ui.createProject" => !open && !collab,
+        "ui.closeProject" => open,
+        _ => true,
+    }
+}
+
 /// File menu entries of the `.storycraft` project: open, create from the open script, close.
 #[cfg(not(target_arch = "wasm32"))]
 fn project_items(app: &mut ScriptApp, ui: &mut Ui) {
-    let (open, collab) = (app.session.has_project(), app.session.collab.active());
-    for (label, id, enabled) in [
-        ("Open Project…", "ui.openProject", !collab),
-        ("Create Enriched Project…", "ui.createProject", !open && !collab),
-        ("Close Project", "ui.closeProject", open),
-    ] {
-        if ui.add_enabled(enabled, egui::Button::new(app.prefs.appearance.language.text(label))).clicked() {
+    for (label, id) in [("Open Project…", "ui.openProject"), ("Create Enriched Project…", "ui.createProject"), ("Close Project", "ui.closeProject")]
+    {
+        if ui.add_enabled(project_enabled(app, id), egui::Button::new(app.prefs.appearance.language.text(label))).clicked() {
             app.run(id, json!({}));
             ui.close();
         }
@@ -123,7 +130,7 @@ pub fn pretty_key(k: &str) -> String {
     }
 }
 
-const ELEMENT_KEYS: [&str; 8] = ["Mod+1", "Mod+2", "Mod+3", "Mod+4", "Mod+5", "Mod+6", "Mod+7", "Mod+8"];
+pub(crate) const ELEMENT_KEYS: [&str; 8] = ["Mod+1", "Mod+2", "Mod+3", "Mod+4", "Mod+5", "Mod+6", "Mod+7", "Mod+8"];
 
 pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
     let lang = app.prefs.appearance.language;
@@ -237,6 +244,7 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 check(app, ui, "Scene Numbers", app.session.script.settings.show_scene_numbers, "view.toggleSceneNumbers", json!({}));
                 check(app, ui, "Dark Mode", app.dark, "ui.theme.toggle", json!({}));
                 ui.separator();
+                item(app, ui, "Command Palette…", "ui.palette", "Mod+K");
                 item(app, ui, "Zoom In", "ui.zoomIn", "Mod+=");
                 item(app, ui, "Zoom Out", "ui.zoomOut", "Mod+-");
                 item(app, ui, "Actual Size", "ui.zoomReset", "Mod+0");
