@@ -89,9 +89,11 @@ mod native {
     }
 
     /// A draft `scene.setSheet` refused: kept, with the reason, until the author retries or discards it.
+    /// It belongs to the project it was typed in: another project never offers it.
     struct Refused {
         draft: Draft,
         why: String,
+        project: Option<PathBuf>,
     }
 
     /// What the sheet remembers between frames.
@@ -144,6 +146,7 @@ mod native {
 
     /// Run `scene.setSheet` for `draft`; when the engine refuses, the text is kept in `refused`, never dropped.
     fn write(app: &mut ScriptApp, draft: Draft) {
+        let project = app.session.bible_key().map(|k| k.0);
         let value = if draft.field == Field::Timeline {
             match draft.text.trim() {
                 "" => json!(null),
@@ -162,10 +165,10 @@ mod native {
         let params = json!({"scene": draft.scene, draft.field.key(): value});
         match app.execute("scene.setSheet", params) {
             Ok(_) => {
-                app.scene_sheet.refused.retain(|r| r.draft.scene != draft.scene || r.draft.field != draft.field);
+                app.scene_sheet.refused.retain(|r| r.project != project || r.draft.scene != draft.scene || r.draft.field != draft.field);
                 app.scene_sheet.seen = None;
             }
-            Err(e) => app.scene_sheet.refused.push(Refused { draft, why: e.to_string() }),
+            Err(e) => app.scene_sheet.refused.push(Refused { draft, why: e.to_string(), project }),
         }
     }
 
@@ -178,7 +181,8 @@ mod native {
     fn refused_notice(app: &mut ScriptApp, ui: &mut Ui) {
         let (t, lang) = (app.tokens(), app.prefs.appearance.language);
         let (mut retry, mut discard) = (None, None);
-        for (i, r) in app.scene_sheet.refused.iter().enumerate() {
+        let here = app.session.bible_key().map(|k| k.0);
+        for (i, r) in app.scene_sheet.refused.iter().enumerate().filter(|(_, r)| r.project == here) {
             egui::Frame::NONE.fill(t.warn_soft).corner_radius(6.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let says = lang.format(

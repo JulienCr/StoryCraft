@@ -1038,7 +1038,7 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
                     if save.clicked() {
                         let _ = app.execute("ui.save", json!({}));
                         app.confirm_close = false;
-                        if !app.session.dirty {
+                        if !app.session.dirty && !crate::scene_sheet::has_refused(app) {
                             app.quit_requested = true;
                         }
                     }

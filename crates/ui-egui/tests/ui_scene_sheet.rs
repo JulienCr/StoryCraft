@@ -213,6 +213,46 @@ fn closing_with_a_refused_draft_asks_first_even_when_nothing_else_is_unsaved() {
 }
 
 #[test]
+fn saving_from_the_close_dialog_does_not_let_a_refused_draft_go() {
+    let dir = scratch("refused-save");
+    let (mut h, _) = project_window(&dir);
+    type_into(&mut h, CONFLICT, "The pot is empty");
+    let para = h.state().session.script.scenes()[0].para;
+    h.state_mut().session.script.paras.remove(para);
+    h.state_mut().session.dirty = false;
+    assert!(!h.state_mut().close_requested());
+    step(&mut h, 3);
+    let (_, at) = h.state().dialog_buttons.iter().find(|(n, _)| n == "Save").cloned().expect("the close dialog is up");
+    h.query_all_by_label("Save").find(|n| n.rect() == at).expect("its Save button").click();
+    step(&mut h, 3);
+    assert!(!h.state().quit_requested, "the typed text would be lost with the window");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_refused_draft_belongs_to_its_project_and_is_not_offered_in_another() {
+    let dir = scratch("refused-project");
+    let (mut h, root) = project_window(&dir);
+    type_into(&mut h, CONFLICT, "The pot is empty");
+    let para = h.state().session.script.scenes()[0].para;
+    h.state_mut().session.script.paras.remove(para);
+    h.state_mut().execute("scene.goto", json!({"index": 0})).unwrap();
+    step(&mut h, 3);
+    h.get_by_label("The pot is empty");
+
+    let other = dir.join("Copy.storycraft");
+    let file = dir.join("copy.fountain");
+    std::fs::write(&file, SCRIPT).unwrap();
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    h.state_mut().execute("ui.createProject", json!({"path": other.to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    assert_ne!(h.state().session.bible_key().map(|k| k.0), Some(root));
+    assert!(h.query_by_label("The pot is empty").is_none(), "another project is not offered text refused by this one");
+    assert!(h.query_by_label("Try again").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_sheet_survives_a_save_and_a_reopen() {
     let dir = scratch("reopen");
     let (mut h, root) = project_window(&dir);
