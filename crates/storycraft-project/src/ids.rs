@@ -1,5 +1,7 @@
 //! Rules for the opaque strings the store accepts: ids, fingerprints, table names, paths.
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::error::{Result, invalid};
 
 /// Longest id accepted (ADR-003 section 16: `doc_id` names a folder under `backups/`).
@@ -89,6 +91,12 @@ pub fn validate_rel_path(p: &str) -> Result<()> {
         return bad("no file name");
     }
     Ok(())
+}
+
+/// The key two document paths collide on: canonically equivalent spellings (NFC or NFD, what macOS
+/// file systems fold) and letters differing only by case give the same key.
+pub fn path_collision_key(path: &str) -> String {
+    path.nfd().collect::<String>().to_lowercase().nfd().collect()
 }
 
 /// A lowercase hex SHA-256.

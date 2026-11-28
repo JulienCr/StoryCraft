@@ -171,7 +171,8 @@ fn mix64(mut z: u64) -> u64 {
 
 fn digest_of(id: BlockId) -> (u64, u64) {
     let (lo, hi) = (id.0 as u64, (id.0 >> 64) as u64);
-    (mix64(lo ^ mix64(hi)), mix64(hi.wrapping_add(0x9E37_79B9_7F4A_7C15) ^ mix64(lo)))
+    let a = mix64(lo.wrapping_add(hi.wrapping_mul(0x9E37_79B9_7F4A_7C15)));
+    (a, mix64(a ^ hi))
 }
 
 fn add(a: (u64, u64), b: (u64, u64)) -> (u64, u64) {

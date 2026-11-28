@@ -867,6 +867,7 @@ dependencies = [
  "serde_json",
  "storycraft-fs",
  "thiserror",
+ "unicode-normalization",
 ]
 
 [[package]]

@@ -20,6 +20,7 @@ rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 # Self dev-dependency: enables `fault-injection` for the test targets only.

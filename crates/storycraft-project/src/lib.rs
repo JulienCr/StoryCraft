@@ -28,9 +28,9 @@ pub use fault::Step;
 #[cfg(feature = "fault-injection")]
 pub use fault::{Fault, FaultMode, MigrationFault};
 pub use identity::{AmbiguityRow, BlockRow, IdentityEvent, IdentityRows, RetireReason, StoredEvent, StoredTombstone, TombstoneRow};
-pub use ids::validate_rel_path;
+pub use ids::{path_collision_key, validate_rel_path};
 pub use manifest::{AppStamp, FORMAT_VERSION, Manifest, ManifestDoc};
-pub use project::{DB_FILE, DocInfo, DocState, Limits, MANIFEST_FILE, OpenOptions, Project};
+pub use project::{DB_FILE, DocInfo, DocState, Limits, MANIFEST_FILE, OpenOptions, PathCollision, Project};
 pub use save::{ExternalState, PendingSave, RecoveryAction, RecoveryReport, RevisionRecord, SaveOptions, SaveOutcome, SaveRequest, pristine_rel};
 pub use schema::IndexedField;
 pub use side::{DerivedRow, SideClass, SideEffects, SidePatch};

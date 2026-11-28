@@ -175,6 +175,30 @@ fn two_paths_or_ids_differing_only_by_case_collide() {
 }
 
 #[test]
+fn two_paths_differing_only_by_unicode_normalization_collide() {
+    let nfc = "scripts/\u{e9}pisode.fountain";
+    let nfd = "scripts/e\u{301}pisode.fountain";
+    for (first, second) in [(nfc, nfd), (nfd, nfc)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = create(dir.path());
+        p.register_document("doc2", first).unwrap();
+        let err = p.register_document("doc3", second).unwrap_err();
+        assert!(err.to_string().contains("already used"), "{err}");
+        assert_eq!(p.documents().unwrap().len(), 2);
+        // Normalization and case together.
+        let err = p.register_document("doc4", "scripts/E\u{301}PISODE.fountain").unwrap_err();
+        assert!(err.to_string().contains("already used"), "{err}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = create(dir.path());
+    p.register_document("doc2", "scripts/s\u{e9}rie.fountain").unwrap();
+    let err = p.register_document("doc3", "scripts/se\u{301}rie.fountain/ep.fountain").unwrap_err();
+    assert!(err.to_string().contains("overlaps"), "{err}");
+    // Different letters stay different.
+    p.register_document("doc4", "scripts/serie.fountain").unwrap();
+}
+
+#[test]
 fn the_first_save_to_a_nested_path_creates_its_directories() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = create(dir.path());

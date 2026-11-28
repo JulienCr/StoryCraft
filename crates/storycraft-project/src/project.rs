@@ -6,7 +6,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::error::{Error, Result, invalid};
 use crate::identity::{self, AmbiguityRow, BlockRow, StoredEvent, StoredTombstone};
-use crate::ids::{validate_id, validate_rel_path};
+use crate::ids::{path_collision_key, validate_id, validate_rel_path};
 use crate::manifest::{AppStamp, Manifest, ManifestDoc};
 use crate::schema::{self, IndexedField, MIGRATIONS, Migration};
 use crate::side::{self, SideClass};
@@ -79,6 +79,12 @@ pub struct DocInfo {
     pub revision: i64,
     pub text_sha256: Option<String>,
     pub text_size: Option<u64>,
+}
+
+/// Documents whose paths are one path on a case- or normalization-insensitive file system.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PathCollision {
+    pub documents: Vec<DocInfo>,
 }
 
 /// An open package. Writes are refused until [`Project::recover`] has completed (ADR-003 section 16).
@@ -246,12 +252,12 @@ impl Project {
         if let Some(other) = clash {
             return invalid(format!("document id {doc_id} collides with {other} on a case-insensitive file system"));
         }
-        // SQLite's NOCASE folds ASCII only: compare the full Unicode lowercase form here as well.
-        let folded = rel_path.to_lowercase();
+        // SQLite's NOCASE folds ASCII only: the key also folds Unicode case and normalization.
+        let folded = path_collision_key(rel_path);
         for d in self.documents()? {
-            let other = d.rel_path.to_lowercase();
+            let other = path_collision_key(&d.rel_path);
             if other == folded {
-                return invalid(format!("document path {rel_path} is already used (paths compare without case)"));
+                return invalid(format!("document path {rel_path} is already used (paths compare without case or normalization)"));
             }
             // A file cannot also be a directory: saving the nested document would break the other one.
             if other.starts_with(&format!("{folded}/")) || folded.starts_with(&format!("{other}/")) {
@@ -265,6 +271,16 @@ impl Project {
             other => other.into(),
         })?;
         self.write_manifest_checkpoint()
+    }
+
+    /// The groups of registered documents that share one file on a case- or normalization-insensitive
+    /// file system. Nothing is repaired: saving one of them there would overwrite the other's file.
+    pub fn path_collisions(&self) -> Result<Vec<PathCollision>> {
+        let mut groups: std::collections::BTreeMap<String, Vec<DocInfo>> = Default::default();
+        for d in self.documents()? {
+            groups.entry(path_collision_key(&d.rel_path)).or_default().push(d);
+        }
+        Ok(groups.into_values().filter(|g| g.len() > 1).map(|documents| PathCollision { documents }).collect())
     }
 
     pub fn documents(&self) -> Result<Vec<DocInfo>> {
