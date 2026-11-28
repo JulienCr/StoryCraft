@@ -208,12 +208,67 @@ fn the_scene_tab_edits_the_synopsis_of_the_scene_under_the_caret() {
     let (mut h, dir) = window("scene-tab");
     h.get_by_label("1  INT. LE JARDIN - JOUR");
     assert_eq!(h.get_all_by_label("ARMAND").count(), 1, "the cast of the scene is listed once");
-    let field = h.get_by_role(egui::accesskit::Role::MultilineTextInput);
-    field.click();
+    let original = h.state().session.script.scenes()[0].summary.clone();
+    h.get_by_role(egui::accesskit::Role::MultilineTextInput).click();
     step(&mut h, 2);
-    h.get_by_role(egui::accesskit::Role::MultilineTextInput).type_text(" Fin.");
+    for ch in ["F", "i", "n"] {
+        h.get_by_role(egui::accesskit::Role::MultilineTextInput).type_text(ch);
+        step(&mut h, 2);
+    }
+    assert_eq!(h.state().session.script.scenes()[0].summary, original, "nothing is written while the word is being typed");
+    // Leaving the field ends the edit: one command, hence one undo step for the whole word.
+    h.get_by_label("Synopsis").click();
     step(&mut h, 3);
-    assert!(h.state().session.script.scenes()[0].summary.ends_with(" Fin."), "typing in the Inspector ran scene.setSummary");
+    assert_eq!(h.state().session.script.scenes()[0].summary, format!("{original}Fin"), "the word is in the script");
+    assert_eq!(h.state().session.undo_label(), Some("Edit Index Card Summary"), "the word is an undo step of the engine command");
+    h.state_mut().execute("edit.undo", json!({})).unwrap();
+    assert_eq!(h.state().session.script.scenes()[0].summary, original, "one undo reverts the whole word");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_colour_picked_in_the_scene_tab_goes_through_the_engine_and_undoes() {
+    let (mut h, dir) = window("scene-colour");
+    assert_eq!(h.state().session.script.scenes()[0].color, Some(scriptcraft_doc::CardColor::Green));
+    h.get_by_label("blue").click();
+    step(&mut h, 3);
+    assert_eq!(h.state().session.script.scenes()[0].color, Some(scriptcraft_doc::CardColor::Blue));
+    assert_eq!(h.state().session.undo_label(), Some("Card Colour"), "the colour is an undo step of the engine command");
+    h.state_mut().execute("edit.undo", json!({})).unwrap();
+    assert_eq!(h.state().session.script.scenes()[0].color, Some(scriptcraft_doc::CardColor::Green), "undo restores the colour");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_top_bar_icon_buttons_are_found_by_label_and_work() {
+    let (mut h, dir) = window("icons");
+    h.get_by_label("Navigateur").click();
+    step(&mut h, 3);
+    assert!(!h.state().navigator && h.query_by_label("NAVIGATEUR").is_none());
+    h.get_by_label("Inspecteur").click();
+    step(&mut h, 3);
+    assert!(!h.state().inspector && h.query_by_label("INSPECTEUR").is_none());
+    h.get_by_label("Mode sombre").click();
+    step(&mut h, 3);
+    assert!(h.state().dark);
+    h.get_by_label("Mode clair");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bible_and_rehearsal_are_reachable_from_the_palette() {
+    let (mut h, dir) = window("palette-modes");
+    for (query, expected) in [("repet", Mode::Rehearsal), ("bible", Mode::Bible)] {
+        let press = |h: &mut Window, key: egui::Key, modifiers: egui::Modifiers| {
+            h.state_mut().synthetic.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+            step(h, 3);
+        };
+        press(&mut h, egui::Key::K, egui::Modifiers::COMMAND);
+        h.state_mut().synthetic.push(egui::Event::Text(query.to_string()));
+        step(&mut h, 3);
+        press(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(h.state().placeholder, Some(expected), "« {query} » + Enter");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

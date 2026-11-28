@@ -112,13 +112,13 @@ pub fn pending(app: &ScriptApp) -> usize {
     app.links_ui.view.links
 }
 
-/// The pill text of the top bar: links to check, else links left without a block; `None` when there is neither.
-pub fn badge(app: &ScriptApp) -> Option<String> {
+/// The top bar pill: its text and count, for links to check, else links left without a block; `None` when there is neither.
+pub fn badge(app: &ScriptApp) -> Option<(String, usize)> {
     let (lang, view) = (app.prefs.appearance.language, &app.links_ui.view);
     if view.links > 0 {
-        Some(count_text(lang, view.links))
+        Some((count_text(lang, view.links), view.links))
     } else if view.dangling_links > 0 {
-        Some(dangling_text(lang, view.dangling_links))
+        Some((dangling_text(lang, view.dangling_links), view.dangling_links))
     } else {
         None
     }

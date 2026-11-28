@@ -241,6 +241,61 @@ fn the_panel_and_the_status_bar_speak_french_with_a_thin_space_before_the_colon(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A project whose script was edited outside, opened in a window of `size` speaking `language`.
+fn window_with_a_pending_review(dir: &Path, language: Language, size: egui::Vec2) -> egui_kittest::Harness<'static, ScriptApp> {
+    let (root, _) = project_with_a_link(dir, false);
+    let script = root.join("scripts/probe.fountain");
+    let text = std::fs::read_to_string(&script).unwrap();
+    std::fs::write(&script, text.replacen(&format!("{A1}\n\n"), &format!("{A1_EDITED}\n\n{A1}\n\n"), 1)).unwrap();
+    let mut h = harness_sized(app_speaking(dir, language), size);
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap(), "acceptExternal": true})).unwrap();
+    // The status bar says "1 link to check" too, which would make the pill's label ambiguous.
+    h.state_mut().set_status("");
+    step(&mut h, 3);
+    h
+}
+
+#[test]
+fn the_pill_stays_while_the_inspector_is_collapsed_and_reopens_it_on_the_notes_tab() {
+    let dir = scratch("pill");
+    let mut h = window_with_a_pending_review(&dir, Language::English, egui::vec2(1280.0, 800.0));
+    let notes = scriptcraft_ui_egui::shell::INSPECTOR_NOTES;
+    assert!(h.state().inspector && h.state().inspector_tab == notes, "the review is on screen");
+    assert!(h.query_by_label("1 link to check").is_none(), "no pill while the review itself is showing");
+
+    h.state_mut().execute("ui.toggleInspector", json!({})).unwrap();
+    step(&mut h, 3);
+    assert!(h.query_by_label("Links to check").is_none(), "the Inspector is collapsed");
+    h.get_by_label("1 link to check").click();
+    step(&mut h, 3);
+    assert!(h.state().inspector && h.state().inspector_tab == notes, "the pill opens the Inspector on its Notes tab");
+    h.get_by_label("Links to check");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn at_720_by_480_the_switcher_the_pill_and_the_buttons_do_not_overlap() {
+    let dir = scratch("narrow");
+    let mut h = window_with_a_pending_review(&dir, Language::French, egui::vec2(720.0, 480.0));
+    h.state_mut().inspector_tab = 0;
+    step(&mut h, 3);
+    let shown = ["Écriture", "Plan", "Bible", "Répétition", "1 lien à vérifier", "Navigateur", "Inspecteur", "Mode sombre"];
+    let mut rects: Vec<(&str, egui::Rect)> = shown.iter().map(|l| (*l, h.get_by_label(l).rect())).collect();
+    // The status bar says "Enregistré" too: only the one in the top bar counts here.
+    let in_top_bar: Vec<egui::Rect> = h.query_all_by_label("Enregistré").map(|n| n.rect()).filter(|r| r.top() < 100.0).collect();
+    rects.extend(in_top_bar.iter().map(|r| ("Enregistré", *r)));
+    for (i, (a, ra)) in rects.iter().enumerate() {
+        assert!(ra.left() >= 0.0 && ra.right() <= 720.0, "`{a}` is inside the window: {ra:?}");
+        for (b, rb) in &rects[i + 1..] {
+            let shared = ra.intersect(*rb);
+            assert!(shared.width() <= 0.5 || shared.height() <= 0.5, "`{a}` {ra:?} overlaps `{b}` {rb:?}");
+        }
+    }
+    assert!(in_top_bar.is_empty(), "the save-state text gives way to its dot when the room is short");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `STORYCRAFT_SHOTS=<folder> cargo test -p scriptcraft-ui-egui --test ui_links -- --ignored renders`
 #[test]
 #[ignore = "needs a GPU adapter; writes a PNG of the Inspector with a pending review"]
@@ -248,18 +303,20 @@ fn renders_the_review_in_the_inspector() {
     let out = PathBuf::from(std::env::var("STORYCRAFT_SHOTS").expect("set STORYCRAFT_SHOTS to an output folder"));
     std::fs::create_dir_all(&out).unwrap();
     let dir = scratch("render");
-    let (root, _) = project_with_a_link(&dir, false);
-    let script = root.join("scripts/probe.fountain");
-    let text = std::fs::read_to_string(&script).unwrap();
-    std::fs::write(&script, text.replacen(&format!("{A1}\n\n"), &format!("{A1_EDITED}\n\n{A1}\n\n"), 1)).unwrap();
-
-    let mut h = harness_sized(app_speaking(&dir, Language::French), egui::vec2(1536.0, 960.0));
-    step(&mut h, 2);
-    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap(), "acceptExternal": true})).unwrap();
-    step(&mut h, 3);
+    let mut h = window_with_a_pending_review(&dir, Language::French, egui::vec2(1536.0, 960.0));
     h.get_by_label("OK").click();
     h.state_mut().set_status("");
     step(&mut h, 4);
     h.render().expect("render").save(out.join("04-liens-a-verifier.png")).expect("save");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // The narrowest window the app allows, with the pill showing.
+    let dir = scratch("render-narrow");
+    let mut h = window_with_a_pending_review(&dir, Language::French, egui::vec2(720.0, 480.0));
+    h.get_by_label("OK").click();
+    h.state_mut().inspector_tab = 0;
+    h.state_mut().set_status("");
+    step(&mut h, 4);
+    h.render().expect("render").save(out.join("08-720x480.png")).expect("save");
     let _ = std::fs::remove_dir_all(&dir);
 }

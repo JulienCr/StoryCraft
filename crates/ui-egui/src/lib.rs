@@ -161,6 +161,8 @@ pub struct ScriptApp {
     pub inspector: bool,
     /// Which inspector tab: 0 scene, 1 character, 2 notes, 3 AI.
     pub inspector_tab: usize,
+    /// The Inspector's synopsis being typed: (scene, text). One `scene.setSummary` runs when editing ends.
+    pub(crate) summary_draft: Option<(usize, String)>,
     /// Bible or Rehearsal: a placeholder screen replaces the views until another view is chosen.
     pub placeholder: Option<shell::Mode>,
     /// Split screen: the second pane and which pane has focus.
@@ -287,6 +289,7 @@ impl ScriptApp {
             nav_tab: 0,
             inspector: true,
             inspector_tab: 0,
+            summary_draft: None,
             placeholder: None,
             split: split::Split::default(),
             board: beatboard::BoardState::default(),
@@ -498,6 +501,7 @@ impl ScriptApp {
     /// Write settings (the app calls this on exit). A script with no unsaved changes, or one
     /// the user chose not to save, leaves no recovery file behind.
     pub fn on_exit(&mut self) {
+        self.flush_summary_draft();
         self.flush_prefs();
         printing::cleanup(self);
         // "Don't save" gives the unsaved changes up: the project's autosave goes with them.
@@ -523,6 +527,7 @@ impl ScriptApp {
     /// The process is being terminated: keep unsaved changes as a recovery copy (offered at the
     /// next start) and save settings. Unlike [`ScriptApp::on_exit`] it never clears recovery.
     pub fn emergency_save(&mut self) {
+        self.flush_summary_draft();
         if self.session.has_project() {
             if self.session.dirty {
                 let _ = self.session.run("project.autosave", &json!({}));
@@ -607,8 +612,18 @@ impl ScriptApp {
         self.status.as_ref().map(|(s, _)| s.as_str())
     }
 
+    /// Write the synopsis being typed in the Inspector into the script, as one undo step.
+    pub(crate) fn flush_summary_draft(&mut self) {
+        if let Some((index, summary)) = self.summary_draft.take() {
+            let _ = self.execute("scene.setSummary", json!({"index": index, "summary": summary}));
+        }
+    }
+
     /// Run a command: `ui.*` here, everything else in the engine. Errors go to the status bar.
     pub fn execute(&mut self, id: &str, params: Value) -> Result<Value, CmdError> {
+        if id != "scene.setSummary" {
+            self.flush_summary_draft();
+        }
         // Replacing a script with unsaved changes asks first (interactive windows only).
         if self.dialogs
             && self.session.dirty

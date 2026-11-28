@@ -243,6 +243,14 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 check(app, ui, "Navigator", app.navigator, "ui.toggleNavigator", json!({}));
                 check(app, ui, "Inspector", app.inspector, "ui.toggleInspector", json!({}));
                 check(app, ui, "Distraction-Free Mode", !app.navigator && !app.inspector, "ui.distractionFree", json!({}));
+                ui.menu_button(lang.text("Workspace"), |ui| {
+                    for m in crate::shell::Mode::ALL {
+                        if ui.radio(crate::shell::mode(app) == m, lang.text(m.label())).clicked() {
+                            app.run("ui.mode", json!({"mode": m.id()}));
+                            ui.close();
+                        }
+                    }
+                });
                 check(app, ui, "Scene Numbers", app.session.script.settings.show_scene_numbers, "view.toggleSceneNumbers", json!({}));
                 check(app, ui, "Dark Mode", app.dark, "ui.theme.toggle", json!({}));
                 ui.separator();

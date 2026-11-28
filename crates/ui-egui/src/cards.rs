@@ -167,6 +167,7 @@ pub fn colour_picker(ui: &mut Ui, lang: crate::i18n::Language, color: Option<Car
             if color == Some(c) {
                 ui.painter().circle_stroke(r.center(), 9.5, Stroke::new(1.5, ui.visuals().text_color()));
             }
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, c.id()));
             if resp.on_hover_text(c.id()).clicked() {
                 choice = Some(Some(c));
             }

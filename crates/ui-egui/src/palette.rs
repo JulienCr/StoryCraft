@@ -108,6 +108,10 @@ const ENTRIES: &[Entry] = &[
     e("View", "Navigator", "ui.toggleNavigator"),
     e("View", "Inspector", "ui.toggleInspector"),
     e("View", "Distraction-Free Mode", "ui.distractionFree"),
+    with("View › Workspace", "Writing", "ui.mode", r#"{"mode":"writing"}"#),
+    with("View › Workspace", "Plan", "ui.mode", r#"{"mode":"plan"}"#),
+    with("View › Workspace", "Bible", "ui.mode", r#"{"mode":"bible"}"#),
+    with("View › Workspace", "Rehearsal", "ui.mode", r#"{"mode":"rehearsal"}"#),
     e("View", "Scene Numbers", "view.toggleSceneNumbers"),
     e("View", "Dark Mode", "ui.theme.toggle"),
     e("View", "Zoom In", "ui.zoomIn"),
@@ -465,7 +469,6 @@ mod tests {
     /// `ui.*` commands that are not in a menu (or need parameters a palette cannot ask for).
     const NOT_OFFERED: &[&str] = &[
         "ui.palette",
-        "ui.mode",
         "ui.theme.dark",
         "ui.theme.light",
         "ui.splitView",

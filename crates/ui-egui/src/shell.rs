@@ -15,6 +15,12 @@ use crate::{ScriptApp, View};
 pub const INSPECTOR_TABS: [&str; 4] = ["Scene", "Character", "Notes", "AI"];
 /// Index of the Notes tab, which hosts the links review.
 pub const INSPECTOR_NOTES: usize = 2;
+/// Top bar measures, in points: gap between its three groups, the least room the wordmark needs, the
+/// three icon buttons with their rule, and the links pill reduced to its count.
+const GAP: f32 = 14.0;
+const LEFT_MIN: f32 = 146.0;
+const ICONS_W: f32 = 119.0;
+const PILL_COMPACT: f32 = 22.0;
 
 /// What the top bar's switcher shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -42,7 +48,7 @@ impl Mode {
     }
 
     /// The English catalogue key of the switcher label.
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Mode::Writing => "Writing",
             Mode::Plan => "Plan",
@@ -131,10 +137,10 @@ fn document_title(app: &ScriptApp) -> String {
     titled.or_else(file).map_or_else(|| lang.text("Untitled").to_string(), str::to_string)
 }
 
-fn switcher(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens) {
+fn switcher(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, seg_w: f32) {
     let lang = app.prefs.appearance.language;
     let current = mode(app);
-    let (seg_w, h) = (88.0, 28.0);
+    let h = 28.0;
     let (frame, _) = ui.allocate_exact_size(vec2(seg_w * Mode::ALL.len() as f32 + 4.0, h), Sense::hover());
     ui.painter().rect_filled(frame, RADIUS, t.panel);
     ui.painter().rect_stroke(frame, RADIUS, Stroke::new(1.0, t.chrome_line), StrokeKind::Inside);
@@ -166,13 +172,17 @@ fn vertical_rule(ui: &mut Ui, t: &Tokens) {
     ui.add_space(6.0);
 }
 
-/// The wordmark with its ink-drop dot, then the breadcrumb.
+/// The wordmark with its ink-drop dot, then the breadcrumb when there is room for more than a stub.
 fn left_group(app: &ScriptApp, ui: &mut Ui, t: &Tokens) {
+    ui.spacing_mut().item_spacing.x = 6.0;
     ui.label(RichText::new("StoryCraft").size(19.0).strong());
     let (dot, _) = ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover());
     ui.painter().circle_filled(dot.center() + vec2(0.0, 5.0), 3.0, t.accent);
     vertical_rule(ui, t);
     let room = ui.available_width();
+    if room < 60.0 {
+        return;
+    }
     let mut title = document_title(app);
     if let Some(root) = app.session.project_root().and_then(|p| p.file_stem().and_then(|n| n.to_str()).map(str::to_string))
         && root.to_lowercase() != title.to_lowercase()
@@ -182,17 +192,50 @@ fn left_group(app: &ScriptApp, ui: &mut Ui, t: &Tokens) {
     ui.label(RichText::new(crate::chrome::elide(&title, (room / 7.0) as usize)).size(13.0).color(t.text_soft));
 }
 
-/// Right to left: the theme toggle, the two panel toggles, the save state and the links pill.
+/// An icon button that also tells assistive technology and tests what it is.
+fn icon_button(ui: &mut Ui, icon: Icon, label: &str, on: bool) -> egui::Response {
+    let resp = icons::button(ui, icon, label, on);
+    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
+    resp
+}
+
+/// How much of the save state the room allows, widest first.
+#[derive(Clone, Copy, PartialEq)]
+enum StateShown {
+    Text,
+    Dot,
+    Nothing,
+}
+
+/// The links pill: its full text, or only the count when the room is short. Always labelled with the full text.
+fn links_pill(ui: &mut Ui, t: &Tokens, text: &str, count: usize, compact: bool) -> egui::Response {
+    let font = FontId::proportional(12.0);
+    let w = if compact { PILL_COMPACT } else { text_width(ui, text, &font) + 20.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
+    ui.painter().rect_filled(r, 11.0, t.warn_soft);
+    let shown = if compact { count.to_string() } else { text.to_string() };
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, shown, font, t.warn);
+    if compact { resp.on_hover_text(text) } else { resp }
+}
+
+fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
+    ui.painter().layout_no_wrap(text.to_string(), font.clone(), egui::Color32::WHITE).size().x
+}
+
+/// Right to left: the theme toggle, the two panel toggles, the save state and the links pill. The
+/// icons always stay; the state text, then the pill text, then the state dot give way to the room.
 fn right_group(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens) {
     let lang = app.prefs.appearance.language;
+    ui.spacing_mut().item_spacing.x = 4.0;
     let (icon, tip) = if app.dark { (Icon::Sun, "Light mode") } else { (Icon::Moon, "Dark mode") };
-    if icons::button(ui, icon, lang.text(tip), false).clicked() {
+    if icon_button(ui, icon, lang.text(tip), false).clicked() {
         app.run("ui.theme.toggle", json!({}));
     }
-    if icons::button(ui, Icon::Inspector, lang.text("Inspector"), app.inspector).clicked() {
+    if icon_button(ui, Icon::Inspector, lang.text("Inspector"), app.inspector).clicked() {
         app.run("ui.toggleInspector", json!({}));
     }
-    if icons::button(ui, Icon::Navigator, lang.text("Navigator"), app.navigator).clicked() {
+    if icon_button(ui, Icon::Navigator, lang.text("Navigator"), app.navigator).clicked() {
         app.run("ui.toggleNavigator", json!({}));
     }
     vertical_rule(ui, t);
@@ -203,17 +246,35 @@ fn right_group(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens) {
     } else {
         ("", t.text_soft)
     };
-    if !state.is_empty() {
-        ui.label(RichText::new(state).size(12.5).color(t.text_soft));
-        let (dot, _) = ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover());
-        ui.painter().circle_filled(dot.center(), 3.5, color);
-    }
     let on_notes = app.inspector && app.inspector_tab == INSPECTOR_NOTES;
-    if let Some(text) = crate::links_ui::badge(app).filter(|_| !on_notes) {
-        let pill = egui::Button::new(RichText::new(text).size(12.0).color(t.warn)).fill(t.warn_soft).stroke(Stroke::NONE).corner_radius(11.0);
-        if ui.add(pill).clicked() {
-            crate::links_ui::reveal(app);
+    let pill = crate::links_ui::badge(app).filter(|_| !on_notes);
+    let state_font = FontId::proportional(12.5);
+    let state_w = |shown: StateShown| match shown {
+        _ if state.is_empty() => 0.0,
+        StateShown::Text => text_width(ui, state, &state_font) + 16.0,
+        StateShown::Dot => 12.0,
+        StateShown::Nothing => 0.0,
+    };
+    let pill_full = pill.as_ref().map_or(0.0, |(text, _)| text_width(ui, text, &FontId::proportional(12.0)) + 24.0);
+    let pill_compact = if pill.is_some() { PILL_COMPACT + 4.0 } else { 0.0 };
+    let room = ui.available_width();
+    let (shown, compact) = [(StateShown::Text, false), (StateShown::Dot, false), (StateShown::Dot, true), (StateShown::Nothing, true)]
+        .into_iter()
+        .find(|(s, c)| state_w(*s) + if *c { pill_compact } else { pill_full } <= room)
+        .unwrap_or((StateShown::Nothing, true));
+    if shown != StateShown::Nothing && !state.is_empty() {
+        if shown == StateShown::Text {
+            ui.label(RichText::new(state).size(12.5).color(t.text_soft));
         }
+        let (dot, resp) = ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover());
+        ui.painter().circle_filled(dot.center(), 3.5, color);
+        resp.on_hover_text(state);
+    }
+    if let Some((text, count)) = pill
+        && (if compact { pill_compact } else { pill_full }) <= ui.available_width()
+        && links_pill(ui, t, &text, count, compact).clicked()
+    {
+        crate::links_ui::reveal(app);
     }
 }
 
@@ -224,15 +285,22 @@ pub fn top_bar(app: &mut ScriptApp, ui: &mut Ui) {
         .frame(egui::Frame::NONE.fill(t.chrome).inner_margin(egui::Margin::symmetric(14, 5)).stroke(Stroke::new(1.0, t.chrome_line)))
         .show(ui, |ui| {
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-            let centre = Rect::from_center_size(row.center(), vec2(88.0 * 4.0 + 4.0, 28.0));
-            let centre = centre.translate(vec2((row.left() + 200.0 - centre.left()).max(0.0), 0.0));
-            let mut side = |r: Rect, layout: Layout| ui.new_child(UiBuilder::new().max_rect(r).layout(layout));
-            let mut left = side(Rect::from_min_max(row.min, pos2(centre.left() - 14.0, row.bottom())), Layout::left_to_right(Align::Center));
-            left.set_clip_rect(left.max_rect());
+            let seg_w = if row.width() < 900.0 { 80.0 } else { 88.0 };
+            let width = seg_w * Mode::ALL.len() as f32 + 4.0;
+            // Centred when it can be; otherwise slid so the wordmark and the icon buttons stay clear.
+            let (lo, hi) = (row.left() + LEFT_MIN + GAP, row.right() - GAP - ICONS_W - width);
+            let x = (row.center().x - width / 2.0).max(lo).min(hi.max(lo));
+            let centre = Rect::from_min_size(pos2(x, row.center().y - 14.0), vec2(width, 28.0));
+            let mut side = |r: Rect, layout: Layout| {
+                let mut child = ui.new_child(UiBuilder::new().max_rect(r).layout(layout));
+                child.set_clip_rect(r);
+                child
+            };
+            let mut left = side(Rect::from_min_max(row.min, pos2(centre.left() - GAP, row.bottom())), Layout::left_to_right(Align::Center));
             left_group(app, &mut left, &t);
             let mut mid = side(centre, Layout::left_to_right(Align::Center));
-            switcher(app, &mut mid, &t);
-            let mut right = side(Rect::from_min_max(pos2(centre.right() + 14.0, row.top()), row.max), Layout::right_to_left(Align::Center));
+            switcher(app, &mut mid, &t, seg_w);
+            let mut right = side(Rect::from_min_max(pos2(centre.right() + GAP, row.top()), row.max), Layout::right_to_left(Align::Center));
             right_group(app, &mut right, &t);
         });
 }
@@ -253,6 +321,10 @@ fn soon(ui: &mut Ui, t: &Tokens, title: &str, line: &str) {
 /// The centre of the window for the screens that are not built yet.
 pub fn placeholder(app: &mut ScriptApp, ui: &mut Ui, m: Mode) {
     let (t, lang) = (app.tokens(), app.prefs.appearance.language);
+    // The page is not drawn, so it cannot keep the keyboard: a focus on a missing widget breaks accessibility trees.
+    for pane in 0..2 {
+        ui.memory_mut(|mem| mem.surrender_focus(crate::canvas::canvas_id_for(pane)));
+    }
     let (title, line) = match m {
         Mode::Rehearsal => ("Rehearsal", "Soon: the cast of each scene and who is on stage."),
         _ => ("Bible", "Soon: characters, places, and what is canon or only a hypothesis."),
@@ -303,14 +375,21 @@ fn scene_tab(app: &mut ScriptApp, ui: &mut Ui) {
         ui.label(RichText::new(info).size(12.0).color(t.text_soft));
     }
     section(ui, lang.text("Synopsis"));
-    let mut summary = sc.summary.clone();
+    let mut summary = match &app.summary_draft {
+        Some((i, draft)) if *i == sc.index => draft.clone(),
+        _ => sc.summary.clone(),
+    };
     let edit = egui::TextEdit::multiline(&mut summary)
         .id_salt(("inspector-summary", sc.index))
         .hint_text(lang.text("Summary…"))
         .desired_width(f32::INFINITY)
         .desired_rows(4);
-    if ui.add(edit).changed() {
-        app.run("scene.setSummary", json!({"index": sc.index, "summary": summary}));
+    let field = ui.add(edit);
+    if field.changed() {
+        app.summary_draft = Some((sc.index, summary));
+    }
+    if field.lost_focus() {
+        app.flush_summary_draft();
     }
     section(ui, lang.text("Colour"));
     if let Some(choice) = crate::cards::colour_picker(ui, lang, sc.color) {
@@ -363,6 +442,7 @@ pub fn inspector(app: &mut ScriptApp, ui: &mut Ui) {
             ui.add_space(4.0);
             let tabs: Vec<Tab> = (0..INSPECTOR_TABS.len()).map(|i| inspector_tab_label(app, i)).collect();
             if let Some(i) = tab_strip(ui, &t, &tabs, app.inspector_tab) {
+                app.flush_summary_draft();
                 app.inspector_tab = i;
             }
             ui.add_space(6.0);
