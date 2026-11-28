@@ -7,6 +7,7 @@ use egui_kittest::kittest::Queryable;
 use scriptcraft_doc::BlockId;
 use scriptcraft_engine::Session;
 use scriptcraft_ui_egui::ScriptApp;
+use scriptcraft_ui_egui::i18n::Language;
 use serde_json::json;
 
 const A1: &str = "Clara coupe des oignons sous la lumière crue du néon, sans lever les yeux.";
@@ -44,10 +45,15 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn app_in(dir: &Path) -> ScriptApp {
+fn app_speaking(dir: &Path, language: Language) -> ScriptApp {
     let mut app = ScriptApp::new(Session::new(Default::default())).with_state_dir(dir.join("state"));
     app.dialogs = true;
+    app.prefs.appearance.language = language;
     app
+}
+
+fn app_in(dir: &Path) -> ScriptApp {
+    app_speaking(dir, Language::English)
 }
 
 /// A closed project over `script_text()` with a bible fact on the first scene; returns its folder and block ids.
@@ -182,5 +188,24 @@ fn the_links_left_without_a_block_have_their_own_section_behind_a_button() {
     h.get_by_label("Links left without a block");
     h.get_by_label("Block deleted");
     h.get_by_label("Bible entry: hair: grey");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_window_and_the_status_bar_speak_french_with_a_thin_space_before_the_colon() {
+    let dir = scratch("french");
+    let (root, _) = project_with_a_link(&dir, false);
+    let script = root.join("scripts/probe.fountain");
+    let text = std::fs::read_to_string(&script).unwrap();
+    std::fs::write(&script, text.replacen(&format!("{A1}\n\n"), &format!("{A1_EDITED}\n\n{A1}\n\n"), 1)).unwrap();
+
+    let mut h = harness(app_speaking(&dir, Language::French));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap(), "acceptExternal": true})).unwrap();
+    step(&mut h, 3);
+    assert_eq!(h.state().status_message(), Some("1 lien à vérifier"));
+    h.get_by_label("Liens à vérifier");
+    assert_eq!(h.get_all_by_label("Même bloc").count(), 2);
+    h.get_by_label("Fiche de la bible\u{202f}: eyes: green · désigne la scène");
     let _ = std::fs::remove_dir_all(&dir);
 }
