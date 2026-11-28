@@ -7,6 +7,7 @@
 
 pub mod annotations;
 pub mod beatboard;
+pub mod bible_ui;
 pub mod bookmarks;
 mod canvas;
 pub mod cards;
@@ -254,6 +255,8 @@ pub struct ScriptApp {
     pub run_log: Option<Vec<(String, Value)>>,
     /// The links-to-check window (SC-005b).
     pub links_ui: links_ui::State,
+    /// The story bible screens (SC-013b).
+    pub bible_ui: bible_ui::State,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,
     /// Status-bar message and when it was set (seconds since start).
@@ -336,6 +339,7 @@ impl ScriptApp {
             #[cfg(feature = "test-hooks")]
             run_log: None,
             links_ui: links_ui::State::default(),
+            bible_ui: bible_ui::State::default(),
             dialog_buttons: Vec::new(),
             host: None,
             inbox: Inbox::default(),
@@ -502,7 +506,7 @@ impl ScriptApp {
     /// Write settings (the app calls this on exit). A script with no unsaved changes, or one
     /// the user chose not to save, leaves no recovery file behind.
     pub fn on_exit(&mut self) {
-        self.flush_summary_draft();
+        self.flush_drafts();
         self.flush_prefs();
         printing::cleanup(self);
         // "Don't save" gives the unsaved changes up: the project's autosave goes with them.
@@ -528,7 +532,7 @@ impl ScriptApp {
     /// The process is being terminated: keep unsaved changes as a recovery copy (offered at the
     /// next start) and save settings. Unlike [`ScriptApp::on_exit`] it never clears recovery.
     pub fn emergency_save(&mut self) {
-        self.flush_summary_draft();
+        self.flush_drafts();
         if self.session.has_project() {
             if self.session.dirty {
                 let _ = self.session.run("project.autosave", &json!({}));
@@ -613,6 +617,12 @@ impl ScriptApp {
         self.status.as_ref().map(|(s, _)| s.as_str())
     }
 
+    /// Write what is still being typed (synopsis, bible fields) into the project, one undo step each.
+    pub(crate) fn flush_drafts(&mut self) {
+        self.flush_summary_draft();
+        bible_ui::flush_drafts(self);
+    }
+
     /// Write the synopsis being typed in the Inspector into the script, as one undo step.
     pub(crate) fn flush_summary_draft(&mut self) {
         if let Some((index, summary)) = self.summary_draft.take() {
@@ -626,6 +636,9 @@ impl ScriptApp {
             self.flush_summary_draft();
         }
         let waiting_before = self.fountain.waiting.is_some();
+        if id != "bible.apply" {
+            bible_ui::flush_drafts(self);
+        }
         // Replacing a script with unsaved changes asks first (interactive windows only).
         if self.dialogs
             && self.session.dirty
@@ -690,6 +703,7 @@ impl ScriptApp {
                 if matches!(id, "file.open" | "file.load") {
                     links_ui::after_open(self);
                 }
+                bible_ui::after_command(self, id);
             }
             Err(_) if asked => {}
             Err(e) => self.set_status(e.to_string()),
@@ -1141,7 +1155,7 @@ impl ScriptApp {
 
     /// The close button was pressed: `true` to close now, `false` to ask first.
     pub fn close_requested(&mut self) -> bool {
-        self.flush_summary_draft();
+        self.flush_drafts();
         if self.session.dirty && !self.quit_requested {
             self.confirm_close = true;
             return false;
@@ -1169,6 +1183,7 @@ impl ScriptApp {
         let status = self.status.as_ref().map(|(s, _)| s.clone());
         chrome::status_bar(self, ui, status);
         links_ui::tick(self);
+        bible_ui::tick(self);
         if self.navigator {
             chrome::navigator(self, ui);
         }

@@ -93,13 +93,22 @@ pub fn handle(app: &mut ScriptApp, ctx: &egui::Context, req: &ControlRequest) ->
     match req.method.as_str() {
         "engine.execute" | "command" => {
             let Some(id) = p.get("command").or(p.get("id")).and_then(Value::as_str) else { return err("missing `command`") };
+            if scriptcraft_engine::cmd::is_human_only(id) {
+                return err(format!("`{id}` is for the person at the keyboard: it is not available to agents"));
+            }
             let params = p.get("params").cloned().filter(|v| !v.is_null()).unwrap_or(json!({}));
             match app.execute(id, params) {
                 Ok(v) => ok(v),
                 Err(e) => err(e),
             }
         }
-        "engine.commands" => ok(app.describe_commands()),
+        "engine.commands" => {
+            let mut list = app.describe_commands();
+            if let Some(items) = list.as_array_mut() {
+                items.retain(|c| c.get("humanOnly") != Some(&Value::Bool(true)));
+            }
+            ok(list)
+        }
         "document.inspect" => match app.session.run("document.inspect", p) {
             Ok(v) => ok(v),
             Err(e) => err(e),
@@ -176,6 +185,26 @@ fn base64(data: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    use super::{ControlRequest, handle};
+
+    #[test]
+    fn the_control_channel_does_not_run_or_list_the_commands_only_a_person_may_run() {
+        let mut app = crate::ScriptApp::new(scriptcraft_engine::Session::new(Default::default()));
+        let ctx = egui::Context::default();
+        for command in ["bible.apply", "project.applyPatches"] {
+            let (req, _) = ControlRequest::new("engine.execute", json!({"command": command, "params": {"patches": []}}));
+            let r = handle(&mut app, &ctx, &req);
+            assert_eq!(r["ok"], false);
+            assert!(r["error"].as_str().is_some_and(|e| e.contains("person at the keyboard")), "{command}: {r}");
+        }
+        let (req, _) = ControlRequest::new("engine.commands", json!({}));
+        let r = handle(&mut app, &ctx, &req);
+        let ids: Vec<&str> = r["result"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str()).collect();
+        assert!(ids.contains(&"text.insert") && !ids.contains(&"bible.apply") && !ids.contains(&"project.applyPatches"), "{ids:?}");
+    }
+
     #[test]
     fn base64_matches_rfc4648() {
         assert_eq!(super::base64(b""), "");

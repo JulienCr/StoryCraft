@@ -174,7 +174,8 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 item(app, ui, "Quit", "ui.quit", "Mod+Q");
             });
             ui.menu_button(lang.text("Edit"), |ui| {
-                let undo = app.session.undo_label().map_or(lang.text("Undo").to_string(), |l| lang.format("Undo {l}", &[("l", (l).to_string())]));
+                let undo =
+                    app.session.undo_label().map_or(lang.text("Undo").to_string(), |l| lang.format("Undo {l}", &[("l", lang.text(l).to_string())]));
                 item(app, ui, &undo, "edit.undo", "Mod+Z");
                 item(app, ui, "Redo", "edit.redo", "Mod+Shift+Z");
                 ui.separator();
@@ -573,13 +574,18 @@ pub fn status_bar(app: &mut ScriptApp, ui: &mut Ui, status: Option<String>) {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 let soft = |s: String| RichText::new(s).size(12.0).color(t.text_soft);
-                ui.label(RichText::new(lang.text(app.session.element().name())).size(12.0).strong().color(t.accent));
-                ui.label(soft("·".into()));
-                ui.label(soft(lang.format("Page {page} of {total}", &[("page", (page).to_string()), ("total", (l.script_pages()).to_string())])));
-                ui.label(soft("·".into()));
-                ui.label(soft(lang.format("Scene {scene} of {scenes}", &[("scene", (scene).to_string()), ("scenes", (scenes).to_string())])));
-                ui.label(soft("·".into()));
-                ui.label(soft(lang.count(app.session.script.word_count(), "{n} word", "{n} words")));
+                let bible_line = (crate::shell::mode(app) == crate::shell::Mode::Bible).then(|| crate::bible_ui::status_text(app)).flatten();
+                if let Some(line) = bible_line {
+                    ui.label(soft(line));
+                } else {
+                    ui.label(RichText::new(lang.text(app.session.element().name())).size(12.0).strong().color(t.accent));
+                    ui.label(soft("·".into()));
+                    ui.label(soft(lang.format("Page {page} of {total}", &[("page", (page).to_string()), ("total", (l.script_pages()).to_string())])));
+                    ui.label(soft("·".into()));
+                    ui.label(soft(lang.format("Scene {scene} of {scenes}", &[("scene", (scene).to_string()), ("scenes", (scenes).to_string())])));
+                    ui.label(soft("·".into()));
+                    ui.label(soft(lang.count(app.session.script.word_count(), "{n} word", "{n} words")));
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let state = if app.session.dirty {
                         lang.text("Edited")
@@ -598,6 +604,10 @@ pub fn status_bar(app: &mut ScriptApp, ui: &mut Ui, status: Option<String>) {
             });
         });
 }
+
+/// Index of the Navigator's Characters tab, which lists the bible.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) const NAV_CHARACTERS: usize = 1;
 
 pub fn navigator(app: &mut ScriptApp, ui: &mut Ui) {
     let lang = app.prefs.appearance.language;
@@ -704,7 +714,7 @@ pub fn navigator(app: &mut ScriptApp, ui: &mut Ui) {
                     crate::annotations::notes_tab(app, ui);
                 } else if app.nav_tab == 3 {
                     crate::bookmarks::tab(app, ui);
-                } else {
+                } else if !crate::bible_ui::navigator_tab(app, ui) {
                     let chars = scriptcraft_engine::reports::characters(&app.session.script, &l);
                     for c in chars {
                         ui.horizontal(|ui| {

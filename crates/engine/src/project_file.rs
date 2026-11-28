@@ -108,6 +108,8 @@ struct Inner {
     retire: HashMap<String, Retire>,
     /// Old ids whose open ambiguity a stored answer settled at open, until a save marks their rows resolved.
     settled: Vec<String>,
+    /// Counts every change of the side rows (an action, an undo, a redo, a save), for cached views of them.
+    epoch: u64,
 }
 
 /// The open project: shared with the hook that carries side effects through undo and redo.
@@ -153,6 +155,7 @@ impl Inner {
             let row = self.overlay.entry(key).or_insert(Row { base, cur: None });
             row.cur = value;
         }
+        self.epoch += 1;
         Ok(())
     }
 
@@ -173,6 +176,7 @@ impl Inner {
             }
         }
         self.overlay.retain(|_, r| r.base != r.cur);
+        self.epoch += 1;
     }
 
     /// The author's current answer about the ambiguity of `item`, unsaved ones included. An answer the store
@@ -248,6 +252,35 @@ impl ProjectLink {
     /// The live value of a side row: the checkpoint plus what the author changed since.
     pub fn side_row(&self, table: &str, id: &str) -> Result<Option<Value>, String> {
         self.lock().current(table, id)
+    }
+
+    /// Moves with every change of the side rows (an action, an undo, a redo, a save).
+    pub fn side_epoch(&self) -> u64 {
+        self.lock().epoch
+    }
+
+    /// The live rows of a side table: the checkpoint with the author's unsaved edits.
+    pub fn live_rows(&self, table: &str) -> Result<Vec<(String, Value)>, String> {
+        let g = self.lock();
+        let mut rows: BTreeMap<String, Value> = g.project.side_rows(table).map_err(|e| e.to_string())?.into_iter().collect();
+        for ((t, id), r) in &g.overlay {
+            if t == table {
+                match &r.cur {
+                    Some(v) => rows.insert(id.clone(), v.clone()),
+                    None => rows.remove(id),
+                };
+            }
+        }
+        Ok(rows.into_iter().collect())
+    }
+
+    /// The story bible as the author sees it now: the saved rows with the unsaved edits applied.
+    pub fn load_bible(&self) -> Result<storycraft_bible::Bible, String> {
+        let g = self.lock();
+        let mut bible = storycraft_bible::Bible::load(&g.project).map_err(|e| e.to_string())?;
+        let unsaved: Vec<SidePatch> = g.pending().into_iter().filter(|p| storycraft_bible::TABLES.contains(&p.table.as_str())).collect();
+        bible.apply(&unsaved).map_err(|e| e.to_string())?;
+        Ok(bible)
     }
 
     /// The original kept before a lossy save, until the author confirms it can go.
@@ -756,6 +789,7 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
             review,
             retire,
             settled,
+            epoch: 0,
         })),
     };
     s.side_effects = Some(Box::new(Hook(link.clone())));
@@ -856,6 +890,7 @@ pub(crate) fn create(s: &mut Session, v: &Value) -> CmdResult {
             review: Review::default(),
             retire: HashMap::new(),
             settled: Vec::new(),
+            epoch: 0,
         })),
     };
     s.side_effects = Some(Box::new(Hook(link.clone())));
@@ -1362,6 +1397,14 @@ pub(crate) fn discard_pristine(s: &mut Session) -> CmdResult {
 pub(crate) fn apply_patches(s: &mut Session, v: &Value) -> CmdResult {
     refuse_in_collab(s)?;
     let link = s.project.clone().ok_or_else(|| CmdError::Disabled("no project is open".into()))?;
+    let patches = author_patches(&link, v)?;
+    let n = patches.len();
+    apply_group(s, &link, "Edit project data", patches, &[])?;
+    Ok(json!({"patches": n}))
+}
+
+/// The patches of a command, refused unless every one names a declared table the author edits.
+fn author_patches(link: &ProjectLink, v: &Value) -> Result<Vec<SidePatch>, CmdError> {
     let patches: Vec<SidePatch> = serde_json::from_value(v.get("patches").cloned().unwrap_or(Value::Null))
         .map_err(|e| CmdError::Params(format!("`patches` ([{{table, id, expect, value}}]) is required: {e}")))?;
     if patches.is_empty() {
@@ -1376,17 +1419,103 @@ pub(crate) fn apply_patches(s: &mut Session, v: &Value) -> CmdResult {
             Err(e) => return Err(failed(e)),
         }
     }
+    Ok(patches)
+}
+
+/// Run `edits` on the script and `patches` on the side rows as one undo step. The text goes first:
+/// the rows apply all or nothing, and a refused step puts the script back.
+fn apply_group(
+    s: &mut Session,
+    link: &ProjectLink,
+    label: &'static str,
+    patches: Vec<SidePatch>,
+    edits: &[storycraft_bible::TextEdit],
+) -> Result<(), CmdError> {
     let effect: SideEffect = Arc::new(patches.clone());
-    let n = patches.len();
-    s.group("Edit project data", |_| link.apply(&patches).map(|()| ((), Some(effect)))).map_err(|e| {
-        CmdError::Failed(match e {
-            crate::GroupError::Failed(why) => why,
-            crate::GroupError::Open => "an action is in progress".into(),
-            crate::GroupError::Panicked => "internal error (nothing changed)".into(),
-            crate::GroupError::Collaboration => "project data cannot change while collaboration is on".into(),
-        })
-    })?;
-    Ok(json!({"patches": n}))
+    s.group(label, |s| {
+        if !edits.is_empty() {
+            storycraft_bible::apply_text_edits(&mut s.script, edits).map_err(|e| e.to_string())?;
+        }
+        link.apply(&patches).map(|()| ((), Some(effect)))
+    })
+    .map_err(|e| CmdError::Failed(group_error(e)))
+}
+
+/// What `bible.apply` takes of a script edit (see [`storycraft_bible::TextEdit`]).
+/// The standing of a row moves only through the dedicated transitions: a new machine-made row is never
+/// canon, the provenance of a row never changes, and a non-manual row reaches canon only as `promote`
+/// writes it (status and a named confirmer, nothing else touched).
+fn check_standings(patches: &[SidePatch]) -> Result<(), CmdError> {
+    let refuse = |p: &SidePatch, why: &str| Err(CmdError::Failed(format!("{}/{}: {why}", p.table, p.id)));
+    let field = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).map(str::to_string);
+    for p in patches.iter().filter(|p| p.table != storycraft_bible::T_ALIAS) {
+        let Some(new) = &p.value else { continue };
+        let canon = field(new, "status").as_deref() == Some("canonical");
+        let Some(old) = &p.expect else {
+            if canon && field(new, "provenance").as_deref() != Some("manual") {
+                return refuse(p, "a new machine-made entry cannot start as canon");
+            }
+            continue;
+        };
+        if field(old, "provenance") != field(new, "provenance") {
+            return refuse(p, "the provenance of an entry does not change");
+        }
+        let was_canon = field(old, "status").as_deref() == Some("canonical");
+        if canon && !was_canon && field(old, "provenance").as_deref() != Some("manual") {
+            let mut promoted = old.clone();
+            if let (Some(o), Some(by)) = (promoted.as_object_mut(), new.get("confirmed_by")) {
+                o.insert("status".into(), Value::String("canonical".into()));
+                o.insert("confirmed_by".into(), by.clone());
+            }
+            if promoted != *new {
+                return refuse(p, "a machine-made entry becomes canon only through a confirmation, changing nothing else");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct BibleTextEdit {
+    para: usize,
+    start: usize,
+    end: usize,
+    expected: String,
+    replacement: String,
+}
+
+/// `bible.apply`: the patches of a bible action, checked against the live bible, as one undo step.
+/// `action: "rename"` also carries the script `edits` of a rename in the same step.
+pub(crate) fn bible_apply(s: &mut Session, v: &Value) -> CmdResult {
+    refuse_in_collab(s)?;
+    let link = s.project.clone().ok_or_else(|| CmdError::Disabled("no project is open".into()))?;
+    let patches = author_patches(&link, v)?;
+    if let Some(p) = patches.iter().find(|p| !storycraft_bible::TABLES.contains(&p.table.as_str())) {
+        return Err(CmdError::Params(format!("`{}` is not a story bible table", p.table)));
+    }
+    let rename = match p::str(v, "action") {
+        None | Some("edit") => false,
+        Some("rename") => true,
+        Some(other) => return Err(CmdError::Params(format!("unknown action `{other}` (edit, rename)"))),
+    };
+    let edits: Vec<BibleTextEdit> = match v.get("edits") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(e) => serde_json::from_value(e.clone())
+            .map_err(|e| CmdError::Params(format!("`edits` ([{{para, start, end, expected, replacement}}]) is malformed: {e}")))?,
+    };
+    if !edits.is_empty() && !rename {
+        return Err(CmdError::Params("`edits` belong to the rename action".into()));
+    }
+    let edits: Vec<storycraft_bible::TextEdit> = edits
+        .into_iter()
+        .map(|e| storycraft_bible::TextEdit { para: e.para, start: e.start, end: e.end, expected: e.expected, replacement: e.replacement })
+        .collect();
+    let mut bible = link.load_bible().map_err(failed)?;
+    bible.apply(&patches).map_err(|e| CmdError::Failed(e.to_string()))?;
+    check_standings(&patches)?;
+    let (n, m) = (patches.len(), edits.len());
+    apply_group(s, &link, if rename { "Rename character" } else { "Edit story bible" }, patches, &edits)?;
+    Ok(json!({"patches": n, "edits": m}))
 }
 
 /// The blocks that need a look after the script was reconciled with the saved ones, as JSON.
@@ -1404,6 +1533,21 @@ pub(crate) fn identity_review(s: &Session) -> CmdResult {
 }
 
 impl Session {
+    /// The story bible of the open project (`None` without one), unsaved edits included.
+    pub fn bible(&self) -> Option<Result<storycraft_bible::Bible, String>> {
+        self.project.as_ref().map(ProjectLink::load_bible)
+    }
+
+    /// What a cached bible was read at: the project folder, its saved revision and the side-row epoch.
+    pub fn bible_key(&self) -> Option<(PathBuf, i64, u64)> {
+        self.project.as_ref().map(|l| (l.root(), l.revision(), l.side_epoch()))
+    }
+
+    /// The live rows of one side table of the open project.
+    pub fn side_rows(&self, table: &str) -> Option<Result<Vec<(String, Value)>, String>> {
+        self.project.as_ref().map(|l| l.live_rows(table))
+    }
+
     /// What `project.identityReview` returns, without running a command (a window can ask every frame
     /// without ending the typing run).
     pub fn identity_review(&self) -> Value {

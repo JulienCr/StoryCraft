@@ -32,6 +32,12 @@ use serde_json::{Value, json};
 
 use crate::{Registry, Selection, Session};
 
+/// Whether command `id` is for the person at the keyboard only (see [`crate::CommandSpec::human_only`]).
+pub fn is_human_only(id: &str) -> bool {
+    static REGISTRY: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    REGISTRY.get_or_init(registry).get(id).is_some_and(|c| c.human_only)
+}
+
 /// The full registry.
 pub fn registry() -> Registry {
     let mut v = Vec::new();

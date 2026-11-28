@@ -118,7 +118,7 @@ fn the_switcher_changes_the_centre_view() {
     h.get_by_label("Bible").click();
     step(&mut h, 3);
     assert_eq!(h.state().placeholder, Some(Mode::Bible));
-    h.get_by_label("Bientôt\u{202f}: personnages, lieux, et ce qui est canon ou seulement une hypothèse.");
+    h.get_by_label("La bible a besoin d’un projet");
     h.get_by_label("Répétition").click();
     step(&mut h, 3);
     assert_eq!(h.state().placeholder, Some(Mode::Rehearsal));

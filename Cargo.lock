@@ -3049,6 +3049,7 @@ dependencies = [
  "scriptcraft-spell",
  "serde",
  "serde_json",
+ "storycraft-bible",
  "storycraft-fountain-src",
  "storycraft-fs",
  "storycraft-identity",
@@ -3157,6 +3158,8 @@ dependencies = [
  "scriptcraft-ui-egui",
  "serde",
  "serde_json",
+ "storycraft-bible",
+ "storycraft-project",
 ]
 
 [[package]]

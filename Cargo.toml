@@ -25,6 +25,7 @@ storycraft-fountain-src = { path = "crates/storycraft-fountain-src" }
 storycraft-fs = { path = "crates/storycraft-fs" }
 storycraft-identity = { path = "crates/storycraft-identity" }
 storycraft-project = { path = "crates/storycraft-project" }
+storycraft-bible = { path = "crates/storycraft-bible" }
 scriptcraft-engine = { path = "crates/engine" }
 scriptcraft-control-key = { path = "crates/control-key" }
 scriptcraft-mcp = { path = "crates/mcp" }

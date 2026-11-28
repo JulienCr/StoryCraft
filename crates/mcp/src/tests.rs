@@ -137,3 +137,20 @@ fn an_agent_creates_and_reopens_a_project_and_the_original_stays_put() {
     assert_eq!(r["result"]["structuredContent"]["result"]["open"], true);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_commands_that_write_project_rows_are_not_available_to_agents() {
+    let mut s = Server::new(Box::new(Headless::default()));
+    let patch = json!({"patches": [{"table": "bible_fact", "id": "f-1", "expect": null, "value": {}}]});
+    for command in ["bible.apply", "project.applyPatches"] {
+        let r = execute(&mut s, 1, command, patch.clone());
+        assert_eq!(r["result"]["isError"], true, "{command}: {r}");
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("person at the keyboard"), "{command} is refused by the MCP layer, not by the engine: {text}");
+        let r = tool(&mut s, 2, "batch", json!({"steps": [{"command": command, "params": patch}]}));
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("person at the keyboard"), "{command} in a batch: {r}");
+    }
+    let listed = tool(&mut s, 3, "list_commands", json!({}));
+    let text = listed["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("text.insert") && !text.contains("bible.apply") && !text.contains("project.applyPatches"), "{text}");
+}

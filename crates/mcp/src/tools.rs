@@ -40,13 +40,24 @@ pub fn tool_definitions() -> Value {
 }
 
 fn exec(b: &mut dyn Backend, id: &str, params: Value) -> Result<Value, String> {
+    if scriptcraft_engine::cmd::is_human_only(id) {
+        return Err(format!("`{id}` is for the person at the keyboard: it is not available to agents"));
+    }
     b.call("engine.execute", json!({"command": id, "params": params}))
+}
+
+/// The command list an agent sees: without the commands only a person may run.
+fn without_human_only(list: Value) -> Value {
+    match list {
+        Value::Array(items) => Value::Array(items.into_iter().filter(|c| c.get("humanOnly") != Some(&Value::Bool(true))).collect()),
+        other => other,
+    }
 }
 
 /// Call a tool.
 pub fn call_tool(b: &mut dyn Backend, name: &str, args: &Value) -> ToolResult {
     let value = match name {
-        "list_commands" => b.call("engine.commands", json!({})),
+        "list_commands" => b.call("engine.commands", json!({})).map(without_human_only),
         "execute" => match args.get("command").and_then(Value::as_str) {
             Some(id) => exec(b, id, args.get("params").cloned().unwrap_or(json!({}))),
             None => Err("missing `command`".into()),
