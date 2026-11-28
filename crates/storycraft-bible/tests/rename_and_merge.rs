@@ -490,6 +490,23 @@ fn a_mention_written_in_another_normalization_form_is_renamed_at_its_own_byte_ra
 }
 
 #[test]
+fn a_decomposed_hangul_name_is_renamed_in_decomposed_prose() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = Bible::empty();
+    let name = "\u{1106}\u{1175}\u{11ab}\u{1109}\u{116e}";
+    let patches = bible.create_character(character("c-minsu", name)).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let prose = format!("{name} sourit.");
+    let s = script(&[(Element::SceneHeading, "INT. CAFE - JOUR"), (Element::Action, &prose)]);
+
+    let plan = bible.plan_rename("c-minsu", &s, &RenameRequest { new_name: "Lea".into(), ..Default::default() }).unwrap();
+    let mut renamed = s.clone();
+    apply_text_edits(&mut renamed, &plan.edits).unwrap();
+    assert_eq!(renamed.paras[1].text, "Lea sourit.");
+}
+
+#[test]
 fn an_episode_sheet_that_inherited_the_name_follows_the_rename_and_keeps_its_own_values() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = new_project(dir.path());
