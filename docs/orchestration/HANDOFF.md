@@ -39,7 +39,7 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 
 | Travail | Branche / PR | Prochaine étape |
 | --- | --- | --- |
-| SC-005b panneau « Liens à vérifier » | [PR #65](https://github.com/JulienCr/StoryCraft/pull/65) | revue interne tour 2, puis intégration ; ajouter les clés `fr.json` (jeu prêt dans le corps de la PR) |
+| SC-011c palette Ctrl+K | [PR #69](https://github.com/JulienCr/StoryCraft/pull/69) | intégration (revue Codex) |
 | SC-033 base de connaissance personnelle | `sc-033/craft-kb` (session `storycraft-98`) | PR ouverte par cette session |
 
 Fusionnées cette nuit : #56 (#53/#52), #59 (SC-013a bible + schéma v2), #60 (ADR-005 Proposé), #61 (correcteur FR), #62 (UI FR + marque). Issues ouvertes nées de la nuit : #63, #64 (bible).
