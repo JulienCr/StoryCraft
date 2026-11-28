@@ -51,7 +51,7 @@ fn app_in(dir: &Path) -> ScriptApp {
 }
 
 /// A closed project over `script_text()` with a bible fact on the first scene; returns its folder and block ids.
-fn project_with_a_link(dir: &Path) -> (PathBuf, Vec<BlockId>) {
+fn project_with_a_link(dir: &Path, second_scene_too: bool) -> (PathBuf, Vec<BlockId>) {
     let file = dir.join("probe.fountain");
     std::fs::write(&file, script_text()).unwrap();
     let root = dir.join("Probe.storycraft");
@@ -62,7 +62,12 @@ fn project_with_a_link(dir: &Path) -> (PathBuf, Vec<BlockId>) {
     app.execute("ui.createProject", json!({"path": root.to_str().unwrap()})).unwrap();
     let ids: Vec<BlockId> = app.session.script.paras.iter().map(|p| p.id.unwrap()).collect();
     let fact = json!({"id": "f-1", "subject": {"kind": "character", "id": "clara"}, "predicate": "eyes", "value": "green", "source": {"scene": ids[0].to_string()}});
-    app.execute("project.applyPatches", json!({"patches": [{"table": "bible_fact", "id": "f-1", "expect": null, "value": fact}]})).unwrap();
+    let mut patches = vec![json!({"table": "bible_fact", "id": "f-1", "expect": null, "value": fact})];
+    if second_scene_too {
+        let second = json!({"id": "f-2", "subject": {"kind": "character", "id": "marc"}, "predicate": "hair", "value": "grey", "source": {"scene": ids[4].to_string()}});
+        patches.push(json!({"table": "bible_fact", "id": "f-2", "expect": null, "value": second}));
+    }
+    app.execute("project.applyPatches", json!({"patches": patches})).unwrap();
     app.execute("file.save", json!({})).unwrap();
     app.execute("ui.closeProject", json!({})).unwrap();
     (root, ids)
@@ -71,7 +76,7 @@ fn project_with_a_link(dir: &Path) -> (PathBuf, Vec<BlockId>) {
 #[test]
 fn a_block_that_carries_a_link_is_listed_and_one_click_keeps_its_old_id() {
     let dir = scratch("confirm");
-    let (root, ids) = project_with_a_link(&dir);
+    let (root, ids) = project_with_a_link(&dir, false);
     let script = root.join("scripts/probe.fountain");
     let text = std::fs::read_to_string(&script).unwrap();
     std::fs::write(&script, text.replacen(&format!("{A1}\n\n"), &format!("{A1_EDITED}\n\n{A1}\n\n"), 1)).unwrap();
@@ -102,12 +107,80 @@ fn a_block_that_carries_a_link_is_listed_and_one_click_keeps_its_old_id() {
 #[test]
 fn an_unchanged_project_shows_no_window() {
     let dir = scratch("quiet");
-    let (root, _) = project_with_a_link(&dir);
+    let (root, _) = project_with_a_link(&dir, false);
     let mut h = harness(app_in(&dir));
     step(&mut h, 2);
     h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap()})).unwrap();
     step(&mut h, 3);
     assert!(h.query_by_label("Links to check").is_none());
     assert_ne!(h.state().status_message(), Some("1 link to check"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_blocks_without_a_link_are_only_counted() {
+    let dir = scratch("others");
+    let (root, _) = project_with_a_link(&dir, false);
+    let script = root.join("scripts/probe.fountain");
+    let text = std::fs::read_to_string(&script).unwrap();
+    let edited = text
+        .replacen(
+            &format!(
+                "{A1}
+
+"
+            ),
+            &format!(
+                "{A1_EDITED}
+
+{A1}
+
+"
+            ),
+            1,
+        )
+        .replacen(
+            &format!(
+                "{A2}
+"
+            ),
+            &format!(
+                "{A2} (revised)
+
+{A2}
+"
+            ),
+            1,
+        );
+    std::fs::write(&script, edited).unwrap();
+
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap(), "acceptExternal": true})).unwrap();
+    step(&mut h, 3);
+    h.get_by_label("Links to check");
+    h.get_by_label("1 other block received a new identifier");
+    assert_eq!(h.get_all_by_label("Same block").count(), 2, "only the block with a link is listed, with its two candidates");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_links_left_without_a_block_have_their_own_section_behind_a_button() {
+    let dir = scratch("dangling");
+    let (root, _) = project_with_a_link(&dir, true);
+    let script = root.join("scripts/probe.fountain");
+    let text = std::fs::read_to_string(&script).unwrap();
+    std::fs::write(&script, text.split("INT. SALON - JOUR").next().unwrap()).unwrap();
+
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap(), "acceptExternal": true})).unwrap();
+    step(&mut h, 3);
+    assert!(h.query_by_label("Links left without a block").is_none(), "nothing was asked: the window stays closed");
+    h.get_by_label("1 link without a block").click();
+    step(&mut h, 3);
+    h.get_by_label("Links left without a block");
+    h.get_by_label("Block deleted");
+    h.get_by_label("Bible entry: hair: grey");
     let _ = std::fs::remove_dir_all(&dir);
 }

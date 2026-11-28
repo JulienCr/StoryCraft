@@ -24,6 +24,7 @@ struct View {
     others: usize,
     resolved: usize,
     links: usize,
+    dangling_links: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -79,6 +80,7 @@ impl View {
             others: count("others"),
             resolved: count("resolved"),
             links: count("links"),
+            dangling_links: count("danglingLinks"),
         }
     }
 
@@ -115,6 +117,10 @@ pub fn after_open(app: &mut ScriptApp) {
 
 fn count_text(lang: Language, n: usize) -> String {
     if n == 1 { lang.text("1 link to check").to_string() } else { lang.format("{n} links to check", &[("n", n.to_string())]) }
+}
+
+fn dangling_text(lang: Language, n: usize) -> String {
+    if n == 1 { lang.text("1 link without a block").to_string() } else { lang.format("{n} links without a block", &[("n", n.to_string())]) }
 }
 
 fn short(text: &str) -> String {
@@ -191,7 +197,8 @@ fn content(ui: &mut Ui, lang: Language, view: &View) -> Option<Value> {
         ui.label(RichText::new(lang.text("Links left without a block")).strong());
         for d in &view.dangling {
             let why = match d.why.as_str() {
-                "deleted" => lang.text("Deleted outside StoryCraft"),
+                "deleted" => lang.text("Block deleted"),
+                "unknown" => lang.text("Block not found"),
                 "merged" => lang.text("Merged into another block"),
                 _ => lang.text("Marked as a new block"),
             };
@@ -229,8 +236,9 @@ pub fn window(app: &mut ScriptApp, ctx: &egui::Context) {
                 egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| command = content(ui, lang, &view));
             });
         app.links_ui.open = open;
-    } else if app.links_ui.view.links > 0 {
-        let label = count_text(lang, app.links_ui.view.links);
+    } else if app.links_ui.view.links > 0 || app.links_ui.view.dangling_links > 0 {
+        let view = &app.links_ui.view;
+        let label = if view.links > 0 { count_text(lang, view.links) } else { dangling_text(lang, view.dangling_links) };
         let clicked = egui::Area::new(egui::Id::new("links-to-check-badge"))
             .anchor(Align2::RIGHT_BOTTOM, vec2(-12.0, -36.0))
             .show(ctx, |ui| ui.button(RichText::new(label).size(12.0)).clicked())

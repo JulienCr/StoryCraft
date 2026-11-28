@@ -20,7 +20,7 @@ use storycraft_project::{
 };
 
 mod review;
-use review::{Decision, Retire, Review};
+use review::{Decision, Plan as ReviewPlan, Retire, Review};
 pub use review::{T_CORRESPONDENCE, T_REVIEW};
 
 use crate::fountain_file::{Mode, Pending, Plan, SaveOpts, Source, Stop, failed, open_error, pend, plan_from_source, plan_new_file};
@@ -148,12 +148,20 @@ impl Inner {
         self.current(T_CORRESPONDENCE, &id.to_string()).ok().flatten().as_ref().and_then(Decision::parse)
     }
 
-    /// A save retired the ids of the blocks nobody confirmed: they are no longer open to review.
-    fn settle_review(&mut self) {
-        let mut review = std::mem::take(&mut self.review);
-        review.settle(&|id| self.decision(id));
-        self.review = review;
+    /// What the next save writes about the review: the open-time retirements plus the author's answers.
+    fn plan(&self, script: &Script) -> ReviewPlan {
+        let mut plan = self.review.plan(script, &|id| self.decision(id));
+        for (id, why) in &self.retire {
+            plan.retire.entry(id.clone()).or_insert_with(|| why.clone());
+        }
+        plan
+    }
+
+    /// A save made the open-time findings the store's own: the dangling links are read back from it.
+    fn after_save(&mut self) {
         self.retire.clear();
+        let rows = self.project.doc_state(&self.doc_id).map(|s| s.rows).unwrap_or_default();
+        self.review.refresh_gone(&self.project, &self.doc_id, &rows);
     }
 }
 
@@ -387,7 +395,7 @@ fn build_rows(
     events_from: usize,
     renew: bool,
     read: &Script,
-    retire: &HashMap<String, Retire>,
+    plan: &ReviewPlan,
 ) -> Result<Rows, CmdError> {
     let state = project.doc_state(doc_id).map_err(failed)?;
     let stored: HashMap<&str, &BlockRow> = state.rows.iter().map(|r| (r.block_id.as_str(), r)).collect();
@@ -423,11 +431,11 @@ fn build_rows(
         }
         renewed.extend(done);
     };
-    let live: HashSet<String> = mapping.blocks.iter().map(|b| b.block_id.to_string()).collect();
+    let mut live: HashSet<String> = mapping.blocks.iter().map(|b| b.block_id.to_string()).collect();
     let in_session: HashSet<String> = s.script.paras.iter().filter_map(|p| p.id).map(|i| i.to_string()).collect();
     // The element kind rides with the signature: a store keeps no text to read it back from.
     let kinds: HashMap<BlockId, &Para> = stamped.paras.iter().filter_map(|p| p.id.map(|id| (id, p))).collect();
-    let blocks = mapping
+    let mut blocks: Vec<BlockRow> = mapping
         .blocks
         .iter()
         .map(|b| BlockRow {
@@ -437,13 +445,23 @@ fn build_rows(
             signature: kinds.get(&b.block_id).map(|p| encode_saved_signature(p.element, &Signature::of(&p.text))),
         })
         .collect();
+    // An old block whose ambiguity is open keeps its row, just before its candidates, and is not retired.
+    for g in &plan.ghosts {
+        let at = blocks.iter().position(|b| g.before.contains(&b.block_id)).unwrap_or(blocks.len());
+        blocks.insert(at, g.row.clone());
+        live.insert(g.row.block_id.clone());
+        let back = project.tombstone(&g.row.block_id).map_err(failed)?;
+        if let Some(t) = back.filter(|t| t.revived_at_revision.is_none() && t.doc_id == doc_id && t.last_fingerprint == g.row.fingerprint) {
+            revived.push(IdentityEvent::Revived { block_id: g.row.block_id.clone(), fingerprint: t.last_fingerprint });
+        }
+    }
     let mut tombstones = Vec::new();
     let mut seen = HashSet::new();
     let mut events: Vec<IdentityEvent> = revived;
     for t in &mapping.tombstones {
         let id = t.id.to_string();
         // An id the open retired keeps the reason it was given and the fingerprint the store holds.
-        if !stored.contains_key(id.as_str()) || live.contains(&id) || retire.contains_key(&id) || !seen.insert(id.clone()) {
+        if !stored.contains_key(id.as_str()) || live.contains(&id) || plan.retire.contains_key(&id) || !seen.insert(id.clone()) {
             continue;
         }
         let (reason, merged_into) = match &t.reason {
@@ -455,7 +473,7 @@ fn build_rows(
     }
     for row in &state.rows {
         if !live.contains(&row.block_id) && seen.insert(row.block_id.clone()) {
-            let why = retire.get(&row.block_id);
+            let why = plan.retire.get(&row.block_id);
             tombstones.push(TombstoneRow {
                 block_id: row.block_id.clone(),
                 last_fingerprint: row.fingerprint.clone(),
@@ -487,6 +505,12 @@ fn build_rows(
     events.extend(all[from..].iter().filter_map(|e| event_row(&e.kind)));
     events.truncate(MAX_EVENTS);
     let mut ambiguities = project.ambiguities(doc_id).map_err(failed)?;
+    let planned: HashSet<&Option<String>> = plan.ambiguities.iter().map(|a| &a.old_block_id).collect();
+    ambiguities.retain(|a| !planned.contains(&a.old_block_id));
+    for a in ambiguities.iter_mut().filter(|a| a.old_block_id.as_ref().is_some_and(|o| plan.retire.contains_key(o))) {
+        a.resolved = true;
+    }
+    ambiguities.extend(plan.ambiguities.iter().cloned());
     for a in &mapping.ambiguities {
         let row = AmbiguityRow {
             old_block_id: a.old.map(|o| o.to_string()),
@@ -645,8 +669,8 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
     let (bytes, doc) = read_disk(s, &path, v)?;
     let state = project.doc_state(&info.doc_id).map_err(failed)?;
     let opened = stamped(&project, &info.doc_id, &doc, &state.rows, changed_outside, previous.as_deref(), &mut notes);
-    let review::Opened { script, stamp, review, retire, .. } = opened;
-    review::record(&mut project, &info.doc_id, state.revision, &review, &mut notes);
+    let review::Opened { script, stamp, review, found, retire, .. } = opened;
+    review::record(&mut project, &info.doc_id, state.revision, &found, &mut notes);
     if let Some(dir) = &s.autosave_dir {
         project.set_autosave_dir(dir);
     }
@@ -697,7 +721,10 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
 }
 
 /// The tables of the author's answers and of the review record exist in every project that is opened.
-fn declare_identity_tables(project: &mut Project, notes: &mut Vec<String>) {
+pub(crate) fn declare_identity_tables(project: &mut Project, notes: &mut Vec<String>) {
+    if project.is_read_only() {
+        return;
+    }
     for (table, class) in [(T_CORRESPONDENCE, SideClass::Author), (T_REVIEW, SideClass::Machine)] {
         if let Err(e) = project.declare_side_table(table, class) {
             notes.push(format!("The table {table} could not be declared: {e}"));
@@ -736,7 +763,7 @@ pub(crate) fn create(s: &mut Session, v: &Value) -> CmdResult {
     let saved = (|| -> Result<(i64, IdentityRows, usize), CmdError> {
         project.register_document(&doc_id, &rel).map_err(failed)?;
         let read = readback(&bytes, &[encoding], &s.script);
-        let built = build_rows(s, &project, &doc_id, 0, false, &read, &HashMap::new())?;
+        let built = build_rows(s, &project, &doc_id, 0, false, &read, &ReviewPlan::default())?;
         let upto = built.events_upto;
         let req = SaveRequest::new(bytes.clone(), built.rows.clone());
         let out = project.save(&doc_id, 0, &req, &SaveOptions::default()).map_err(failed)?;
@@ -877,8 +904,8 @@ fn keep_disk_file(s: &mut Session, g: &mut Inner, v: &Value) -> CmdResult {
     let state = g.project.doc_state(&doc_id).map_err(failed)?;
     let mut notes = Vec::new();
     let opened = stamped(&g.project, &doc_id, &doc, &state.rows, true, done.adoption.previous_copy.as_deref(), &mut notes);
-    let review::Opened { script, stamp, review, retire, .. } = opened;
-    review::record(&mut g.project, &doc_id, state.revision, &review, &mut notes);
+    let review::Opened { script, stamp, review, found, retire, .. } = opened;
+    review::record(&mut g.project, &doc_id, state.revision, &found, &mut notes);
     (g.review, g.retire) = (review, retire);
     s.reset_script(script);
     s.source = Some(Source { path: Some(path.clone()), doc });
@@ -924,7 +951,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             refresh_source(s, &script_path, &j.bytes, j.encoding);
             g.revision = j.new_revision;
             g.checkpoint(&j.patches);
-            g.settle_review();
+            g.after_save();
             g.events_saved = j.events_upto;
             if j.keep_pristine {
                 g.pristine = Some(root.join(pristine_rel(&doc_id)));
@@ -963,7 +990,8 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
     };
     let was_written = s.source.as_ref().is_none_or(|x| x.doc.original_bytes() != bytes.as_slice());
     let read = readback(&bytes, &[encoding], &s.script);
-    let built = build_rows(s, &g.project, &doc_id, g.events_saved, true, &read, &g.retire)?;
+    let plan = g.plan(&s.script);
+    let built = build_rows(s, &g.project, &doc_id, g.events_saved, true, &read, &plan)?;
     let patches = g.pending();
     let req = SaveRequest::new(bytes.clone(), built.rows).with_patches(patches.clone());
     let backup_before = g.last_backup.is_none_or(|t| t.elapsed() >= BACKUP_EVERY);
@@ -976,7 +1004,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             refresh_source(s, &script_path, &bytes, encoding);
             g.revision = out.revision;
             g.checkpoint(&patches);
-            g.settle_review();
+            g.after_save();
             g.events_saved = built.events_upto;
             if keep_pristine {
                 g.pristine = Some(root.join(pristine_rel(&doc_id)));
@@ -1034,7 +1062,8 @@ pub(crate) fn autosave(s: &mut Session) -> CmdResult {
     let src_encoding = src.doc.encoding();
     let doc_id = g.doc_id.clone();
     let read = readback(&bytes, &[Encoding::Utf8, src_encoding], &s.script);
-    let built = build_rows(s, &g.project, &doc_id, g.events_saved, false, &read, &g.retire)?;
+    let plan = g.plan(&s.script);
+    let built = build_rows(s, &g.project, &doc_id, g.events_saved, false, &read, &plan)?;
     let req = SaveRequest::new(bytes, built.rows).with_patches(g.pending());
     // The text alone cannot carry native data or ids exactly: the whole script rides along (ADR-003 section 13).
     let payload = encode_payload(&s.script).map_err(CmdError::Failed)?;

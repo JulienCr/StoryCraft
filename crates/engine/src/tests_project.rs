@@ -1111,33 +1111,211 @@ fn a_stored_answer_reattaches_the_block_at_the_next_open_without_asking_again() 
     assert_eq!((count(&r, "pending"), count(&r, "others")), (0, 0), "nothing is asked again: {r}");
 }
 
-#[test]
-fn marking_a_block_as_new_lists_what_hung_on_its_own_id_and_saving_first_does_the_same() {
-    let d = dir();
-    let p = probe_project(d.path());
-    let mut s = reopen(d.path(), &p.root);
-    // A row that holds the block's own id, besides the one that holds its scene.
+/// `probe_project` plus a row that holds the first action's own id (besides the one that holds its scene).
+fn probe_with_an_own_link(dir: &Path) -> Probe {
+    let p = probe_project(dir);
+    let mut s = reopen(dir, &p.root);
     run(&mut s, "project.applyPatches", json!({"patches": [fact("f-3", p.ids[1])]}));
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    p
+}
+
+fn answer(s: &mut Session, old: BlockId, same: bool) {
+    let mut v = json!({"old": old.to_string(), "same": same});
+    if same {
+        v["candidate"] = json!(s.script.paras[1].id.unwrap().to_string());
+    }
+    run(s, "project.confirmBlock", v);
+}
+
+fn open_ambiguity(root: &Path, old: BlockId) -> Option<storycraft_project::AmbiguityRow> {
+    let doc = store(root).documents().unwrap()[0].doc_id.clone();
+    store(root).ambiguities(&doc).unwrap().into_iter().find(|a| a.old_block_id.as_deref() == Some(&old.to_string()))
+}
+
+fn dangling_rows(r: &Value) -> Vec<(String, String)> {
+    items(r, "dangling")
+        .iter()
+        .flat_map(|g| g["links"].as_array().unwrap().iter().map(|l| (g["why"].as_str().unwrap().to_string(), l["row"].as_str().unwrap().to_string())))
+        .collect()
+}
+
+#[test]
+fn marking_a_block_as_new_lists_what_hung_on_its_own_id_and_undo_takes_it_back() {
+    let d = dir();
+    let p = probe_with_an_own_link(d.path());
+    edit_into_twins(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
+    answer(&mut s, p.ids[1], false);
+    let r = review(&mut s);
+    assert_eq!((count(&r, "pending"), count(&r, "dangling")), (0, 1), "{r}");
+    assert_eq!(dangling_rows(&r), [("newBlock".to_string(), "f-3".to_string())]);
+    assert!(s.undo());
+    assert_eq!(count(&review(&mut s), "pending"), 1, "undo takes the answer back");
+}
+
+#[test]
+fn a_save_without_an_answer_keeps_the_ambiguity_open_and_the_answer_still_works_in_the_same_session() {
+    let d = dir();
+    let p = probe_with_an_own_link(d.path());
+    edit_into_twins(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
+    let (old, provisional) = (p.ids[1], s.script.paras[1].id.unwrap());
+    run(&mut s, "file.save", json!({}));
+
+    let st = store(&p.root);
+    assert!(st.tombstone(&old.to_string()).unwrap().is_none(), "the old id is not retired while nobody answered");
+    let rows = st.doc_state(&p.doc).unwrap().rows;
+    assert!(rows.iter().any(|r| r.block_id == old.to_string()), "it keeps its row in the block map");
+    assert!(rows.iter().any(|r| r.block_id == provisional.to_string()), "the candidate carries its provisional id");
+    drop(st);
+    let open = open_ambiguity(&p.root, old).expect("an ambiguity row");
+    assert!(!open.resolved && open.candidates.len() == 2 && open.candidates.contains(&provisional.to_string()), "{open:?}");
+    let r = review(&mut s);
+    assert_eq!((count(&r, "pending"), count(&r, "dangling")), (1, 0), "still waiting for the author: {r}");
+
+    answer(&mut s, old, true);
+    assert_eq!(s.script.paras[1].id, Some(old));
+    let r = review(&mut s);
+    assert_eq!((count(&r, "pending"), count(&r, "resolved"), count(&r, "dangling")), (0, 1, 0), "the link follows: {r}");
+    run(&mut s, "file.save", json!({}));
+    let st = store(&p.root);
+    let rows = st.doc_state(&p.doc).unwrap().rows;
+    assert_eq!(
+        rows.iter().find(|r| r.block_id == old.to_string()).map(|r| r.fingerprint.clone()),
+        Some(Fingerprint::of(A1_EDITED).as_str().to_string())
+    );
+    assert!(rows.iter().all(|r| r.block_id != provisional.to_string()), "the provisional id is gone");
+    drop(st);
+    assert!(open_ambiguity(&p.root, old).is_some_and(|a| a.resolved));
+}
+
+#[test]
+fn an_open_ambiguity_comes_back_after_a_save_and_a_reopen_and_can_still_be_confirmed() {
+    let d = dir();
+    let p = probe_with_an_own_link(d.path());
+    edit_into_twins(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
+    run(&mut s, "file.save", json!({}));
+    let saved = ids(&s.script);
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+
+    let mut s = reopen(d.path(), &p.root);
+    assert_eq!(ids(&s.script), saved, "the provisional ids came back as they were");
+    let r = review(&mut s);
+    let item = &items(&r, "pending")[0];
+    assert_eq!((item["old"].as_str(), item["oldText"].as_str()), (Some(p.ids[1].to_string().as_str()), Some(A1)), "{r}");
+    assert_eq!(item["candidates"].as_array().unwrap().len(), 2);
+    assert_eq!(item["links"].as_array().unwrap().len(), 2);
+
+    answer(&mut s, p.ids[1], true);
+    assert_eq!(s.script.paras[1].id, Some(p.ids[1]));
+    run(&mut s, "file.save", json!({}));
+    let saved = ids(&s.script);
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+    let mut again = reopen(d.path(), &p.root);
+    assert_eq!(ids(&again.script), saved);
+    let r = review(&mut again);
+    assert_eq!((count(&r, "pending"), count(&r, "dangling")), (0, 0), "{r}");
+}
+
+#[test]
+fn answering_new_after_a_reopen_retires_the_old_id_only_then_and_the_link_is_listed_for_good() {
+    let d = dir();
+    let p = probe_with_an_own_link(d.path());
+    edit_into_twins(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
     run(&mut s, "file.save", json!({}));
     run(&mut s, "project.close", json!({}));
     drop(s);
 
-    edit_into_twins(&p.root);
-    let mut s = open_changed(d.path(), &p.root);
-    run(&mut s, "project.confirmBlock", json!({"old": p.ids[1].to_string(), "same": false}));
+    let mut s = reopen(d.path(), &p.root);
+    answer(&mut s, p.ids[1], false);
+    assert!(store(&p.root).tombstone(&p.ids[1].to_string()).unwrap().is_none(), "nothing is retired before the save");
     let r = review(&mut s);
-    assert_eq!((count(&r, "pending"), count(&r, "dangling")), (0, 1), "{r}");
-    assert_eq!((r["dangling"][0]["why"].as_str(), r["dangling"][0]["links"][0]["row"].as_str()), (Some("newBlock"), Some("f-3")));
-    assert!(s.undo());
-    assert_eq!(count(&review(&mut s), "pending"), 1, "undo takes the answer back");
-
+    assert_eq!(dangling_rows(&r), [("newBlock".to_string(), "f-3".to_string())]);
     run(&mut s, "file.save", json!({}));
-    let r = review(&mut s);
-    assert_eq!((count(&r, "pending"), count(&r, "dangling")), (0, 1), "saving without an answer makes it a new block: {r}");
     let st = store(&p.root);
-    let t = st.tombstone(&p.ids[1].to_string()).unwrap().expect("retired at the save");
+    let t = st.tombstone(&p.ids[1].to_string()).unwrap().expect("retired by the answer");
     assert_eq!(t.reason, storycraft_project::RetireReason::Ambiguous);
     assert_eq!(t.last_fingerprint, Fingerprint::of(A1).as_str(), "with the fingerprint the store held, not the candidate's");
+    drop(st);
+    assert!(open_ambiguity(&p.root, p.ids[1]).is_some_and(|a| a.resolved));
+    assert_eq!(dangling_rows(&review(&mut s)), [("newBlock".to_string(), "f-3".to_string())], "read back from the store after the save");
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+
+    let mut again = reopen(d.path(), &p.root);
+    let r = review(&mut again);
+    assert_eq!((count(&r, "pending"), dangling_rows(&r)), (0, vec![("newBlock".to_string(), "f-3".to_string())]), "{r}");
+}
+
+#[test]
+fn undoing_an_answer_after_the_save_puts_the_open_ambiguity_back() {
+    let d = dir();
+    for same in [true, false] {
+        let dir = d.path().join(format!("case-{same}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = probe_with_an_own_link(&dir);
+        edit_into_twins(&p.root);
+        let mut s = open_changed(&dir, &p.root);
+        answer(&mut s, p.ids[1], same);
+        run(&mut s, "file.save", json!({}));
+        assert!(open_ambiguity(&p.root, p.ids[1]).is_some_and(|a| a.resolved), "same={same}");
+        assert!(s.undo());
+        run(&mut s, "file.save", json!({}));
+        let st = store(&p.root);
+        let t = st.tombstone(&p.ids[1].to_string()).unwrap();
+        assert!(t.is_none_or(|t| t.revived_at_revision.is_some()), "same={same}: the old id is not retired any more");
+        assert!(st.doc_state(&p.doc).unwrap().rows.iter().any(|r| r.block_id == p.ids[1].to_string()), "same={same}");
+        assert_eq!(st.side_row("identity_correspondence", &p.ids[1].to_string()).unwrap(), None, "same={same}");
+        drop(st);
+        assert!(open_ambiguity(&p.root, p.ids[1]).is_some_and(|a| !a.resolved), "same={same}: the row is open again");
+        assert_eq!(count(&review(&mut s), "pending"), 1);
+    }
+}
+
+#[test]
+fn links_left_without_a_block_are_listed_at_every_open_not_only_the_one_that_found_them() {
+    let d = dir();
+    let p = probe_project(d.path());
+    let mut s = reopen(d.path(), &p.root);
+    let stranger = BlockId(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef);
+    run(&mut s, "project.applyPatches", json!({"patches": [fact("f-9", stranger)]}));
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+    edit_script(&p.root, |t| t.split("INT. CAVE - JOUR").next().unwrap().to_string());
+    let mut s = open_changed(d.path(), &p.root);
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+
+    let mut again = reopen(d.path(), &p.root);
+    let mut rows = dangling_rows(&review(&mut again));
+    rows.sort();
+    assert_eq!(rows, [("deleted".to_string(), "f-2".to_string()), ("unknown".to_string(), "f-9".to_string())]);
+}
+
+#[test]
+fn declaring_the_identity_tables_is_skipped_on_a_read_only_project() {
+    let d = dir();
+    let root = d.path().join("Plain.storycraft");
+    drop(Project::create(&root, "p1", "Plain").unwrap());
+    let mut ro = Project::open(&root, &OpenOptions { read_only: true, ..Default::default() }).unwrap();
+    let mut notes = Vec::new();
+    crate::project_file::declare_identity_tables(&mut ro, &mut notes);
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(ro.side_class("identity_correspondence").unwrap(), None);
+    drop(ro);
+    let mut rw = Project::open(&root, &OpenOptions::default()).unwrap();
+    rw.recover().unwrap();
+    crate::project_file::declare_identity_tables(&mut rw, &mut notes);
+    assert_eq!(rw.side_class("identity_correspondence").unwrap(), Some(SideClass::Author));
+    assert_eq!(rw.side_class("identity_review").unwrap(), Some(SideClass::Machine));
 }
 
 #[test]
