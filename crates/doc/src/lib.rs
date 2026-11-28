@@ -208,7 +208,7 @@ impl Para {
         if element.uppercase() {
             text = text.to_uppercase();
         }
-        text = sanitize(&text);
+        text = sanitize_for(element, &text);
         Para {
             element,
             text,
@@ -281,7 +281,7 @@ impl Para {
         let mut text = String::new();
         let mut styles = Vec::new();
         for (t, st) in runs {
-            let t = sanitize(t);
+            let t = sanitize_for(element, t);
             if text.len() + t.len() > MAX_PARA_BYTES {
                 break;
             }
@@ -350,6 +350,33 @@ pub fn sanitize(s: &str) -> String {
         let c = match c {
             '\t' | '\n' | '\r' | '\u{2028}' | '\u{2029}' => ' ',
             c if c.is_control() => continue,
+            c => c,
+        };
+        if out.len() + c.len_utf8() > MAX_PARA_BYTES {
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// [`sanitize`] for the text of an `element`: where it keeps line breaks, `\r\n`, `\r` and the
+/// Unicode line separators become `\n` and `\n` survives; elsewhere a break is a space.
+pub fn sanitize_for(element: Element, s: &str) -> String {
+    if !element.keeps_line_breaks() {
+        return sanitize(s);
+    }
+    let mut out = String::with_capacity(s.len().min(MAX_PARA_BYTES));
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        let c = match c {
+            '\r' => {
+                chars.next_if_eq(&'\n');
+                '\n'
+            }
+            '\u{2028}' | '\u{2029}' => '\n',
+            '\t' => ' ',
+            c if c != '\n' && c.is_control() => continue,
             c => c,
         };
         if out.len() + c.len_utf8() > MAX_PARA_BYTES {
@@ -588,7 +615,7 @@ impl Script {
         let top_level = (self.settings.revision.sets.len().saturating_sub(1)).min(usize::from(u8::MAX)) as u8;
         let caps = Element::ALL.map(|e| self.upper(e));
         for p in &mut self.paras {
-            let clean = sanitize(&p.text);
+            let clean = sanitize_for(p.element, &p.text);
             if clean != p.text {
                 p.text = clean;
                 p.spans.clear();
@@ -671,7 +698,7 @@ impl Script {
         let pos = self.clamp(pos);
         let caps = self.para(pos.para).is_some_and(|p| self.upper(p.element));
         let p = self.para_mut(pos.para)?;
-        let mut ins = sanitize(text);
+        let mut ins = sanitize_for(p.element, text);
         if caps {
             ins = ins.to_uppercase();
         }
@@ -765,6 +792,9 @@ impl Script {
             st.extend(tail_st);
             let mut t = p.text.get(..a.off).unwrap_or("").to_string();
             t.push_str(&tail);
+            if !p.element.keeps_line_breaks() {
+                t = t.replace('\n', " ");
+            }
             p.set_text_styled(&t, &st, upper);
             if let Some(id) = tail_id {
                 p.id = id;
@@ -795,7 +825,10 @@ impl Script {
         let p = self.para_mut(pos.para)?;
         let mut st = p.styles();
         let tail_st = st.split_off(pos.off.min(st.len()));
-        let tail = p.text.split_off(pos.off);
+        let mut tail = p.text.split_off(pos.off);
+        if !element.keeps_line_breaks() {
+            tail = tail.replace('\n', " ");
+        }
         p.spans = style::compress(&p.text, &st);
         let moved = p.marks_split(pos.off);
         // Splitting at the very start moves the whole text down: its structure points go too.
@@ -820,6 +853,9 @@ impl Script {
         let caps = self.upper(element);
         let p = self.para_mut(para)?;
         p.element = element;
+        if !element.keeps_line_breaks() && p.text.contains('\n') {
+            p.text = p.text.replace('\n', " ");
+        }
         if caps {
             let st = p.styles();
             let t = p.text.clone();

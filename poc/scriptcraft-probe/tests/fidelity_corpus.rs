@@ -57,8 +57,8 @@ macro_rules! fidelity_rows {
                 "# ACT I\n\n= the act\n\nINT. A\n\nHi\n" => "# ACT I\n\n= the act\n\nINT. A\n\nHi\n", ["the act"];
             normalized_multi_line_synopsis_is_joined: Normalized,
                 "INT. A - DAY\n\n= synopsis one\n= two\n\nAction.\n" => "INT. A - DAY\n\n= synopsis one two\n\nAction.\n", ["synopsis one"];
-            semantic_loss_section_line_inside_dialogue_becomes_dialogue_text: SemanticLoss,
-                "INT. A\n\nBOB\nHi\n# SEC\nthere\n" => "INT. A\n\nBOB\nHi # SEC there\n", ["SEC"];
+            lossless_section_line_inside_dialogue_stays_dialogue_text: Lossless,
+                "INT. A\n\nBOB\nHi\n# SEC\nthere\n" => "INT. A\n\nBOB\nHi\n# SEC\nthere\n", ["SEC"];
 
             // Title page.
             lossless_title_page_known_keys: Lossless,
@@ -104,11 +104,11 @@ macro_rules! fidelity_rows {
                 "INT./EXT. CAR - DAY #12A#\n\nI/E BOAT\n\nEST. CITY\n\nINT CAVE\n\n.FORCED #5#\n"
                     => "INT./EXT. CAR - DAY #12A#\n\nI/E BOAT\n\nEST. CITY\n\nINT CAVE\n\n.FORCED #5#\n", ["#12A#", "#5#"];
 
-            // Line structure: the model has no hard line break inside a paragraph.
+            // Line structure: dialogue keeps its hard line breaks (D-016, SC-012a); action still joins.
             semantic_loss_hard_line_breaks_in_action_are_joined: SemanticLoss,
                 "INT. A\n\nline one\nline two\nline three\n" => "INT. A\n\nline one line two line three\n", ["line one"];
-            semantic_loss_hard_line_breaks_in_dialogue_are_joined: SemanticLoss,
-                "INT. A\n\nBOB\n(beat)\nLine one\nline two\n\nNext\n" => "INT. A\n\nBOB\n(beat)\nLine one line two\n\nNext\n", ["Line one"];
+            lossless_hard_line_breaks_in_dialogue_are_kept: Lossless,
+                "INT. A\n\nBOB\n(beat)\nLine one\nline two\n\nNext\n" => "INT. A\n\nBOB\n(beat)\nLine one\nline two\n\nNext\n", ["Line one"];
             semantic_loss_two_space_blank_line_in_dialogue_ends_the_dialogue: SemanticLoss,
                 "INT. A\n\nBOB\nLine one\n  \nline two\n" => "INT. A\n\nBOB\nLine one\n\nline two\n", ["line two"];
             semantic_loss_lowercase_stage_direction_in_cue_turns_dialogue_into_action: SemanticLoss,

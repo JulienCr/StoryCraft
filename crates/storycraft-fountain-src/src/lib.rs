@@ -37,6 +37,12 @@ pub fn expressible_eq(a: &Script, b: &Script) -> bool {
     equal::script_eq(a, b).is_ok()
 }
 
+/// How many verse lines of `script` a Fountain file cannot keep: empty lines, a trailing break, blanks
+/// around a line. A save drops them, so the author must be told (a status, a normalization).
+pub fn verse_blanks_dropped(script: &Script) -> usize {
+    equal::verse_blanks(script)
+}
+
 /// Something about a freshly opened file that the author should know (ADR-002 section 7.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenWarning {

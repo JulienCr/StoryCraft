@@ -1,6 +1,6 @@
 //! Typing: insert, Enter, Tab, Backspace, Delete, with Final Draft-style element flow.
 
-use scriptcraft_doc::{Element, Para, Pos, next_grapheme, prev_grapheme};
+use scriptcraft_doc::{Element, Para, Pos, Style, next_grapheme, prev_grapheme};
 use serde_json::Value;
 
 use super::{delete_selection, sel_result, set_caret};
@@ -14,6 +14,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("text.insert", "Type Text", "Edit", insert).params(r#"{"text": string (newlines start new paragraphs)}"#),
         CommandSpec::new("text.enter", "New Paragraph", "Edit", enter).key("Enter"),
+        CommandSpec::new("text.lineBreak", "Line Break", "Edit", line_break).key("Shift+Enter"),
         CommandSpec::new("text.tab", "Next Element", "Edit", tab).key("Tab"),
         CommandSpec::new("text.shiftTab", "Previous Element", "Edit", back_tab).key("Shift+Tab"),
         CommandSpec::new("text.backspace", "Delete Backward", "Edit", backspace).key("Backspace"),
@@ -124,6 +125,19 @@ fn enter(s: &mut Session, _: &Value) -> CmdResult {
     if tail_empty {
         convert(s, n.para, next)?;
     }
+    sel_result(s)
+}
+
+/// A hard line break at the caret (Shift+Enter), in an element that keeps them (a speech's verse).
+fn line_break(s: &mut Session, _: &Value) -> CmdResult {
+    let start = s.sel.ordered().0;
+    if !s.script.para(start.para).is_some_and(|p| p.element.keeps_line_breaks()) {
+        return sel_result(s);
+    }
+    let at = delete_selection(s);
+    let st = s.pending_style.unwrap_or_else(|| s.script.para(at.para).map_or(Style::PLAIN, |p| p.style_before(at.off)));
+    let after = s.script.insert_styled(at, "\n", st)?;
+    set_caret(s, after);
     sel_result(s)
 }
 

@@ -30,8 +30,9 @@ impl Serialize for SceneId {
 pub struct Fingerprint(String);
 
 impl Fingerprint {
+    /// A hard line break hashes as the space it replaced, so a block stored before verse existed still matches.
     pub fn of(text: &str) -> Self {
-        let d = Sha256::digest(text.as_bytes());
+        let d = if text.contains('\n') { Sha256::digest(text.replace('\n', " ").as_bytes()) } else { Sha256::digest(text.as_bytes()) };
         let mut s = String::with_capacity(3 + 64);
         s.push_str("v1:");
         for b in d {
@@ -255,5 +256,13 @@ mod tests {
         assert!(live.matches(ids(&[]).into_iter()));
         live.insert(BlockId(9));
         assert!(live.matches(ids(&[9]).into_iter()));
+    }
+
+    #[test]
+    fn a_hard_line_break_fingerprints_as_the_space_it_replaced() {
+        let old = Fingerprint::of("Premier vers, second vers.");
+        assert_eq!(Fingerprint::of("Premier vers,\nsecond vers."), old);
+        assert_ne!(Fingerprint::of("Premier vers,second vers."), old);
+        assert_eq!(Fingerprint::of("abc").as_str(), "v1:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 }

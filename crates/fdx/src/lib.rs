@@ -950,3 +950,6 @@ mod compat_tests;
 #[cfg(test)]
 #[path = "v04_tests.rs"]
 mod v04_tests;
+#[cfg(test)]
+#[path = "verse_tests.rs"]
+mod verse_tests;

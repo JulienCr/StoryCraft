@@ -169,7 +169,7 @@ pub fn parse(src: &str) -> Script {
             if line.starts_with('(') && raw.trim_start().ends_with(')') {
                 paras.push(Para::new(Element::Parenthetical, line));
             } else if let Some(last) = paras.last_mut().filter(|p| p.element == Element::Dialogue) {
-                last.text.push(' ');
+                last.text.push('\n');
                 last.text.push_str(line);
             } else {
                 paras.push(Para::new(Element::Dialogue, line));
@@ -541,19 +541,21 @@ pub fn write(s: &Script) -> String {
                     continue;
                 }
                 note_lines(&mut out, p);
-                let line = if p.element == Element::Parenthetical && !(text.starts_with('(') && text.ends_with(')')) {
-                    format!("({text})")
-                } else if p.element == Element::Dialogue && text.starts_with('(') && text.ends_with(')') {
-                    // Would read back as a parenthetical.
-                    format!("{text} ")
+                if p.element == Element::Parenthetical {
+                    let flat = text.replace('\n', " ");
+                    let line = if flat.starts_with('(') && flat.ends_with(')') { flat } else { format!("({flat})") };
+                    out.push_str(&line);
+                    out.push('\n');
                 } else {
-                    text.to_string()
-                };
-                out.push_str(line.trim_end_matches(' '));
-                if line.ends_with(' ') {
-                    out.push(' ');
+                    for line in text.split('\n').map(str::trim).filter(|l| !l.is_empty()) {
+                        out.push_str(line);
+                        // A line that would read back as a parenthetical keeps a trailing space.
+                        if line.starts_with('(') && line.ends_with(')') {
+                            out.push(' ');
+                        }
+                        out.push('\n');
+                    }
                 }
-                out.push('\n');
             }
             Element::SceneHeading => {
                 blank(&mut out);
@@ -599,6 +601,9 @@ pub fn write(s: &Script) -> String {
                 out.push('\n');
             }
             Element::Action | Element::General | Element::Shot | Element::Parenthetical | Element::Dialogue => {
+                // A speech with no cue before it is written as action, which has no hard breaks.
+                let flat = text.split('\n').map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+                let text = flat.as_str();
                 if text.is_empty() {
                     continue;
                 }
@@ -675,3 +680,6 @@ mod element_tests;
 #[cfg(test)]
 #[path = "v04_tests.rs"]
 mod v04_tests;
+#[cfg(test)]
+#[path = "verse_tests.rs"]
+mod verse_tests;

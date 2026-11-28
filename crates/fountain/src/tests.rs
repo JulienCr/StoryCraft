@@ -52,7 +52,7 @@ fn parses_elements() {
             (Element::Action, "Rain streaks the window. MARGO (40s) stirs her coffee."),
             (Element::Character, "MARGO"),
             (Element::Parenthetical, "(quietly)"),
-            (Element::Dialogue, "Not tonight. Not again."),
+            (Element::Dialogue, "Not tonight.\nNot again."),
             (Element::Character, "DEV (O.S.)"),
             (Element::Dialogue, "You said that last time."),
             (Element::Character, "MARGO"),

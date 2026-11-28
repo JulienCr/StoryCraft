@@ -917,7 +917,7 @@ struct PayloadIn {
 }
 
 /// The whole script as JSON, the way the recovery copy of a standalone file keeps it: native data and ids included.
-fn encode_payload(script: &Script) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_payload(script: &Script) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&PayloadOut { version: PAYLOAD_VERSION, script }).map_err(|e| e.to_string())
 }
 
@@ -931,9 +931,14 @@ pub(crate) fn decode_payload(bytes: &[u8]) -> Result<Script, String> {
     Ok(script)
 }
 
+/// The script as an autosave and the file are compared: no ids, and a hard line break is the space
+/// an autosave written before verse existed holds.
 fn without_ids(script: &Script) -> Script {
     let mut s = script.clone();
-    s.paras.iter_mut().for_each(|p| p.id = None);
+    for p in &mut s.paras {
+        p.id = None;
+        p.text = p.text.replace('\n', " ");
+    }
     s
 }
 
@@ -1245,7 +1250,8 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
                 g.pristine = Some(root.join(pristine_rel(&doc_id)));
             }
             s.dirty = false;
-            s.status = format!("Saved {} (project, revision {})", script_path.display(), out.revision);
+            let (verse, verse_status) = crate::fountain_file::verse_report(&s.script);
+            s.status = format!("Saved {} (project, revision {}){verse_status}", script_path.display(), out.revision);
             if let Some(r) = &restoring {
                 return Ok(finish_restore(s, &mut g, r, out.revision));
             }
@@ -1261,6 +1267,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             Ok(json!({
                 "path": script_path.display().to_string(), "revision": out.revision, "written": was_written, "outcome": kind,
                 "rewrittenBlocks": blocks, "pristine": g.pristine.as_ref().map(|c| c.display().to_string()),
+                "verseBlanksDropped": verse.map_or(0, |(_, n)| n),
                 "kept": kept.iter().map(|k| k.display().to_string()).collect::<Vec<_>>(),
             }))
         }

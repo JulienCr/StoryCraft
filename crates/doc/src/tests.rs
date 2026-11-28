@@ -46,7 +46,8 @@ fn hostile_positions_clamp() {
     assert_eq!(s.clamp(Pos::new(1, 2)), Pos::new(1, 1));
     assert_eq!(s.clamp(Pos::new(999, 999)), Pos::new(6, 5));
     s.insert_text(Pos::new(usize::MAX, usize::MAX), "x\n\ty").unwrap();
-    assert_eq!(s.paras[6].text, "Keys.x  y");
+    // The last paragraph is Dialogue, which keeps a line break; the tab is a space.
+    assert_eq!(s.paras[6].text, "Keys.x\n y");
     s.delete_range(Pos::new(usize::MAX, 0), Pos::new(0, usize::MAX));
     let mut e = Script { paras: vec![], ..Script::new() };
     e.normalize().unwrap();
@@ -156,4 +157,26 @@ fn capitals_keep_styles() {
     p.spans = vec![Span { start: 99, end: 2, style: bold() }, Span { start: 1, end: 3, style: bold() }];
     let s = Script::from_paras(vec![p]).unwrap();
     assert_eq!(s.paras[0].spans, vec![Span { start: 1, end: 3, style: bold() }]);
+}
+
+#[test]
+fn only_dialogue_keeps_hard_line_breaks() {
+    let mut s = script();
+    s.insert_text(Pos::new(6, 5), "\r\nTwo").unwrap();
+    assert_eq!(s.paras[6].text, "Keys.\nTwo");
+    s.insert_text(Pos::new(1, 0), "a\nb").unwrap();
+    assert_eq!(s.paras[1].text, "a bRain on the glass.");
+    assert_eq!(Para::new(Element::Dialogue, "a\r\nb\rc\u{2028}d").text, "a\nb\nc\nd");
+    assert_eq!(Para::new(Element::Action, "a\nb").text, "a b");
+    s.set_element(6, Element::Action).unwrap();
+    assert_eq!(s.paras[6].text, "Keys. Two");
+}
+
+#[test]
+fn splitting_a_speech_into_another_element_flattens_the_tail() {
+    let mut s = script();
+    s.paras[6].text = "one\ntwo".into();
+    let at = s.split(Pos::new(6, 1), Element::Action).unwrap();
+    assert_eq!(s.paras[at.para].text, "ne two");
+    assert_eq!(s.paras[6].text, "o");
 }

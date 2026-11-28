@@ -15,14 +15,15 @@ pub const AFFIX_CHARS: usize = 16;
 /// Below this many characters a text is compared for equality only: its bigrams say nothing.
 pub const MIN_SIMILAR_CHARS: u32 = 4;
 
-/// The text as reconciliation compares it: NFC, `\r\n` and `\r` read as `\n`, trailing
-/// whitespace dropped from every line, leading and trailing blank space dropped. Case, inner
+/// The text as reconciliation compares it: NFC, trailing whitespace dropped from every line and
+/// the lines joined by one space (a hard line break is the space it replaced: signatures stored
+/// before verse existed still match), leading and trailing blank space dropped. Case, inner
 /// spaces and punctuation are kept: they are edits.
 pub fn normalize(text: &str) -> String {
     let nfc: String = text.nfc().collect();
     let unix = nfc.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = unix.split('\n').map(str::trim_end).collect();
-    lines.join("\n").trim().to_string()
+    lines.join(" ").trim().to_string()
 }
 
 fn fmix(mut h: u32) -> u32 {
@@ -195,6 +196,14 @@ mod tests {
         assert_eq!(Signature::of("Un\r\ndeux  \r\n").key(), Signature::of("Un\ndeux").key());
         assert_ne!(Signature::of("Un deux").key(), Signature::of("Un  deux").key());
         assert_ne!(Signature::of("Un").key(), Signature::of("UN").key());
+    }
+
+    #[test]
+    fn a_hard_line_break_reads_as_the_space_it_replaced() {
+        let joined = "Premier vers, second vers.";
+        assert_eq!(Signature::of("Premier vers,\nsecond vers.").encode(), Signature::of(joined).encode());
+        assert_eq!(Signature::of("Premier vers,  \r\nsecond vers.\n").encode(), Signature::of(joined).encode());
+        assert_ne!(Signature::of("Premier vers,second vers.").key(), Signature::of(joined).key());
     }
 
     #[test]

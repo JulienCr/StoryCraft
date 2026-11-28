@@ -641,6 +641,18 @@ fn normalization_name(k: NormalizationKind) -> &'static str {
         NormalizationKind::HardLinesJoined => "hardLinesJoined",
         NormalizationKind::InlineNotesMoved => "inlineNotesMoved",
         NormalizationKind::PageBreaksDropped => "pageBreaksDropped",
+        NormalizationKind::VerseBlanksDropped => "verseBlanksDropped",
+    }
+}
+
+/// What a save leaves out of the speeches' verse: `(kind, count)` for the result, and the status suffix.
+pub(crate) fn verse_report(script: &Script) -> (Option<(NormalizationKind, usize)>, String) {
+    match storycraft_fountain_src::verse_blanks_dropped(script) {
+        0 => (None, String::new()),
+        n => (
+            Some((NormalizationKind::VerseBlanksDropped, n)),
+            format!("; {} with empty lines or indentation in a speech: Fountain does not keep them", plural(n, "verse line", "verse lines")),
+        ),
     }
 }
 
@@ -727,12 +739,17 @@ pub(crate) fn save(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
         (Plan::Skip, Some(src)) => skip_unless_gone_or_changed(src, &target),
         (plan, _) => plan,
     };
-    let Plan::Write { bytes, encoding, kind, blocks, normalizations, pristine } = plan else {
+    let (verse, verse_status) = verse_report(&s.script);
+    let Plan::Write { bytes, encoding, kind, blocks, mut normalizations, pristine } = plan else {
         s.dirty = false;
-        s.status = format!("Saved {} (Fountain), the file is unchanged", target.display());
+        s.status = format!("Saved {} (Fountain), the file is unchanged{verse_status}", target.display());
         s.path = Some(target.clone());
-        return Ok(json!({"path": target.display().to_string(), "format": "Fountain", "written": false, "outcome": "unchanged"}));
+        let norm: Vec<Value> = verse.iter().map(|(k, n)| json!({"kind": normalization_name(*k), "count": n})).collect();
+        return Ok(
+            json!({"path": target.display().to_string(), "format": "Fountain", "written": false, "outcome": "unchanged", "normalizations": norm}),
+        );
     };
+    normalizations.extend(verse);
     let store = pristine_store(s, &target);
     let mut kept = Vec::new();
     let mut original_copy = None;
@@ -757,7 +774,8 @@ pub(crate) fn save(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     s.status = match kind {
         "patch" if blocks > 0 => format!("Saved {} (Fountain, {})", target.display(), plural(blocks, "block rewritten", "blocks rewritten")),
         _ => format!("Saved {} (Fountain)", target.display()),
-    } + &kept_suffix(&kept);
+    } + &verse_status
+        + &kept_suffix(&kept);
     Ok(json!({
         "path": target.display().to_string(), "format": "Fountain", "written": true, "outcome": kind, "rewrittenBlocks": blocks,
         "normalizations": normalizations.iter().map(|(k, n)| json!({"kind": normalization_name(*k), "count": n})).collect::<Vec<_>>(),

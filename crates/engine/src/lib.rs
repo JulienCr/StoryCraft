@@ -193,7 +193,11 @@ mod tests_identity_prop;
 mod tests_import;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_project;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_project_verse;
 #[cfg(test)]
 mod tests_structure;
 #[cfg(test)]
 mod tests_typing;
+#[cfg(test)]
+mod tests_verse;

@@ -259,6 +259,7 @@ pub fn key_command(app: &mut ScriptApp, key: Key, m: Modifiers) {
     let mac = cfg!(target_os = "macos");
     let plain = !m.command && !m.alt;
     let (id, params) = match key {
+        Key::Enter if m.shift && !m.command => ("text.lineBreak", json!({})),
         Key::Enter if !m.command => ("text.enter", json!({})),
         Key::Tab if m.shift => ("text.shiftTab", json!({})),
         Key::Tab => ("text.tab", json!({})),
@@ -740,5 +741,21 @@ mod emoji_tests {
         let six = "\u{1F600}".repeat(6) + " x";
         let xs = text_x(&six, 1.0);
         assert_eq!(xs.iter().find(|(t, _)| t == " x").map(|(_, x)| *x), Some(10.0 + 6.0 * CHAR_W));
+    }
+}
+
+#[cfg(test)]
+mod verse_selection_tests {
+    use super::*;
+    use scriptcraft_doc::{Para, Script};
+
+    #[test]
+    fn a_selection_across_hard_lines_of_one_speech_highlights_each_row() {
+        let text = "un vers\ndeux vers\ntrois";
+        let s = Script::from_paras(vec![Para::new(Element::Character, "A"), Para::new(Element::Dialogue, text)]).unwrap();
+        let l = scriptcraft_layout::layout(&s);
+        let (a, b) = (Pos::new(1, 3), Pos::new(1, text.len() - 2));
+        let cols: Vec<Option<(usize, usize)>> = l.body().filter(|(_, ln)| ln.para == Some(1)).map(|(_, ln)| selected_cols(ln, a, b)).collect();
+        assert_eq!(cols, vec![Some((3, 7)), Some((0, 9)), Some((0, 3))]);
     }
 }

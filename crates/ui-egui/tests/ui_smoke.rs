@@ -121,6 +121,40 @@ fn enter_in_an_empty_paragraph_shows_the_element_list() {
 }
 
 #[test]
+fn shift_enter_in_a_speech_is_a_hard_line_break_not_a_new_paragraph() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut app = ScriptApp::new(Session::new(Default::default())).with_control(rx);
+    app.dialogs = false;
+    let mut h = harness(app);
+    step(&mut h, 4);
+    let send = |m: &str, p: serde_json::Value| {
+        let (req, _reply) = ControlRequest::new(m, p);
+        tx.send(req).unwrap();
+    };
+    for (m, p) in [
+        ("ui.text", json!({"text": "int. salon - nuit"})),
+        ("ui.key", json!({"key": "Enter"})),
+        ("ui.key", json!({"key": "Tab"})),
+        ("ui.text", json!({"text": "clara"})),
+        ("ui.key", json!({"key": "Enter"})),
+        ("ui.text", json!({"text": "Premier vers,"})),
+        ("ui.key", json!({"key": "Enter", "shift": true})),
+        ("ui.text", json!({"text": "second vers."})),
+    ] {
+        send(m, p);
+        step(&mut h, 3);
+    }
+    let s = &h.state().session.script;
+    assert_eq!(s.paras.len(), 3);
+    assert_eq!(s.paras[2].text, "Premier vers,\nsecond vers.");
+    send("ui.key", json!({"key": "Z", "cmd": true}));
+    step(&mut h, 3);
+    send("ui.key", json!({"key": "Z", "cmd": true}));
+    step(&mut h, 3);
+    assert!(!h.state().session.script.paras[2].text.contains('\n'));
+}
+
+#[test]
 fn autosave_backups_and_recent_files() {
     use scriptcraft_ui_egui::persist;
     let dir = std::env::temp_dir().join(format!("scriptcraft-ui-state-{}", std::process::id()));
