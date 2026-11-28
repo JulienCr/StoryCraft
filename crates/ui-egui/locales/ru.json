@@ -765,5 +765,17 @@
   "Include the cast page": "Добавить страницу действующих лиц",
   "Highlight a role (actor's script)": "Выделить роль (текст для актёра)",
   "No highlight": "Без выделения",
-  "a theatre layout": "театральное оформление"
+  "a theatre layout": "театральное оформление",
+  "Act and Scene Ribbon": "Лента актов и сцен",
+  "Cast Column": "Колонка состава",
+  "Who Is on Stage?": "Кто на сцене?",
+  "Before the first act": "До первого акта",
+  "CAST": "СОСТАВ",
+  "Hide this view": "Скрыть этот вид",
+  "No speaking role yet.": "Говорящих ролей пока нет.",
+  "{n} speech": "{n} реплика",
+  "{n} speeches": "Реплик: {n}",
+  "Scenes {list}": "Сцены {list}",
+  "Does not speak here": "Здесь молчит",
+  "No scenes yet: add a scene heading.": "Сцен пока нет: добавьте заголовок сцены."
 }

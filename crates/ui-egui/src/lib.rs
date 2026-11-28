@@ -33,6 +33,7 @@ pub mod shell;
 pub mod speech;
 pub mod split;
 pub mod storymap;
+pub mod theatre_ui;
 pub mod theme;
 
 use std::sync::mpsc::Receiver;
@@ -97,6 +98,9 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.view.reports", "Reports", "View", "Mod+Alt+3"),
     ("ui.view.outline", "Outline", "View", "Mod+Alt+5"),
     ("ui.toggleStoryMap", "Story Map", "View", "Mod+Alt+M"),
+    ("ui.theatre.ribbon", "Act and Scene Ribbon", "View", ""),
+    ("ui.theatre.cast", "Cast Column", "View", ""),
+    ("ui.theatre.stage", "Who Is on Stage?", "View", ""),
     ("ui.toggleNavigator", "Navigator", "View", "Mod+Alt+N"),
     ("ui.toggleInspector", "Inspector", "View", "Mod+Alt+I"),
     ("ui.distractionFree", "Distraction-Free Mode", "View", "Mod+Alt+F"),
@@ -261,6 +265,8 @@ pub struct ScriptApp {
     pub run_log: Option<Vec<(String, Value)>>,
     /// The links-to-check window (SC-005b).
     pub links_ui: links_ui::State,
+    /// The theatre views of a play (SC-012c).
+    pub theatre_ui: theatre_ui::State,
     /// The story bible screens (SC-013b).
     pub bible_ui: bible_ui::State,
     /// The scene sheet of the Inspector (SC-014).
@@ -350,6 +356,7 @@ impl ScriptApp {
             #[cfg(feature = "test-hooks")]
             run_log: None,
             links_ui: links_ui::State::default(),
+            theatre_ui: theatre_ui::State::default(),
             bible_ui: bible_ui::State::default(),
             scene_sheet: scene_sheet::State::default(),
             ai: ai_ui::State::default(),
@@ -755,6 +762,7 @@ impl ScriptApp {
             "ui.view.beats" => split::set_view(self, View::BeatBoard),
             "ui.view.outline" => split::set_view(self, View::Outline),
             "ui.toggleStoryMap" => self.story_map = p.get("on").and_then(Value::as_bool).unwrap_or(!self.story_map),
+            "ui.theatre.ribbon" | "ui.theatre.cast" | "ui.theatre.stage" => theatre_ui::toggle(self, id, p)?,
             "ui.split" => {
                 let mode = match p.get("mode").and_then(Value::as_str) {
                     Some(m) => {
@@ -974,7 +982,7 @@ impl ScriptApp {
             other => return Err(CmdError::Unknown(other.to_string())),
         }
         Ok(
-            json!({"view": self.view.id(), "split": self.split.mode.id(), "second": self.split.second.id(), "focusPane": self.split.focus, "dark": self.dark, "zoom": self.canvas.zoom, "navigator": self.navigator, "inspector": self.inspector, "mode": shell::mode(self).id(), "showTags": self.show_tags, "alternates": self.alt_window, "language": self.prefs.appearance.language}),
+            json!({"view": self.view.id(), "split": self.split.mode.id(), "second": self.split.second.id(), "focusPane": self.split.focus, "dark": self.dark, "zoom": self.canvas.zoom, "navigator": self.navigator, "inspector": self.inspector, "mode": shell::mode(self).id(), "showTags": self.show_tags, "alternates": self.alt_window, "language": self.prefs.appearance.language, "theatre": theatre_ui::report(self)}),
         )
     }
 
@@ -1065,7 +1073,10 @@ impl ScriptApp {
         let mut v = self.session.registry.describe(Some(&self.session));
         if let Some(a) = v.as_array_mut() {
             for (id, label, location, key) in UI_COMMANDS {
-                a.push(json!({"id": id, "label": label, "location": location, "shortcut": key, "params": "{}", "mutates": false, "enabled": true}));
+                let enabled = !theatre_ui::is_toggle(id) || theatre_ui::available(self);
+                a.push(
+                    json!({"id": id, "label": label, "location": location, "shortcut": key, "params": "{}", "mutates": false, "enabled": enabled}),
+                );
             }
         }
         v
@@ -1217,7 +1228,7 @@ impl ScriptApp {
         let t = self.tokens();
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.desk)).show(ui, |ui| match self.placeholder {
             Some(m) => shell::placeholder(self, ui, m),
-            None => split::central(self, ui),
+            None => theatre_ui::central(self, ui),
         });
         self.dialog_buttons.clear();
         chrome::dialogs(self, &ctx);

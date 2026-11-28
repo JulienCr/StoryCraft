@@ -765,5 +765,17 @@
   "Include the cast page": "Include the cast page",
   "Highlight a role (actor's script)": "Highlight a role (actor's script)",
   "No highlight": "No highlight",
-  "a theatre layout": "a theatre layout"
+  "a theatre layout": "a theatre layout",
+  "Act and Scene Ribbon": "Act and Scene Ribbon",
+  "Cast Column": "Cast Column",
+  "Who Is on Stage?": "Who Is on Stage?",
+  "Before the first act": "Before the first act",
+  "CAST": "CAST",
+  "Hide this view": "Hide this view",
+  "No speaking role yet.": "No speaking role yet.",
+  "{n} speech": "{n} speech",
+  "{n} speeches": "{n} speeches",
+  "Scenes {list}": "Scenes {list}",
+  "Does not speak here": "Does not speak here",
+  "No scenes yet: add a scene heading.": "No scenes yet: add a scene heading."
 }

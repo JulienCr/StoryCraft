@@ -78,6 +78,7 @@ pub(crate) fn project_enabled(app: &ScriptApp, id: &str) -> bool {
         "ui.openProject" => !collab,
         "ui.createProject" => !open && !collab,
         "ui.closeProject" => open,
+        id if crate::theatre_ui::is_toggle(id) => crate::theatre_ui::available(app),
         _ => true,
     }
 }
@@ -205,6 +206,12 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 check(app, ui, "Outline", v == View::Outline, "ui.view.outline", json!({}));
                 check(app, ui, "Beat Board", v == View::BeatBoard, "ui.view.beats", json!({}));
                 check(app, ui, "Story Map", app.story_map, "ui.toggleStoryMap", json!({}));
+                if crate::theatre_ui::available(app) {
+                    let on = crate::theatre_ui::wanted(app);
+                    check(app, ui, "Act and Scene Ribbon", on.ribbon, "ui.theatre.ribbon", json!({}));
+                    check(app, ui, "Cast Column", on.cast, "ui.theatre.cast", json!({}));
+                    check(app, ui, "Who Is on Stage?", on.stage, "ui.theatre.stage", json!({}));
+                }
                 ui.menu_button(lang.text("Add Structure Point"), |ui| {
                     for k in scriptcraft_doc::StructureKind::ALL {
                         if ui.button(format!("{} Before This Scene", k.label())).clicked() {

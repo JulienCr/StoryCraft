@@ -116,6 +116,10 @@ pub struct Layout {
     /// Active tab: navigator 0 scenes, 1 characters, 2 notes, 3 bookmarks; inspector 0 scene, 1 character, 2 notes, 3 AI.
     pub navigator_tab: u8,
     pub inspector_tab: u8,
+    /// The theatre views of a play: the act and scene ribbon, the cast column, who is on stage.
+    pub theatre_ribbon: bool,
+    pub theatre_cast: bool,
+    pub theatre_stage: bool,
 }
 
 /// Width limits of the side panels, in points.
@@ -123,7 +127,17 @@ pub const PANEL_WIDTH: std::ops::RangeInclusive<f64> = 180.0..=520.0;
 
 impl Default for Layout {
     fn default() -> Self {
-        Layout { navigator_open: true, inspector_open: true, navigator_width: 240.0, inspector_width: 290.0, navigator_tab: 0, inspector_tab: 0 }
+        Layout {
+            navigator_open: true,
+            inspector_open: true,
+            navigator_width: 240.0,
+            inspector_width: 290.0,
+            navigator_tab: 0,
+            inspector_tab: 0,
+            theatre_ribbon: true,
+            theatre_cast: true,
+            theatre_stage: false,
+        }
     }
 }
 
