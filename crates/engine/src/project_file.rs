@@ -27,6 +27,25 @@ use crate::fountain_file::{Mode, Pending, Plan, SaveOpts, Source, Stop, failed, 
 use crate::fountain_file::{open_result, refresh_source, requested_encoding, same_path, warnings_status};
 use crate::{CmdError, CmdResult, Session, SideEffect, p};
 
+/// Author side table of per-document settings: the row id is the doc id, the value `{"spellLang": "en"}`.
+pub const T_DOC_SETTINGS: &str = "doc_settings";
+
+/// The `doc_settings` row that `script` calls for (none when it keeps the defaults).
+fn settings_row(script: &Script) -> Option<Value> {
+    (!script.settings.spell_lang.is_empty()).then(|| json!({"spellLang": script.settings.spell_lang}))
+}
+
+/// The spelling language a `doc_settings` row holds ("" when none or unsupported).
+fn stored_spell_lang(row: Option<Value>) -> String {
+    let lang = row.as_ref().and_then(|r| r.get("spellLang")).and_then(Value::as_str).unwrap_or("");
+    crate::cmd::spell::normalize_lang(lang).unwrap_or("").to_string()
+}
+
+/// What a `.fountain` file cannot keep of `script`; the project stores the spelling language itself.
+fn project_native(script: &Script) -> NativeFields {
+    NativeFields { spell_lang: false, ..native_fields(script) }
+}
+
 /// Seconds between two rotating copies of the previous text (ADR-003 section 13).
 const BACKUP_EVERY: Duration = Duration::from_secs(600);
 /// Identity events handed to one save.
@@ -103,6 +122,13 @@ impl Inner {
             Some(r) => Ok(r.cur.clone()),
             None => self.project.side_row(table, id).map_err(|e| e.to_string()),
         }
+    }
+
+    /// The patch that brings the stored `doc_settings` row to what `script` holds, if they differ.
+    fn settings_patch(&self, script: &Script) -> Option<SidePatch> {
+        let expect = self.current(T_DOC_SETTINGS, &self.doc_id).ok().flatten();
+        let value = settings_row(script);
+        (expect != value).then(|| SidePatch { table: T_DOC_SETTINGS.into(), id: self.doc_id.clone(), expect, value })
     }
 
     /// Compare-and-set `patches` against the live values, all or nothing.
@@ -625,7 +651,7 @@ fn offer_for(f: FoundAutosave, bytes: &[u8], opened: &Script, notes: &mut Vec<St
         stale: f.stale,
         bytes: bytes_len,
         patches,
-        native: script.as_ref().map(|sc| native_fields(sc)).unwrap_or_default(),
+        native: script.as_ref().map(|sc| project_native(sc)).unwrap_or_default(),
         script,
         found: Arc::new(f),
     })
@@ -690,7 +716,8 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
     let (bytes, doc) = read_disk(s, &path, v)?;
     let state = project.doc_state(&info.doc_id).map_err(failed)?;
     let opened = stamped(&project, &info.doc_id, &doc, &state.rows, changed_outside, previous.as_deref(), &mut notes);
-    let review::Opened { script, stamp, review, found, retire, settled, .. } = opened;
+    let review::Opened { mut script, stamp, review, found, retire, settled, .. } = opened;
+    script.settings.spell_lang = stored_spell_lang(project.side_row(T_DOC_SETTINGS, &info.doc_id).ok().flatten());
     review::record(&mut project, &info.doc_id, state.revision, &found, &mut notes);
     if let Some(dir) = &s.autosave_dir {
         project.set_autosave_dir(dir);
@@ -748,7 +775,7 @@ pub(crate) fn declare_identity_tables(project: &mut Project, notes: &mut Vec<Str
     if project.is_read_only() {
         return;
     }
-    for (table, class) in [(T_CORRESPONDENCE, SideClass::Author), (T_REVIEW, SideClass::Machine)] {
+    for (table, class) in [(T_CORRESPONDENCE, SideClass::Author), (T_REVIEW, SideClass::Machine), (T_DOC_SETTINGS, SideClass::Author)] {
         if let Err(e) = project.declare_side_table(table, class) {
             notes.push(format!("The table {table} could not be declared: {e}"));
         }
@@ -788,7 +815,9 @@ pub(crate) fn create(s: &mut Session, v: &Value) -> CmdResult {
         let read = readback(&bytes, &[encoding], &s.script);
         let built = build_rows(s, &project, &doc_id, 0, false, &read, &ReviewPlan::default())?;
         let upto = built.events_upto;
-        let req = SaveRequest::new(bytes.clone(), built.rows.clone());
+        let settings =
+            settings_row(&s.script).map(|value| SidePatch { table: T_DOC_SETTINGS.into(), id: doc_id.clone(), expect: None, value: Some(value) });
+        let req = SaveRequest::new(bytes.clone(), built.rows.clone()).with_patches(settings.into_iter().collect());
         let out = project.save(&doc_id, 0, &req, &SaveOptions::default()).map_err(failed)?;
         Ok((out.revision, built.rows, upto))
     })();
@@ -911,7 +940,7 @@ fn keep_session_edits(s: &Session, g: &Inner) -> Result<(Option<String>, Option<
     {
         let text = any_bytes(&src.doc, &s.script);
         let text_moved = g.journaled.as_ref().is_none_or(|j| j.bytes != text);
-        let native = !native_fields(&s.script).is_empty();
+        let native = !project_native(&s.script).is_empty();
         let stem = g.root.join("backups/diverged").join(&g.doc_id).join(format!("session-{:013x}", now_ms()));
         if text_moved {
             session_text = Some(keep_copy(&stem.with_extension("fountain"), &text)?);
@@ -986,7 +1015,8 @@ fn reload_from_file(
     notes: &mut Vec<String>,
 ) -> Stamp {
     let (rev, opened) = (state.revision, stamped(&g.project, &g.doc_id, &doc, &state.rows, true, previous, notes));
-    let review::Opened { script, stamp, review, found, retire, settled, .. } = opened;
+    let review::Opened { mut script, stamp, review, found, retire, settled, .. } = opened;
+    script.settings.spell_lang = stored_spell_lang(g.current(T_DOC_SETTINGS, &g.doc_id).ok().flatten());
     review::record(&mut g.project, &g.doc_id.clone(), rev, &found, notes);
     (g.review, g.retire, g.settled) = (review, retire, settled);
     s.reset_script(script);
@@ -1130,7 +1160,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
         let a = g.project.accept_external(&doc_id, true).map_err(failed)?;
         kept.extend(a.adopted_copy);
     }
-    let native = native_fields(&s.script);
+    let native = project_native(&s.script);
     if restoring.is_none() && !native.is_empty() && !opts.allow_native {
         return Err(pend(s, Pending::NativeFields { path: script_path, native }));
     }
@@ -1162,6 +1192,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
     };
     let mut patches = g.pending();
     patches.extend(g.stale_answers());
+    patches.extend(g.settings_patch(&s.script));
     let req = SaveRequest::new(bytes.clone(), rows).with_patches(patches.clone());
     let backup_before = g.last_backup.is_none_or(|t| t.elapsed() >= BACKUP_EVERY);
     let base = g.revision;

@@ -17,7 +17,7 @@ pub const BOLD_ITALIC: &[u8] = include_bytes!("../fonts/CourierBadi-BoldItalic.t
 pub const EMOJI: &[u8] = include_bytes!("../fonts/NotoEmoji-Subset.ttf");
 /// Licence text of the emoji fallback font.
 pub const EMOJI_LICENSE: &str = include_str!("../fonts/OFL-NotoEmoji.txt");
-/// Source Serif 4 SemiBold (wght 600, opsz 20, Basic Latin and Latin-1): the wordmark's face only. SIL OFL 1.1.
+/// Source Serif 4 SemiBold, renamed (wght 600, opsz 20, Basic Latin and Latin-1): the wordmark's face only. SIL OFL 1.1.
 pub const WORDMARK: &[u8] = include_bytes!("../fonts/SourceSerif4-SemiBold-Subset.ttf");
 /// Licence text of the wordmark font.
 pub const WORDMARK_LICENSE: &str = include_str!("../fonts/OFL-SourceSerif4.txt");
@@ -130,6 +130,13 @@ mod tests {
             assert!(face.glyph_index(c).is_some(), "U+{code:04X} is missing");
         }
         assert!(super::WORDMARK_LICENSE.contains("SIL Open Font License"));
+        // OFL: a modified version must not carry the Reserved Font Name "Source" in its names.
+        for name in face.names() {
+            if matches!(name.name_id, 1 | 3 | 4 | 6 | 16) {
+                let text = name.to_string().unwrap_or_default();
+                assert!(!text.contains("Source"), "name {}: {text}", name.name_id);
+            }
+        }
     }
 
     #[test]

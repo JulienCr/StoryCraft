@@ -247,7 +247,14 @@ fn files_round_trip() {
     let mut s = Session::sample();
     for ext in ["fountain", "fdx"] {
         let p = dir.join(format!("night.{ext}"));
-        run(&mut s, "file.saveAs", json!({"path": p.to_str().unwrap()}));
+        if ext == "fountain" {
+            // The sample is English, which a .fountain cannot record: the save says so first.
+            assert!(s.run("file.saveAs", &json!({"path": p.to_str().unwrap()})).is_err());
+            assert!(matches!(&s.pending, Some(crate::fountain_file::Pending::NativeFields { native, .. }) if native.spell_lang));
+            run(&mut s, "file.saveAs", json!({"path": p.to_str().unwrap(), "allowNative": true}));
+        } else {
+            run(&mut s, "file.saveAs", json!({"path": p.to_str().unwrap()}));
+        }
         assert!(!s.dirty);
         let mut t = Session::new(scriptcraft_doc::Script::new());
         run(&mut t, "file.open", json!({"path": p.to_str().unwrap()}));

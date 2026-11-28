@@ -56,3 +56,17 @@ fn field_title_pages_resolve_fountain_underscores() {
     assert_eq!(find("ref 12").spans[0].end, 3);
     assert_eq!(find("May").spans[0].end, 3);
 }
+
+#[test]
+fn a_wrapped_underlined_title_keeps_each_row_its_own_span() {
+    let mut s = Script::from_paras(vec![Para::new(Element::Action, "A.")]).unwrap();
+    let words = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima";
+    s.title.title = format!("_{words}_");
+    let l = layout(&s);
+    let rows: Vec<&Line> = l.pages[0].lines.iter().filter(|x| x.kind == LineKind::Title).collect();
+    assert!(rows.len() >= 2, "the title wraps");
+    let underline = Style { underline: true, ..Style::PLAIN };
+    for r in &rows {
+        assert_eq!(r.spans, vec![scriptcraft_doc::Span { start: 0, end: r.text.len(), style: underline }], "row `{}`", r.text);
+    }
+}

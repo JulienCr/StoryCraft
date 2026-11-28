@@ -114,6 +114,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.bookmarks", "Show Bookmarks", "Edit", ""),
     ("ui.find", "Find…", "Edit", "Mod+F"),
     ("ui.toggleSpelling", "Check Spelling as You Type", "Tools", ""),
+    ("ui.spellDefault", "Default Spelling Language", "Tools", ""),
     ("ui.toggleEnterPicker", "Element List on Enter in an Empty Paragraph", "Format", ""),
     ("ui.titlePage", "Title Page…", "Document", ""),
     ("ui.pageSetup", "Page Setup…", "Document", ""),
@@ -806,6 +807,10 @@ impl ScriptApp {
                 self.prefs.appearance.theme = if self.dark { persist::Theme::Dark } else { persist::Theme::Light };
             }
             "ui.toggleSpelling" => self.spelling = !self.spelling,
+            "ui.spellDefault" => {
+                let code = p.get("lang").and_then(Value::as_str).and_then(scriptcraft_engine::cmd::spell::normalize_lang);
+                self.prefs.editing.spell_lang = code.ok_or_else(|| CmdError::Params("`lang` must be \"fr\" or \"en\"".into()))?.into();
+            }
             "ui.toggleEnterPicker" => self.enter_picker = !self.enter_picker,
             "ui.theme.dark" => {
                 self.dark = true;

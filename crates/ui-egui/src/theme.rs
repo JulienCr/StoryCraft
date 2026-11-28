@@ -166,7 +166,7 @@ mod wordmark_tests {
     }
 
     #[test]
-    fn the_top_bar_wordmark_is_set_in_source_serif() {
+    fn the_wordmark_family_measures_differently_from_courier() {
         let ctx = egui::Context::default();
         let mut app = crate::ScriptApp::new(scriptcraft_engine::Session::new(Default::default()));
         app.install_fonts(&ctx);

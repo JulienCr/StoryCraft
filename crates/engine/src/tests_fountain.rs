@@ -435,6 +435,7 @@ fn a_new_script_saves_normalized_then_patches() {
     let mut s = d.session();
     run(&mut s, "file.sample", json!({}));
     let target = d.0.join("sample.fountain");
+    s.app_spell_lang = "en".into();
     let r = run(&mut s, "file.saveAs", json!({"path": path_str(&target)}));
     assert_eq!(r["outcome"], "new");
     assert!(r["report"].is_object());
@@ -763,4 +764,20 @@ fn a_file_touched_without_change_in_the_window_does_not_block_the_save() {
     assert!(fs::read_to_string(&p).unwrap().contains("Not yet. Soon."));
     assert!(!s.dirty);
     no_temp_left(&d);
+}
+
+#[test]
+fn a_fountain_save_lists_a_spelling_language_that_differs_from_the_application_default() {
+    let d = Dir::new();
+    let target = d.0.join("lang.fountain");
+    let mut s = Session::new(crate::sample::script());
+    s.pristine_dir = Some(d.pristine());
+    s.app_spell_lang = "fr".into();
+    let e = s.run("file.saveAs", &json!({"path": path_str(&target)})).unwrap_err();
+    assert!(matches!(pending(&s), Pending::NativeFields { native, .. } if native.spell_lang), "{e}");
+    assert!(crate::fountain_file::native_summary(&storycraft_fountain_src::native_fields(&s.script)).contains("spelling language"));
+    assert!(!target.exists());
+    s.app_spell_lang = "en".into();
+    run(&mut s, "file.saveAs", json!({"path": path_str(&target)}));
+    assert!(target.exists(), "a language equal to the application default is no loss");
 }

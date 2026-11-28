@@ -111,3 +111,65 @@ fn a_new_script_clears_the_previous_opened_message() {
     h.state_mut().execute("file.new", json!({})).unwrap();
     assert_eq!(h.state().status_message(), None);
 }
+
+fn click_path(h: &mut egui_kittest::Harness<'static, ScriptApp>, path: &[&str]) {
+    for label in path {
+        h.get_by_label_contains(label).click();
+        step(h, 3);
+    }
+}
+
+fn value_of(h: &egui_kittest::Harness<'static, ScriptApp>, text: &str) -> bool {
+    h.root().children_recursive().any(|n| n.accesskit_node().value().is_some_and(|v| v == text))
+}
+
+#[test]
+fn the_tools_menu_sets_the_application_default_language() {
+    let mut h = harness(english_app());
+    step(&mut h, 3);
+    assert_eq!(h.state().prefs.editing.spell_lang, "fr");
+    click_path(&mut h, &["Tools", "Default Spelling Language", "English"]);
+    assert_eq!(h.state().prefs.editing.spell_lang, "en");
+    assert_eq!(h.state().session.app_spell_lang, "en", "the engine follows the preference");
+    assert_eq!(h.state().session.script.settings.spell_lang, "", "the document is untouched");
+}
+
+#[test]
+fn follow_the_default_clears_the_document_language() {
+    let mut h = harness(english_app());
+    step(&mut h, 3);
+    h.state_mut().execute("spell.setLanguage", json!({"lang": "en"})).unwrap();
+    step(&mut h, 3);
+    click_path(&mut h, &["Document", "Spelling Language", "Follow the Default"]);
+    assert_eq!(h.state().session.script.settings.spell_lang, "");
+}
+
+#[test]
+fn the_status_bar_word_count_agrees_in_number() {
+    let mut h = harness(english_app());
+    step(&mut h, 3);
+    h.state_mut().execute("file.load", json!({"name": "one.fountain", "text": "Hello"})).unwrap();
+    step(&mut h, 3);
+    assert!(value_of(&h, "1 word"), "one word is singular");
+    h.state_mut().execute("file.load", json!({"name": "two.fountain", "text": "Hello there"})).unwrap();
+    step(&mut h, 3);
+    assert!(value_of(&h, "2 words"));
+    h.state_mut().prefs.appearance.language = Language::French;
+    h.state_mut().execute("file.load", json!({"name": "one.fountain", "text": "Bonjour"})).unwrap();
+    step(&mut h, 3);
+    assert!(value_of(&h, "1 mot"));
+}
+
+#[test]
+fn the_top_bar_wordmark_label_is_drawn_in_the_serif_face() {
+    let mut h = harness(english_app());
+    step(&mut h, 3);
+    let width = h
+        .root()
+        .children_recursive()
+        .filter(|n| n.accesskit_node().value().is_some_and(|v| v == "StoryCraft"))
+        .map(|n| n.rect().width())
+        .fold(0.0_f32, f32::max);
+    let courier = 10.0 * 0.6 * 19.0;
+    assert!(width > 60.0 && width < courier * 0.9, "wordmark label is {width} wide; set in Courier it would be about {courier}");
+}

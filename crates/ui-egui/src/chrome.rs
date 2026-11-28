@@ -307,16 +307,24 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 check(app, ui, "Print Title Page", st.title_page, "settings.set", json!({"titlePage": !st.title_page}));
                 ui.separator();
                 ui.menu_button(lang.text("Spelling Language"), |ui| {
-                    let current = scriptcraft_engine::cmd::spell::language(&app.session);
+                    let own = app.session.script.settings.spell_lang.clone();
                     for (code, name) in [("fr", "Français"), ("en", "English")] {
-                        check(app, ui, name, current == code, "spell.setLanguage", json!({"lang": code}));
+                        check(app, ui, name, own == code, "spell.setLanguage", json!({"lang": code}));
                     }
+                    ui.separator();
+                    check(app, ui, "Follow the Default", own.is_empty(), "spell.setLanguage", json!({"lang": "default"}));
                 });
             });
             ui.menu_button(lang.text("Production"), |ui| production_menu(app, ui));
             ui.menu_button(lang.text("Tools"), |ui| {
                 item(app, ui, "Next Misspelling", "spell.next", "Mod+;");
                 check(app, ui, "Check Spelling as You Type", app.spelling, "ui.toggleSpelling", json!({}));
+                ui.menu_button(lang.text("Default Spelling Language"), |ui| {
+                    let default = app.prefs.editing.spell_lang.clone();
+                    for (code, name) in [("fr", "Français"), ("en", "English")] {
+                        check(app, ui, name, default == code, "ui.spellDefault", json!({"lang": code}));
+                    }
+                });
                 ui.label(egui::RichText::new(lang.text("Spelling follows the script's language; Russian words are skipped.")).small().weak());
                 crate::annotations::tools_menu(app, ui);
                 ui.separator();

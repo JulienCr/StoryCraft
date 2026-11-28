@@ -28,6 +28,11 @@ pub fn normalize_lang(code: &str) -> Option<&'static str> {
     LANGUAGES.into_iter().find(|l| l.eq_ignore_ascii_case(base))
 }
 
+/// The application's spell-check language: its default when valid, else French.
+pub fn app_language(s: &Session) -> &'static str {
+    normalize_lang(&s.app_spell_lang).unwrap_or(DEFAULT_LANG)
+}
+
 /// The session's spell-check language: the script's setting, else the application default, else French.
 pub fn language(s: &Session) -> &'static str {
     [&s.script.settings.spell_lang, &s.app_spell_lang].into_iter().find_map(|c| normalize_lang(c)).unwrap_or(DEFAULT_LANG)

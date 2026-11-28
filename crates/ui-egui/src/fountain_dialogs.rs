@@ -78,6 +78,11 @@ pub(crate) fn export(app: &mut ScriptApp, path: String) -> Result<Value, CmdErro
     app.session.run("file.exportFountain", &json!({"path": path}))
 }
 
+/// A `native_summary` with the spelling language named in the window's language.
+pub(crate) fn native_list(lang: crate::i18n::Language, summary: String) -> String {
+    summary.replace(scriptcraft_engine::fountain_file::SPELL_LANG_LOSS, lang.text(scriptcraft_engine::fountain_file::SPELL_LANG_LOSS))
+}
+
 fn native_is_empty(n: &Value) -> bool {
     n.as_object().is_none_or(|o| o.values().all(|v| v.as_u64() == Some(0) || v.as_bool() == Some(false)))
 }
@@ -255,7 +260,7 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
         Pending::NativeFields { native, .. } => {
             ui.label(lang.format(
                 "This script has {list}. A .fountain file cannot carry them, and saving it would drop them. Final Draft (FDX) keeps them.",
-                &[("list", native_summary(native))],
+                &[("list", native_list(lang, native_summary(native)))],
             ));
         }
         Pending::ProjectBusy { path } => {
@@ -331,6 +336,9 @@ fn export_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
                 if n(k) > 0 {
                     left_out.push(lang.format(label, &[("n", n(k).to_string())]));
                 }
+            }
+            if native["spellLang"] == true {
+                left_out.push(lang.text(scriptcraft_engine::fountain_file::SPELL_LANG_LOSS).to_string());
             }
             if !left_out.is_empty() {
                 ui.label(lang.format("Not included: {list}", &[("list", left_out.join(", "))]));

@@ -1942,3 +1942,35 @@ fn rows_saved_without_a_signature_still_reconcile_and_never_attach_an_id_by_gues
     }
     assert!(!p.ids.contains(&now[3]) && !p.ids.contains(&now[6]), "what has no stored text to compare with is a new block");
 }
+
+#[test]
+fn a_projects_spelling_language_survives_save_close_and_reopen() {
+    let d = dir();
+    let file = write_story(d.path());
+    let (mut s, root) = project_from(d.path(), &file);
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    assert!(s.dirty, "changing the language makes the save write");
+    run(&mut s, "file.save", json!({}));
+    assert!(!s.dirty);
+    assert_eq!(link(&s).side_row(crate::project_file::T_DOC_SETTINGS, &link(&s).doc_id()).unwrap(), Some(json!({"spellLang": "en"})));
+    run(&mut s, "project.close", json!({}));
+    let mut t = reopen(d.path(), &root);
+    assert_eq!(t.script.settings.spell_lang, "en");
+    assert!(!t.dirty, "reading the stored language is not an edit");
+    run(&mut t, "spell.setLanguage", json!({"lang": "default"}));
+    run(&mut t, "file.save", json!({}));
+    run(&mut t, "project.close", json!({}));
+    assert_eq!(reopen(d.path(), &root).script.settings.spell_lang, "", "following the default clears the row");
+}
+
+#[test]
+fn a_project_made_from_an_english_script_keeps_its_language() {
+    let d = dir();
+    let file = write_story(d.path());
+    let mut s = standalone(d.path(), &file);
+    run(&mut s, "spell.setLanguage", json!({"lang": "en"}));
+    let root = d.path().join("Story.storycraft");
+    run(&mut s, "project.create", json!({"path": root.to_str().unwrap()}));
+    run(&mut s, "project.close", json!({}));
+    assert_eq!(reopen(d.path(), &root).script.settings.spell_lang, "en");
+}
