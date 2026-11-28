@@ -458,7 +458,11 @@ pub(super) fn persistent_gone(
         .filter(|t| t.revived_at_revision.is_none())
         .map(|t| (t.block_id.clone(), t))
         .collect();
-    let live: HashSet<&str> = rows.iter().map(|r| r.block_id.as_str()).collect();
+    let mut live: HashSet<String> = rows.iter().map(|r| r.block_id.clone()).collect();
+    // Side rows are project-wide: a block of another document is known too.
+    for d in project.documents().unwrap_or_default().iter().filter(|d| d.doc_id != doc_id) {
+        live.extend(project.doc_state(&d.doc_id).map(|st| st.rows).unwrap_or_default().into_iter().map(|r| r.block_id));
+    }
     let mut hits: HashMap<String, (bool, Vec<LinkRef>)> = HashMap::new();
     for (table, row, value) in side {
         let mut here: HashMap<String, bool> = HashMap::new();
@@ -568,6 +572,8 @@ impl Review {
             let present: Vec<BlockId> = item.candidates.iter().filter(|c| has(c)).copied().collect();
             match decision(&item.old) {
                 Some(d) if d.same && has(&item.old) => plan.ambiguities.push(row(all(&item.candidates), true)),
+                // Answered, then deleted: the save retires the block as deleted and the question is not asked again.
+                Some(d) if d.same => plan.ambiguities.push(row(all(&item.candidates), true)),
                 Some(d) if !d.same && d.fingerprints.iter().any(|f| item.fingerprints.contains(f)) => {
                     plan.retire.insert(item.old.to_string(), ambiguous_retire(&item.old.to_string(), &item.candidates, item.links.len()));
                     plan.ambiguities.push(row(all(&item.candidates), true));

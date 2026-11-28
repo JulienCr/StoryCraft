@@ -1300,6 +1300,62 @@ fn confirming_the_same_block_after_a_saved_new_answer_was_undone_never_loses_the
 }
 
 #[test]
+fn deleting_a_block_the_author_confirmed_retires_it_and_does_not_ask_again() {
+    let d = dir();
+    let p = probe_with_an_own_link(d.path());
+    edit_into_twins(&p.root);
+    let mut s = open_changed(d.path(), &p.root);
+    answer(&mut s, p.ids[1], true);
+    run(&mut s, "file.save", json!({}));
+    let end = s.script.paras[1].text.len();
+    s.sel = Selection { anchor: Pos::new(0, s.script.paras[0].text.len()), focus: Pos::new(1, end) };
+    run(&mut s, "text.delete", json!({}));
+    assert!(!s.script.paras.iter().any(|q| q.id == Some(p.ids[1])), "the confirmed paragraph is gone");
+    run(&mut s, "file.save", json!({}));
+    let st = store(&p.root);
+    assert!(st.tombstone(&p.ids[1].to_string()).unwrap().is_some_and(|t| t.revived_at_revision.is_none()), "retired, not kept as a ghost");
+    assert!(open_ambiguity(&p.root, p.ids[1]).is_none_or(|a| a.resolved), "the answered question is not open again");
+    drop(st);
+    let r = review(&mut s);
+    assert_eq!(count(&r, "pending"), 0);
+    assert_eq!(dangling_rows(&r), [("deleted".to_string(), "f-3".to_string())], "its link is listed for good");
+}
+
+#[test]
+fn a_link_to_a_block_of_another_document_is_not_reported_as_unknown() {
+    let d = dir();
+    let p = probe_project(d.path());
+    let other = BlockId(1 << 100);
+    {
+        let mut st = Project::open(&p.root, &OpenOptions::default()).unwrap();
+        st.recover().unwrap();
+        st.register_document("doc2", "scripts/second.fountain").unwrap();
+        let row = storycraft_project::BlockRow {
+            block_id: other.to_string(),
+            fingerprint: Fingerprint::of("INT. AILLEURS").as_str().into(),
+            scene_id: Some(other.to_string()),
+            signature: None,
+        };
+        let rows = storycraft_project::IdentityRows { blocks: vec![row], ..Default::default() };
+        st.save(
+            "doc2",
+            0,
+            &storycraft_project::SaveRequest::new(
+                "INT. AILLEURS
+",
+                rows,
+            ),
+            &storycraft_project::SaveOptions::default(),
+        )
+        .unwrap();
+    }
+    let mut s = reopen(d.path(), &p.root);
+    run(&mut s, "project.applyPatches", json!({"patches": [fact("f-9", other)]}));
+    run(&mut s, "file.save", json!({}));
+    assert!(dangling_rows(&review(&mut s)).is_empty(), "the scene lives in the project, in another document");
+}
+
+#[test]
 fn a_text_only_autosave_restore_never_hands_the_old_id_to_a_twin_candidate() {
     let d = dir();
     let p = probe_with_an_own_link(d.path());
