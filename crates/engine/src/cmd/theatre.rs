@@ -93,6 +93,7 @@ fn cast(s: &mut Session, _: &Value) -> CmdResult {
 /// The names an actor's script highlights for `role`: the name itself, and with a project every
 /// name and alias of the same character.
 pub fn role_keys(s: &Session, role: &str) -> HashSet<String> {
+    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
     let mut keys: HashSet<String> = HashSet::from([scriptcraft_pdf::role_key(role)]);
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(Ok(bible)) = s.bible()

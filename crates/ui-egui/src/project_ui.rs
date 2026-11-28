@@ -6,8 +6,6 @@
 
 use std::path::PathBuf;
 
-use serde_json::json;
-
 use crate::ScriptApp;
 
 /// What the author already answered "later" or "keep it" to, per project folder.
@@ -25,6 +23,7 @@ pub fn dialogs(_app: &mut ScriptApp, _ctx: &egui::Context) {}
 #[cfg(not(target_arch = "wasm32"))]
 pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
     use scriptcraft_engine::fountain_file::native_summary;
+    use serde_json::json;
     let lang = app.prefs.appearance.language;
     let Some(link) = app.session.project.clone() else { return };
     let root = link.root();
