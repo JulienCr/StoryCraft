@@ -317,6 +317,13 @@ fn a_hung_cli_times_out_and_is_killed() {
 }
 
 #[test]
+fn a_chatty_stderr_past_its_cap_does_not_break_the_childs_pipe() {
+    let h = Harness::new(json!({ "stderr_flood_bytes": 64 * 1024, "stdout_file": fixture("envelope_valid_rewrite.json") }));
+    let out = h.cli().complete(&request(&doc(), TaskKind::Rewrite), &CancelToken::default());
+    assert!(out.is_ok(), "{:?}", out.err());
+}
+
+#[test]
 fn a_descendant_holding_the_pipes_cannot_stretch_a_timeout() {
     let h = Harness::new(json!({ "orphan_ms": 8_000, "sleep_ms": 30_000 }));
     let mut req = request(&doc(), TaskKind::Rewrite);

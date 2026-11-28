@@ -119,6 +119,7 @@ MUTATIONS = [
         ],
     ),
     ("a settlement from an earlier day corrupts the new day", [(B, "        if epoch != self.epoch {\n            return;\n        }\n", "")]),
+    ("stderr past its cap is no longer drained", [(C, "            None => buf.extend_from_slice(&chunk[..n.min(cap.saturating_sub(buf.len()))]),", "            None => {\n                buf.extend_from_slice(&chunk[..n]);\n                if buf.len() > cap {\n                    break;\n                }\n            }")]),
     ("pipe readers are joined after a kill", [(C, "    drop(writer);\n    let status = outcome?;", "    let _ = out_rx.recv();\n    let status = outcome?;")]),
     ("pipe readers are awaited without a bound", [(C, "out_rx.recv_timeout(remaining())", "out_rx.recv()")]),
     # --- star 14: retry ---

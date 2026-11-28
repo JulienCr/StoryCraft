@@ -1,7 +1,7 @@
 //! Fake `claude` CLI for tests. Never contacts anything: it replays a scenario file chosen by the test.
 //!
 //! Scenario file (JSON, path in `FAKE_CLAUDE_SCENARIO`): `capture`, `stdout_file`, `stderr`, `exit_code`,
-//! `sleep_ms` (before output), `orphan_ms` (a descendant keeping the pipes open), `flood_bytes`, `sleep_after_ms` (after output). `FAKE_CLAUDE_OMIT_FLAGS` (comma list) hides flags from `--help`.
+//! `sleep_ms` (before output), `orphan_ms` (a descendant keeping the pipes open), `flood_bytes`, `stderr_flood_bytes` (spaced chunks, panics if stderr is closed), `sleep_after_ms` (after output). `FAKE_CLAUDE_OMIT_FLAGS` (comma list) hides flags from `--help`.
 
 use std::io::{Read, Write};
 
@@ -65,6 +65,12 @@ fn main() {
     }
     if let Some(ms) = scenario["sleep_ms"].as_u64() {
         std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+    if let Some(n) = scenario["stderr_flood_bytes"].as_u64() {
+        for _ in 0..n / 4096 {
+            eprint!("{}", "e".repeat(4096));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
     let mut stdout = std::io::stdout();
     if let Some(n) = scenario["flood_bytes"].as_u64() {

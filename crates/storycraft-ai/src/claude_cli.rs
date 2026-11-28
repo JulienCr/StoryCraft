@@ -289,12 +289,16 @@ fn read_capped(mut source: impl Read, cap: usize, exceeded: Option<Arc<AtomicBoo
         if n == 0 {
             break;
         }
-        buf.extend_from_slice(&chunk[..n]);
-        if buf.len() > cap {
-            if let Some(flag) = &exceeded {
-                flag.store(true, Ordering::SeqCst);
+        match &exceeded {
+            Some(flag) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.len() > cap {
+                    flag.store(true, Ordering::SeqCst);
+                    break;
+                }
             }
-            break;
+            // Past the cap, keep draining so the child never meets a closed pipe.
+            None => buf.extend_from_slice(&chunk[..n.min(cap.saturating_sub(buf.len()))]),
         }
     }
     buf
