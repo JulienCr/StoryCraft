@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sha2::{Digest, Sha256};
 
-use crate::pack::{Scope, SourceRef, SpanRole};
+use crate::pack::{Scope, SourceRef, SpanRole, estimate_tokens};
 use crate::prompt::render_prompt;
 use crate::proposal::{ResponseRejection, ValidationReport, validate};
 use crate::provider::{AiProvider, AiRequest, CancelToken, Locality, ProviderError, Usage};
@@ -153,7 +153,7 @@ impl Gateway {
             scopes: scopes.clone(),
             spans: request.pack.spans.iter().map(|s| AuditSpan { source: s.source.clone(), role: s.role, text_hash: s.text_hash.clone() }).collect(),
             bytes: payload.len(),
-            estimated_tokens: request.pack.estimated_tokens(),
+            estimated_tokens: estimate_tokens(payload.len()),
             payload_sha256: hex(&Sha256::digest(payload.as_bytes())),
             result: AuditResult::Sent,
             usage: None,

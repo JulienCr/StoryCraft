@@ -66,8 +66,13 @@ impl ContextPack {
 
     /// Rough upper-leaning estimate for French prose; always shown as an estimate (AI-063).
     pub fn estimated_tokens(&self) -> u64 {
-        (self.total_bytes() as u64).div_ceil(3)
+        estimate_tokens(self.total_bytes())
     }
+}
+
+/// Token estimate for an outgoing payload of `bytes` bytes (same rough rule as the pack estimate).
+pub fn estimate_tokens(bytes: usize) -> u64 {
+    (bytes as u64).div_ceil(3)
 }
 
 #[derive(Debug, Clone, Copy)]

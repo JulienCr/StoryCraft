@@ -2,7 +2,8 @@ mod common;
 
 use common::*;
 use storycraft_ai_spike::gateway::{AuditResult, Budget, BudgetError, Gateway, GatewayError, ProviderKey};
-use storycraft_ai_spike::pack::Scope;
+use storycraft_ai_spike::pack::{Scope, estimate_tokens};
+use storycraft_ai_spike::prompt::render_prompt;
 use storycraft_ai_spike::provider::{AiRequest, CancelToken, Locality, ProviderError, ProviderInfo, TaskKind};
 use storycraft_ai_spike::sim::SimulatedProvider;
 
@@ -102,7 +103,7 @@ fn a_local_provider_needs_no_grant_because_nothing_leaves_the_machine() {
 #[test]
 fn budget_caps_refuse_before_sending_and_count_what_was_sent() {
     let req = request(&doc(), TaskKind::Rewrite);
-    let estimate = req.pack.estimated_tokens();
+    let estimate = estimate_tokens(render_prompt(&req).len());
     let p = provider(Locality::Remote, GOOD);
 
     let mut g = gateway_with_consent();
@@ -122,6 +123,18 @@ fn budget_caps_refuse_before_sending_and_count_what_was_sent() {
     assert!(g.run(&p, &req, &CancelToken::default()).is_ok());
     assert!(matches!(g.run(&p, &req, &CancelToken::default()), Err(GatewayError::Budget(BudgetError::DailyTokens { .. }))));
     assert_eq!(p.calls(), 3, "refused requests never called the provider");
+}
+
+#[test]
+fn the_author_instruction_counts_against_the_request_cap() {
+    let mut req = request(&doc(), TaskKind::Rewrite);
+    let pack_only = req.pack.estimated_tokens();
+    req.instruction = "x".repeat(3_000);
+    let p = provider(Locality::Remote, GOOD);
+    let mut g = gateway_with_consent();
+    g.budget = Some(Budget::new(pack_only + 10, 10, 100_000));
+    assert!(matches!(g.run(&p, &req, &CancelToken::default()), Err(GatewayError::Budget(BudgetError::RequestTooLarge { .. }))));
+    assert_eq!(p.calls(), 0);
 }
 
 #[test]

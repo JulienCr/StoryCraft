@@ -4,7 +4,7 @@
 - **Date :** 2026-11-27
 - **Tâche :** SC-019a (étude préalable de SC-019 et SC-020) · **Questions :** Q-008 · **Exigences :** AI-001 à AI-004, AI-030 à AI-033, AI-040, AI-041, AI-060 à AI-065, AI-070 à AI-075, ARCH-001, ARCH-021 à ARCH-023, DATA-041 · **Décisions :** D-006
 - **Code cité :** commit `d965de6` de `main`. Aucun code IA n'existe encore dans le dépôt : l'ADR décrit une cible, le spike en prouve le noyau.
-- **Preuve :** spike [`poc/ai-spike/`](../../poc/ai-spike/) (crate autonome, 44 tests, lancés à la main sous Windows 11 et par la CI sur Linux, Windows et macOS ; 33 mutations rejouables par `poc/ai-spike/mutation-check.py` ; **aucun réseau, aucun appel de modèle**) ; aide locale de `claude` 2.1.332 pour les options.
+- **Preuve :** spike [`poc/ai-spike/`](../../poc/ai-spike/) (crate autonome, 48 tests, lancés à la main sous Windows 11 et par la CI sur Linux, Windows et macOS ; 33 mutations rejouables par `poc/ai-spike/mutation-check.py` ; **aucun réseau, aucun appel de modèle**) ; aide locale de `claude` 2.1.332 pour les options.
 - **ADR voisins :** [ADR-001](ADR-001-document-identity.md) (ids et ancres), [ADR-003](ADR-003-project-package.md) (paquet, SQLite), [ADR-004](ADR-004-command-undo.md) (acceptation = un groupe d'annulation).
 
 ## Résumé de la décision
@@ -250,7 +250,7 @@ Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire*
 
 ## Ce que le spike prouve, et ce qu'il ne prouve pas
 
-`cargo test --locked --manifest-path poc/ai-spike/Cargo.toml` : 44 tests (17 adaptateur `claude -p`, 8 passerelle, 19 validation), `clippy -D warnings` et `rustfmt` propres. Le « modèle » est un fournisseur simulé et un faux binaire `fake-claude` qui rejoue des enveloppes écrites à la main.
+`cargo test --locked --manifest-path poc/ai-spike/Cargo.toml` : 48 tests (18 adaptateur `claude -p`, 9 passerelle, 20 validation, 1 sonde), `clippy -D warnings` et `rustfmt` propres. Le « modèle » est un fournisseur simulé et un faux binaire `fake-claude` qui rejoue des enveloppes écrites à la main.
 
 **Prouve** :
 
@@ -260,7 +260,7 @@ Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire*
 - *Péremption* : texte modifié ou bloc supprimé = `Stale`, rien n'est appliqué ; une révision qui bouge ailleurs ne périme pas.
 - *Processus `claude -p`* : arguments exacts, aucun texte de l'auteur dans argv, `--tools ""` explicite, répertoire de travail vide hors du projet et supprimé ensuite, variables `ANTHROPIC_*`, `AWS_*`, `OPENAI_*` et `CLAUDE_CODE_*` d'un instantané non transmises, `PATH`/`USERPROFILE`/`CLAUDE_CONFIG_DIR` transmis, **et** des secrets posés sur l'environnement réel d'un processus auxiliaire (`provider-probe`, qui exécute le chemin du fournisseur) jamais vus par l'enfant ; détection absent / shim / options manquantes / disponible sans lancer de prompt ; délai (tué en moins de 10 s), annulation, plafond de sortie exact (max, max+1, kill immédiat), sortie vide ou non JSON, `is_error`, code de sortie non nul avec stderr tronqué à 300 caractères, nom de modèle validé avant tout lancement ; les options utilisées sont exactement celles sondées.
 - *Passerelle* : sans consentement le fournisseur n'est **pas appelé** (compteur d'appels à 0) ; consentement par portée, par modèle, révocable ; mode local seul refuse tout `Remote` ; un fournisseur local n'exige aucune autorisation ; plafonds par requête (égalité acceptée) et par jour avant envoi ; échec et refus audités.
-- *Sensibilité* : 33 mutations d'une ligne, **rejouables** par `python poc/ai-spike/mutation-check.py` (lancé à la main sur un arbre propre, pas en CI : il réécrit les sources puis les restaure). Chacune doit faire échouer au moins un test ; le script sort en erreur sinon. Elles couvrent le contrôle de cible, de citation, d'unicité, des retours à la ligne (dont le retour chariot seul), des caractères cachés (réponse, rationale, passages de bible et notes, largeur nulle), du plafond de rationale (deux bornes), de la péremption, des champs inconnus, de `env_clear`, de la liste blanche, de `--tools ""`, de la persistance de session, du répertoire de travail, du délai, de l'annulation, du plafond de sortie (deux), du consentement (trois), du mode local, du budget et du nom de modèle. **Historique honnête** : au premier passage de la revue interne, la suppression de `env_clear()` **survivait** (les tests ne la voyaient que si le processus de test portait lui-même la clé) et l'arrêt immédiat du processus au plafond de sortie avait déjà survécu une fois ; un test à processus auxiliaire et un test à sommeil après inondation les couvrent maintenant.
+- *Sensibilité* : 35 mutations d'une ligne, **rejouables** par `python poc/ai-spike/mutation-check.py` (lancé à la main sur un arbre propre, pas en CI : il réécrit les sources puis les restaure). Chacune doit faire échouer au moins un test ; le script sort en erreur sinon. Elles couvrent le contrôle de cible, de citation, d'unicité, des retours à la ligne (dont le retour chariot seul), des caractères cachés (réponse, rationale, passages de bible et notes, largeur nulle), du plafond de rationale (deux bornes), de la péremption, des champs inconnus, de `env_clear`, de la liste blanche, de `--tools ""`, de la persistance de session, du répertoire de travail, du délai, de l'annulation, du plafond de sortie (deux), du consentement (trois), du mode local, du budget et du nom de modèle. **Historique honnête** : au premier passage de la revue interne, la suppression de `env_clear()` **survivait** (les tests ne la voyaient que si le processus de test portait lui-même la clé) et l'arrêt immédiat du processus au plafond de sortie avait déjà survécu une fois ; un test à processus auxiliaire et un test à sommeil après inondation les couvrent maintenant.
 
 **Ne prouve pas** :
 
@@ -386,7 +386,7 @@ Réponse proposée à la question 5 d'ADR-004 : un agent **ne peut pas défaire*
 ## Reproduire
 
 ```sh
-cargo test --locked --manifest-path poc/ai-spike/Cargo.toml                          # 44 tests, sans réseau
+cargo test --locked --manifest-path poc/ai-spike/Cargo.toml                          # 48 tests, sans réseau
 cargo clippy --locked --manifest-path poc/ai-spike/Cargo.toml --all-targets -- -D warnings
 python poc/ai-spike/mutation-check.py                                                # mutations, arbre propre exigé, quelques minutes
 claude --help                                                                         # lecture seule des options (aucun appel de modèle)

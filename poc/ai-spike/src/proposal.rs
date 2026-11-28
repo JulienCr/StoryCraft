@@ -207,11 +207,16 @@ fn anchor_rewrite(pack: &ContextPack, wire: &WireProposal) -> Result<Anchor, Rej
     if replacement == expected {
         return Err(Rejection::NoChange);
     }
-    let mut hits = span.text.match_indices(expected);
-    let (start, _) = hits.next().ok_or(Rejection::ExpectedTextNotFound)?;
-    let extra = hits.count();
-    if extra > 0 {
-        return Err(Rejection::ExpectedTextAmbiguous(extra + 1));
+    let start = span.text.find(expected).ok_or(Rejection::ExpectedTextNotFound)?;
+    let first_char = span.text[start..].chars().next().map_or(1, char::len_utf8);
+    let mut total = 1;
+    let mut from = start + first_char;
+    while let Some(next) = span.text[from..].find(expected) {
+        total += 1;
+        from += next + span.text[from + next..].chars().next().map_or(1, char::len_utf8);
+    }
+    if total > 1 {
+        return Err(Rejection::ExpectedTextAmbiguous(total));
     }
     Ok(Anchor {
         source: span.source.clone(),

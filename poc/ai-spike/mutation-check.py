@@ -14,7 +14,9 @@ SPIKE = pathlib.Path(__file__).resolve().parent
 MUTATIONS = [
     ("neighbour spans become editable", "src/proposal.rs", "if span.role != SpanRole::Target {", "if false {"),
     ("citation quote not verified", "src/proposal.rs", "if citation.quote.is_empty() || !span.text.contains(&citation.quote) {", "if false {"),
-    ("ambiguous quote accepted", "src/proposal.rs", "if extra > 0 {", "if false {"),
+    ("ambiguous quote accepted", "src/proposal.rs", "if total > 1 {", "if false {"),
+    ("overlapping quote not counted", "src/proposal.rs", "let mut from = start + first_char;", "let mut from = start + expected.len();"),
+    ("instruction left out of the estimate", "src/gateway.rs", "estimated_tokens: estimate_tokens(payload.len()),", "estimated_tokens: request.pack.estimated_tokens(),"),
     ("newline replacement accepted", "src/proposal.rs", "if replacement.contains(['\\n', '\\r']) {", "if false {"),
     ("lone CR replacement accepted", "src/proposal.rs", "replacement.contains(['\\n', '\\r'])", "replacement.contains('\\n')"),
     ("hidden controls in replacement accepted", "src/proposal.rs", "    if has_hidden_controls(replacement) {", "    if false {"),

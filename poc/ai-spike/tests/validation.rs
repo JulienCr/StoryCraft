@@ -97,6 +97,19 @@ fn expected_text_that_occurs_twice_is_ambiguous_not_guessed() {
 }
 
 #[test]
+fn overlapping_occurrences_of_the_expected_text_are_ambiguous() {
+    let mut d = doc();
+    if let Some(b) = d.block_mut("b2") {
+        b.text = "LA COMTESSE: banana".to_string();
+    }
+    let req = request(&d, TaskKind::Rewrite);
+    let response = rewrite(json!({ "expected_text": "ana", "replacement": "oto", "citations": [{ "span": "S1", "quote": "ana" }] }));
+    let report = validate(&req, &response, &info(Locality::Remote)).expect("validated");
+    assert_eq!(report.rejected[0].reason, Rejection::ExpectedTextAmbiguous(2));
+    assert!(report.accepted.is_empty());
+}
+
+#[test]
 fn offsets_and_tool_calls_do_not_exist_in_the_schema() {
     let with_offsets = json!({ "proposals": [{
         "kind": "rewrite", "target": "S1", "expected_text": EXPECTED, "replacement": "x", "start_byte": 0, "end_byte": 9999,
