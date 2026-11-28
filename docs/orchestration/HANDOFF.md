@@ -39,12 +39,12 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 
 | Travail | PR | Prochaine étape |
 | --- | --- | --- |
-| SC-012b profil Théâtre (3 styles, actes, distribution, A4, texte comédien) | #94 | retour 1 : distribution sur plusieurs pages, distribution depuis la bible pour tous les exports, style inline sans bascule silencieuse (décision orchestrateur, D-016), réimport PDF (issue à ouvrir), trous de tests |
+| #95 réglages de document perdus à la réouverture d'un projet | `fix/project-settings-95` | implémentation (généraliser `doc_settings`), puis revue, intégration |
 | SC-033 base de connaissance | `sc-033/craft-kb` (session `storycraft-98`) | PR par cette session |
 
 ## 5. Prochaines tâches
 
-1. Après #94 : **#95** (un document de projet perd la plupart de ses `Settings` à la réouverture : perte de données, à traiter en priorité, en généralisant `doc_settings`).
+1. **#95** (en cours) (un document de projet perd la plupart de ses `Settings` à la réouverture : perte de données, à traiter en priorité, en généralisant `doc_settings`).
 2. **SC-012c** : vues théâtre masquables (ruban actes/scènes, colonne Distribution, « qui est en scène ? »), profil Théâtre seulement.
 3. **SC-015**, **SC-016** (recherche du Navigateur, synchronisation navigateur/cartes/inspecteur), **SC-017** (formats, imports/exports), puis **gate S1** (SC-018).
 4. Issues : #75, #76, #79, #87, #90, #92, #96 (et celle du réimport PDF théâtre).
