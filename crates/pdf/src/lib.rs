@@ -73,6 +73,7 @@ pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<
     let load = |b: &'static [u8]| Font::new(b.to_vec().into(), 0).ok_or(PdfError::Font);
     let faces =
         [load(scriptcraft_fonts::REGULAR)?, load(scriptcraft_fonts::BOLD)?, load(scriptcraft_fonts::ITALIC)?, load(scriptcraft_fonts::BOLD_ITALIC)?];
+    let emoji = load(scriptcraft_fonts::EMOJI)?;
     let face = |st: Style| faces[usize::from(st.bold) + 2 * usize::from(st.italic)].clone();
     let mut doc = Document::new();
     let settings = || PageSettings::from_wh(l.page_width(), l.paper.height_pt());
@@ -101,7 +102,12 @@ pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<
             for (col, text, st) in line.segments() {
                 let x = line.x + col as f32 * CHAR_W;
                 if !text.trim().is_empty() {
-                    surface.draw_text(Point::from_xy(x, line.baseline()), face(st), FONT_SIZE, text, false, TextDirection::Auto);
+                    let mut rx = x;
+                    for (kind, run) in scriptcraft_fonts::runs(text) {
+                        let f = if kind == scriptcraft_fonts::Fallback::Emoji { emoji.clone() } else { face(st) };
+                        surface.draw_text(Point::from_xy(rx, line.baseline()), f, FONT_SIZE, run, false, TextDirection::Auto);
+                        rx += run.chars().count() as f32 * CHAR_W;
+                    }
                 }
                 if st.underline {
                     let w = text.chars().count() as f32 * CHAR_W;
@@ -117,7 +123,12 @@ pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<
             }
             if !line.suffix.trim().is_empty() {
                 let x = line.x + line.text.chars().count() as f32 * CHAR_W;
-                surface.draw_text(Point::from_xy(x, line.baseline()), face(Style::PLAIN), FONT_SIZE, &line.suffix, false, TextDirection::Auto);
+                let mut rx = x;
+                for (kind, run) in scriptcraft_fonts::runs(&line.suffix) {
+                    let f = if kind == scriptcraft_fonts::Fallback::Emoji { emoji.clone() } else { face(Style::PLAIN) };
+                    surface.draw_text(Point::from_xy(rx, line.baseline()), f, FONT_SIZE, run, false, TextDirection::Auto);
+                    rx += run.chars().count() as f32 * CHAR_W;
+                }
             }
         }
         surface.finish();
@@ -152,6 +163,15 @@ mod tests {
             s.set_flag(scriptcraft_doc::Pos::new(0, 0), scriptcraft_doc::Pos::new(0, end), scriptcraft_doc::Flag::Italic, italic);
             assert!(export(&s).unwrap().starts_with(b"%PDF-"));
         }
+    }
+
+    #[test]
+    fn emoji_are_embedded_through_the_fallback_font() {
+        let has = |bytes: &[u8], needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+        let emoji = Script::from_paras(vec![Para::new(Element::Action, "Cut to \u{1F3AC} now")]).unwrap();
+        let plain = Script::from_paras(vec![Para::new(Element::Action, "Cut to now")]).unwrap();
+        assert!(has(&export(&emoji).unwrap(), b"NotoEmoji"));
+        assert!(!has(&export(&plain).unwrap(), b"NotoEmoji"));
     }
 
     #[test]
