@@ -105,7 +105,9 @@ Le code ScriptCraft importé emploie des positions `Pos { para, off }` et des sc
 
 **DATA-022 — MUST S0.** En édition externe, réconcilier par étapes : (a) correspondances explicites persistées, (b) correspondance exacte non ambiguë, (c) signatures/contextes voisins avec **score et seuil conservateurs** sur contenu et structure, (d) ambiguïté soumise à revue. Ne pas faire une correspondance uniquement sur le texte de l'en-tête, potentiellement répété.
 
-**DATA-023 — MUST S1.** Une ancre de sélection stocke au minimum : `document_id`, `scene_id`, `block_id`, `start/end` en unités UTF-8, hash du passage, préfixe/suffixe de contexte et état `resolved\|ambiguous\|orphaned`. Les décalages ne sont jamais manipulés hors frontières de caractères Unicode.
+**DATA-023 — MUST S1.** Une ancre de sélection stocke au minimum : `document_id`, `block_id`, `start/end` en unités UTF-8, la citation, son hash, préfixe/suffixe de contexte ; l'état `resolved\|ambiguous\|orphaned` est **calculé**, jamais stocké (ADR-004). Les décalages ne sont jamais manipulés hors frontières de caractères Unicode.
+
+**DATA-023a — MUST S1 (amendement SC-015a).** Une ancre de bloc ou de sélection **ne stocke pas** `scene_id` : la scène se lit dans le bloc au moment d'afficher. Raison : le panneau « Liens à vérifier » liste les lignes qui portent l'identifiant de scène d'un bloc ambigu ; un `scene_id` sur chaque note de bloc ferait « porter un lien » à tout bloc voisin ambigu. Seule une ancre de scène stocke `scene_id`. Les offsets ne sont qu'un indice : un passage se retrouve par sa citation **dans son propre bloc** (jamais dans un autre), le contexte départage les copies, une égalité reste `ambiguous`, une citation absente laisse la note sur son bloc, signalée « passage perdu ». Le transport par une commande connue (renommage) est un patch de l'action ; celui de la frappe est dérivé.
 
 **DATA-024 — MUST S1.** Une note orpheline reste **visible et réparable** dans un panneau « Liens à vérifier » ; elle n'est pas détruite et n'est pas affectée automatiquement à un autre personnage/scène.
 

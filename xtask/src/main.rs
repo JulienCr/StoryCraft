@@ -134,6 +134,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("scriptcraft-layout", 2),
     ("storycraft-identity", 2),
     ("storycraft-bible", 2),
+    ("storycraft-annotation", 2),
     ("scriptcraft-pdf", 3),
     ("scriptcraft-collab", 3),
     ("scriptcraft-import", 3),

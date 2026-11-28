@@ -1,0 +1,497 @@
+//! Project notes (SC-015a): anchors that follow their block, repair states, undo, permissions and recovery.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::path::{Path, PathBuf};
+
+use scriptcraft_doc::Script;
+use serde_json::{Value, json};
+use storycraft_annotation::{AnchorKind, T_ANNOTATION};
+use storycraft_bible::{Bible, Character, RenameRequest};
+use storycraft_project::{Fault, FaultMode, Step};
+
+use crate::project_file::{AnchorState, AnnotationView};
+use crate::{CmdError, Session};
+
+const NIGHT: &str = "INT. KITCHEN - NIGHT\n\nMarta pours coffee.\n\nMARTA\nIs it morning?\n\nINT. GARDEN - DAY\n\nBirds.\n";
+
+fn run(s: &mut Session, id: &str, v: Value) -> Value {
+    s.run(id, &v).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+fn session(dir: &Path) -> Session {
+    let mut s = Session::new(Script::new());
+    s.autosave_dir = Some(dir.join("data"));
+    s
+}
+
+/// A project over `text`, with its root.
+fn project_with(dir: &Path, text: &str) -> (Session, PathBuf) {
+    let file = dir.join("night.fountain");
+    std::fs::write(&file, text).unwrap();
+    let mut s = session(dir);
+    run(&mut s, "file.open", json!({"path": file.to_str().unwrap()}));
+    let root = dir.join("Night.storycraft");
+    run(&mut s, "project.create", json!({"path": root.to_str().unwrap()}));
+    (s, root)
+}
+
+fn reopen(dir: &Path, root: &Path, extra: Value) -> Session {
+    let mut s = session(dir);
+    let mut v = json!({"path": root.to_str().unwrap()});
+    v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    run(&mut s, "file.open", v);
+    s
+}
+
+fn block(s: &Session, para: usize) -> String {
+    s.script.paras[para].id.unwrap().to_string()
+}
+
+fn create(s: &mut Session, anchor: Value, text: &str) -> String {
+    run(s, "annotation.create", json!({"anchor": anchor, "text": text}))["id"].as_str().unwrap().to_string()
+}
+
+fn create_on(s: &mut Session, para: usize, text: &str) -> String {
+    let anchor = on_block(s, para);
+    create(s, anchor, text)
+}
+
+fn create_in(s: &mut Session, para: usize, start: usize, end: usize, text: &str) -> String {
+    let anchor = passage(s, para, start, end);
+    create(s, anchor, text)
+}
+
+fn on_block(s: &Session, para: usize) -> Value {
+    json!({"kind": "block", "block": block(s, para)})
+}
+
+fn passage(s: &Session, para: usize, start: usize, end: usize) -> Value {
+    json!({"kind": "selection", "block": block(s, para), "start": start, "end": end})
+}
+
+fn notes(s: &Session) -> Vec<AnnotationView> {
+    s.annotations().expect("a project is open").unwrap()
+}
+
+fn view(s: &Session, id: &str) -> AnnotationView {
+    notes(s).into_iter().find(|v| v.note.id == id).unwrap_or_else(|| panic!("no note {id}"))
+}
+
+fn row(s: &Session, id: &str) -> Option<Value> {
+    s.project.as_ref().unwrap().side_row(T_ANNOTATION, id).unwrap()
+}
+
+#[test]
+fn block_note_follows_its_block_through_move_scene_save_reopen_and_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, root) = project_with(dir.path(), NIGHT);
+    let id = create_on(&mut s, 1, "Check the coffee");
+    assert_eq!((view(&s, &id).para, view(&s, &id).state), (Some(1), AnchorState::Resolved));
+
+    run(&mut s, "scene.move", json!({"from": 0, "to": 1}));
+    assert_eq!(s.script.paras[view(&s, &id).para.unwrap()].text, "Marta pours coffee.");
+    assert_eq!(view(&s, &id).para, Some(3), "the kitchen scene is now second");
+    assert!(s.undo());
+    assert_eq!(view(&s, &id).para, Some(1));
+    assert!(s.redo());
+    assert_eq!(view(&s, &id).para, Some(3));
+
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    let again = reopen(dir.path(), &root, json!({}));
+    let v = view(&again, &id);
+    assert_eq!((v.para, v.state, again.script.paras[3].text.as_str()), (Some(3), AnchorState::Resolved, "Marta pours coffee."));
+}
+
+/// A garden whose heading becomes ambiguous (two near-identical scenes after an outside edit), with a note on
+/// the scene and another on an unrelated block of that scene.
+fn ambiguous_garden(dir: &Path) -> (Session, String, String, String) {
+    let text = "INT. KITCHEN - NIGHT\n\nMarta pours coffee.\n\nINT. GARDEN - DAY\n\nBirds.\n\nA cat watches the fence.\n";
+    let (mut s, root) = project_with(dir, text);
+    let garden = block(&s, 2);
+    let scene_note = create(&mut s, json!({"kind": "scene", "scene": garden}), "Spring light");
+    let block_note = create_on(&mut s, 4, "Cat is the fence");
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    let path = root.join("scripts/night.fountain");
+    let before = std::fs::read_to_string(&path).unwrap();
+    let after = before.replacen("INT. GARDEN - DAY\n\nBirds.", "INT. GARDEN - DAY - LATER\n\nBirds.\n\nINT. GARDEN - DAY\n\nBirds.", 1);
+    assert_ne!(before, after);
+    std::fs::write(&path, after).unwrap();
+    (reopen(dir, &root, json!({"acceptExternal": true})), garden, scene_note, block_note)
+}
+
+/// The discriminating test of the anchor shape: a block note must not name its scene, or an ambiguous
+/// sibling would "carry a link" through the scene id it shares.
+#[test]
+fn an_ambiguous_block_does_not_list_the_notes_of_its_sibling_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, garden, scene_note, block_note) = ambiguous_garden(dir.path());
+    let review = run(&mut s, "project.identityReview", json!({}));
+    let item = review["pending"].as_array().unwrap().iter().find(|i| i["old"] == garden.as_str()).unwrap_or_else(|| panic!("not listed: {review}"));
+    let linked: Vec<&str> =
+        item["links"].as_array().unwrap().iter().filter(|l| l["table"] == "annotation").filter_map(|l| l["row"].as_str()).collect();
+    assert_eq!(linked, [scene_note.as_str()], "only the note on the scene is a link of its heading: {review}");
+    assert!(!linked.contains(&block_note.as_str()));
+    let v = view(&s, &scene_note);
+    assert_eq!(v.state, AnchorState::Ambiguous, "the note waits with its scene");
+    assert_eq!(view(&s, &block_note).state, AnchorState::Resolved, "the cat's block is untouched");
+    assert_eq!(row(&s, &block_note).unwrap()["anchor"].get("scene_id"), None);
+}
+
+#[test]
+fn a_scene_note_follows_the_candidate_the_author_confirms() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, garden, scene_note, _) = ambiguous_garden(dir.path());
+    let review = run(&mut s, "project.identityReview", json!({}));
+    let item = review["pending"].as_array().unwrap().iter().find(|i| i["old"] == garden.as_str()).unwrap();
+    let candidate = item["candidates"][0]["id"].as_str().unwrap().to_string();
+    run(&mut s, "project.confirmBlock", json!({"old": garden, "same": true, "candidate": candidate}));
+    let v = view(&s, &scene_note);
+    assert_eq!(v.state, AnchorState::Resolved);
+    assert_eq!(s.script.paras[v.para.unwrap()].element, scriptcraft_doc::Element::SceneHeading);
+}
+
+const TWINS: &str = "INT. GARDEN - DAY\n\nBirds.\n\nINT. GARDEN - DAY\n\nBirds.\n";
+
+/// Delete the first twin scene (its heading and its action).
+fn delete_first_twin(s: &mut Session) {
+    let end = s.script.paras[1].text.len();
+    s.sel = crate::Selection { anchor: scriptcraft_doc::Pos::new(0, 0), focus: scriptcraft_doc::Pos::new(1, end) };
+    run(s, "text.delete", json!({}));
+}
+
+#[test]
+fn deleting_a_scene_orphans_its_notes_even_when_an_identical_scene_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, root) = project_with(dir.path(), TWINS);
+    let birds = block(&s, 1);
+    let twin = block(&s, 3);
+    let id = create_on(&mut s, 1, "First garden");
+    let before = row(&s, &id);
+
+    delete_first_twin(&mut s);
+    let v = view(&s, &id);
+    assert_eq!((v.state, v.para), (AnchorState::Orphaned, None), "the twin's identical text is not the note's block");
+    assert_eq!(row(&s, &id), before, "the row keeps its dead id: nothing was moved");
+    assert!(s.script.paras.iter().all(|p| p.id.map(|i| i.to_string()) != Some(birds.clone())));
+    assert_eq!(s.script.paras.iter().filter(|p| p.text == "Birds.").count(), 1);
+
+    assert!(s.undo());
+    assert_eq!(view(&s, &id).state, AnchorState::Resolved, "undo revives the id and the note with it");
+    assert!(s.redo());
+    run(&mut s, "file.save", json!({}));
+    let review = run(&mut s, "project.identityReview", json!({}));
+    let gone = review["dangling"].as_array().unwrap().iter().find(|g| g["old"] == birds.as_str()).unwrap_or_else(|| panic!("not listed: {review}"));
+    assert_eq!((gone["links"][0]["table"].as_str(), gone["links"][0]["row"].as_str()), (Some("annotation"), Some(id.as_str())));
+
+    run(&mut s, "project.close", json!({}));
+    let again = reopen(dir.path(), &root, json!({}));
+    let v = view(&again, &id);
+    assert_eq!(v.state, AnchorState::Orphaned, "after a save and a reopen too");
+    assert_eq!(again.script.paras.iter().filter_map(|p| p.id).filter(|i| i.to_string() == twin).count(), 1);
+}
+
+#[test]
+fn a_repair_moves_the_note_and_leaves_its_text_and_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_with(dir.path(), TWINS);
+    let id = create_on(&mut s, 1, "First garden");
+    run(&mut s, "annotation.edit", json!({"id": id, "text": "Garden, first"}));
+    delete_first_twin(&mut s);
+    assert_eq!(view(&s, &id).state, AnchorState::Orphaned);
+
+    let target = block(&s, s.script.paras.len() - 1);
+    run(&mut s, "annotation.reanchor", json!({"id": id, "anchor": {"kind": "block", "block": target}}));
+    let v = view(&s, &id);
+    assert_eq!((v.state, v.note.text.as_str(), v.note.revisions.len()), (AnchorState::Resolved, "Garden, first", 1));
+    assert!(s.undo());
+    assert_eq!(view(&s, &id).state, AnchorState::Orphaned, "one undo takes the repair back");
+
+    run(&mut s, "annotation.detach", json!({"id": id}));
+    let v = view(&s, &id);
+    assert_eq!((v.state, v.note.anchor.kind, v.note.text.as_str()), (AnchorState::Resolved, AnchorKind::Document, "Garden, first"));
+}
+
+#[test]
+fn a_repair_to_a_missing_target_is_refused_and_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_with(dir.path(), NIGHT);
+    let id = create_on(&mut s, 1, "x");
+    let label = s.undo_label();
+    for anchor in [
+        json!({"kind": "scene", "scene": "00000000-0000-7000-8000-000000000000"}),
+        json!({"kind": "block", "block": block(&s, 1).replace('-', "")}),
+        json!({"kind": "scene", "scene": block(&s, 1)}),
+        json!({"kind": "mystery"}),
+        json!({}),
+    ] {
+        assert!(s.run("annotation.reanchor", &json!({"id": id, "anchor": anchor})).is_err(), "{anchor}");
+    }
+    assert_eq!(s.undo_label(), label);
+}
+
+#[test]
+fn a_passage_survives_typing_before_it_and_is_flagged_when_its_words_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, root) = project_with(dir.path(), NIGHT);
+    let id = create_in(&mut s, 1, 6, 11, "pours?");
+    assert_eq!(view(&s, &id).range, Some(6..11));
+
+    s.sel = crate::Selection::caret(scriptcraft_doc::Pos::new(1, 0));
+    run(&mut s, "text.insert", json!({"text": "Then "}));
+    let v = view(&s, &id);
+    assert_eq!((v.state, v.range), (AnchorState::Resolved, Some(11..16)), "found again by its words");
+    assert_eq!(row(&s, &id).unwrap()["anchor"]["start"], 6, "typing does not rewrite the stored hint");
+
+    s.sel = crate::Selection { anchor: scriptcraft_doc::Pos::new(1, 11), focus: scriptcraft_doc::Pos::new(1, 16) };
+    run(&mut s, "text.insert", json!({"text": "spills"}));
+    let v = view(&s, &id);
+    assert_eq!((v.state, v.para, v.range), (AnchorState::PassageLost, Some(1), None), "the quoted words are gone, the block is not");
+    assert!(v.note.anchor.block_id.is_some(), "the note is kept");
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    let again = reopen(dir.path(), &root, json!({}));
+    assert_eq!(view(&again, &id).state, AnchorState::PassageLost);
+}
+
+#[test]
+fn a_passage_note_takes_the_session_selection_and_refuses_one_across_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_with(dir.path(), NIGHT);
+    s.sel = crate::Selection { anchor: scriptcraft_doc::Pos::new(1, 0), focus: scriptcraft_doc::Pos::new(1, 5) };
+    let id = create(&mut s, json!({"kind": "selection"}), "Marta");
+    assert_eq!(view(&s, &id).range, Some(0..5));
+    s.sel = crate::Selection { anchor: scriptcraft_doc::Pos::new(1, 2), focus: scriptcraft_doc::Pos::new(3, 2) };
+    let err = s.run("annotation.create", &json!({"anchor": {"kind": "selection"}, "text": "x"})).unwrap_err();
+    assert!(matches!(err, CmdError::Params(_)), "{err}");
+    s.sel = crate::Selection::caret(scriptcraft_doc::Pos::new(1, 2));
+    assert!(s.run("annotation.create", &json!({"anchor": {"kind": "selection"}, "text": "x"})).is_err(), "an empty selection is a block note");
+}
+
+fn with_marta(dir: &Path) -> Session {
+    let (mut s, _) = project_with(dir, NIGHT);
+    let patches = Bible::empty().create_character(Character::new("c-marta", "Marta")).unwrap();
+    run(&mut s, "bible.apply", json!({"patches": patches}));
+    run(&mut s, "file.save", json!({}));
+    s
+}
+
+fn rename(s: &mut Session) -> Value {
+    let request = RenameRequest { new_name: "Marthe".into(), keep_old_as_alias: false, ..Default::default() };
+    let plan = s.bible().unwrap().unwrap().plan_rename("c-marta", &s.script, &request).unwrap();
+    let edits: Vec<Value> = plan
+        .edits
+        .iter()
+        .map(|e| json!({"para": e.para, "start": e.start, "end": e.end, "expected": e.expected, "replacement": e.replacement}))
+        .collect();
+    run(s, "bible.apply", json!({"action": "rename", "patches": plan.patches, "edits": edits}))
+}
+
+/// The discriminating test of ADR-004 "transport by a known command is a patch of the action": the
+/// anchors are rewritten in the rename's own step, so one undo gives back text and anchors bit for bit.
+#[test]
+fn rename_moves_selection_anchors_in_the_same_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = with_marta(dir.path());
+    let first = create_in(&mut s, 1, 0, 11, "Marta pours");
+    let later = create_in(&mut s, 1, 12, 18, "coffee");
+    let cue = create_in(&mut s, 2, 0, 5, "the cue");
+    run(&mut s, "file.save", json!({}));
+    let ids = [&first, &later, &cue];
+    let rows_before: Vec<Option<Value>> = ids.iter().map(|i| row(&s, i)).collect();
+    let text_before: Vec<String> = s.script.paras.iter().map(|p| p.text.clone()).collect();
+
+    let r = rename(&mut s);
+    assert_eq!(r["anchors"], 3);
+    assert_eq!(s.undo_label(), Some("Rename character"));
+    for (id, quote, start) in [(&first, "Marthe pours", 0), (&later, "coffee", 13), (&cue, "MARTHE", 0)] {
+        let stored = row(&s, id).unwrap();
+        assert_eq!(
+            (stored["anchor"]["quote"].as_str(), stored["anchor"]["start"].as_u64()),
+            (Some(quote), Some(start)),
+            "{id}: the stored anchor moved"
+        );
+        let v = view(&s, id);
+        assert_eq!(v.state, AnchorState::Resolved, "{id}");
+        let at = v.range.unwrap();
+        assert_eq!(&s.script.paras[v.para.unwrap()].text[at], quote);
+    }
+
+    assert!(s.undo());
+    assert_eq!(s.script.paras.iter().map(|p| p.text.clone()).collect::<Vec<_>>(), text_before, "one undo gives the text back");
+    assert_eq!(ids.iter().map(|i| row(&s, i)).collect::<Vec<_>>(), rows_before, "and the anchors, exactly");
+    assert!(s.redo());
+    assert_eq!(row(&s, &later).unwrap()["anchor"]["start"], 13);
+}
+
+#[test]
+fn a_rename_that_cuts_across_a_passage_leaves_it_to_resolve_by_its_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = with_marta(dir.path());
+    let id = create_in(&mut s, 1, 2, 11, "rta pours");
+    let before = row(&s, &id);
+    let r = rename(&mut s);
+    assert_eq!(r["anchors"], 0, "the edit straddles the start of the passage");
+    assert_eq!(row(&s, &id), before);
+    assert_eq!(view(&s, &id).state, AnchorState::PassageLost);
+}
+
+#[test]
+fn the_commands_that_write_notes_and_rebind_links_are_for_the_person_at_the_keyboard() {
+    let listed = crate::cmd::registry().describe(None);
+    let all = listed.as_array().unwrap();
+    let ours: Vec<&Value> = all.iter().filter(|c| c["id"].as_str().is_some_and(|i| i.starts_with("annotation."))).collect();
+    assert!(ours.len() >= 8, "{} annotation commands", ours.len());
+    for c in ours {
+        assert_eq!(c["humanOnly"], true, "{} must not be reachable by an agent", c["id"]);
+        assert!(crate::cmd::is_human_only(c["id"].as_str().unwrap()));
+    }
+    assert!(crate::cmd::is_human_only("project.confirmBlock"), "it rebinds the links of notes: the author's call");
+}
+
+#[test]
+fn an_edit_is_one_step_keeps_ten_versions_and_a_restore_is_a_new_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_with(dir.path(), NIGHT);
+    let id = create_on(&mut s, 1, "v0");
+    for i in 1..=11 {
+        run(&mut s, "annotation.edit", json!({"id": id, "text": format!("v{i}")}));
+    }
+    let n = view(&s, &id).note;
+    assert_eq!((n.text.as_str(), n.revisions.len()), ("v11", 10));
+    assert_eq!(n.revisions.last().map(|r| r.text.as_str()), Some("v1"), "v0 fell off the end");
+
+    let label = s.undo_label();
+    assert_eq!(run(&mut s, "annotation.edit", json!({"id": id, "text": " v11 "}))["changed"], false);
+    assert_eq!(run(&mut s, "annotation.edit", json!({"id": id}))["changed"], false);
+    assert_eq!(s.undo_label(), label, "a change that changes nothing makes no step");
+
+    assert!(s.undo());
+    assert_eq!(view(&s, &id).note.text, "v10", "one undo per edit, history included");
+    assert_eq!(view(&s, &id).note.revisions.len(), 10);
+    assert!(s.redo());
+
+    run(&mut s, "annotation.restoreRevision", json!({"id": id, "index": 2}));
+    let n = view(&s, &id).note;
+    assert_eq!((n.text.as_str(), n.revisions[0].text.as_str()), ("v8", "v11"));
+    assert!(s.undo());
+    assert_eq!(view(&s, &id).note.text, "v11");
+    assert!(s.run("annotation.restoreRevision", &json!({"id": id, "index": 10})).is_err());
+}
+
+#[test]
+fn status_category_and_delete_are_each_one_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_with(dir.path(), NIGHT);
+    let id = create(&mut s, json!({"kind": "document"}), "General");
+    run(&mut s, "annotation.setStatus", json!({"id": id, "status": "resolved"}));
+    run(&mut s, "annotation.edit", json!({"id": id, "category": "staging", "private": false}));
+    let n = view(&s, &id).note;
+    assert_eq!((n.status, n.private, n.resolved_ms.is_some()), (storycraft_annotation::Status::Resolved, false, true));
+    run(&mut s, "annotation.delete", json!({"id": id}));
+    assert!(notes(&s).is_empty());
+    assert!(s.undo());
+    assert_eq!(view(&s, &id).note.category, storycraft_annotation::Category::Staging);
+    assert!(s.undo());
+    assert!(s.undo());
+    assert_eq!(view(&s, &id).note.status, storycraft_annotation::Status::Open);
+    assert!(s.run("annotation.setStatus", &json!({"id": id, "status": "done"})).is_err());
+    assert!(s.run("annotation.delete", &json!({"id": "nope"})).is_err());
+}
+
+#[test]
+fn an_older_project_opens_declares_the_table_and_keeps_its_schema_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, root) = project_with(dir.path(), NIGHT);
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    drop(s);
+    let db = root.join("storycraft.sqlite");
+    let version = |c: &rusqlite::Connection| c.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0)).unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let before = version(&conn);
+    assert_eq!(before, storycraft_project::schema::latest(storycraft_project::schema::MIGRATIONS), "no migration is added");
+    conn.execute("DELETE FROM side_tables WHERE name = 'annotation'", []).unwrap();
+    drop(conn);
+
+    let mut again = reopen(dir.path(), &root, json!({}));
+    let id = create(&mut again, json!({"kind": "document"}), "Works on a project made before notes existed");
+    assert_eq!(view(&again, &id).state, AnchorState::Resolved);
+    run(&mut again, "file.save", json!({}));
+    run(&mut again, "project.close", json!({}));
+    drop(again);
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    assert_eq!(version(&conn), before);
+    let class: String = conn.query_row("SELECT class FROM side_tables WHERE name = 'annotation'", [], |r| r.get(0)).unwrap();
+    assert_eq!(class, "author");
+}
+
+#[test]
+fn the_text_limit_is_exact_and_a_refused_command_leaves_no_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_with(dir.path(), NIGHT);
+    let exact = "a".repeat(8192);
+    let id = create_on(&mut s, 1, &exact);
+    let label = s.undo_label();
+    let too_long = format!("{exact}b");
+    for bad in [
+        json!({"anchor": on_block(&s, 1), "text": too_long}),
+        json!({"anchor": on_block(&s, 1), "text": "  \n "}),
+        json!({"anchor": on_block(&s, 1)}),
+        json!({"text": "no anchor"}),
+        json!({"anchor": on_block(&s, 1), "text": "x", "category": "mystery"}),
+        json!({"anchor": passage(&s, 1, 0, 99), "text": "x"}),
+        json!({"anchor": passage(&s, 1, 4, 4), "text": "x"}),
+    ] {
+        assert!(s.run("annotation.create", &bad).is_err(), "{bad}");
+    }
+    assert!(s.run("annotation.edit", &json!({"id": id, "text": too_long})).is_err());
+    assert_eq!(s.undo_label(), label);
+    assert_eq!(notes(&s).len(), 1);
+}
+
+#[test]
+fn plain_fountain_refuses_project_notes_but_inline_notes_still_work() {
+    let mut plain = Session::new(Script::new());
+    run(&mut plain, "text.insert", json!({"text": "Birds sing."}));
+    let err = plain.run("annotation.create", &json!({"anchor": {"kind": "document"}, "text": "x"})).unwrap_err();
+    assert!(matches!(err, CmdError::Disabled(_)), "{err}");
+    assert!(matches!(plain.run("annotation.list", &json!({})).unwrap_err(), CmdError::Disabled(_)));
+    assert!(plain.annotations().is_none() && plain.annotation_counts().is_none());
+
+    plain.sel = crate::Selection { anchor: scriptcraft_doc::Pos::new(0, 0), focus: scriptcraft_doc::Pos::new(0, 5) };
+    run(&mut plain, "note.add", json!({"text": "Inline note", "author": "me"}));
+    assert_eq!(plain.script.paras[0].notes.len(), 1, "script notes are untouched by this work");
+}
+
+#[test]
+fn counts_tell_private_notes_from_the_others_and_inline_notes_are_not_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_with(dir.path(), NIGHT);
+    create(&mut s, json!({"kind": "document"}), "private by default");
+    run(&mut s, "annotation.create", json!({"anchor": {"kind": "document"}, "text": "shared", "category": "production"}));
+    s.sel = crate::Selection { anchor: scriptcraft_doc::Pos::new(1, 0), focus: scriptcraft_doc::Pos::new(1, 5) };
+    run(&mut s, "note.add", json!({"text": "inline"}));
+    let counts = s.annotation_counts().unwrap().unwrap();
+    assert_eq!((counts.total, counts.private), (2, 1));
+    assert_eq!(notes(&s).len(), 2);
+}
+
+#[test]
+fn notes_survive_a_save_a_reopen_and_a_crash_after_the_journal() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, root) = project_with(dir.path(), NIGHT);
+    let id = create_in(&mut s, 1, 6, 11, "pours");
+    let other = create(&mut s, json!({"kind": "document"}), "survives the crash");
+    s.sel = crate::Selection::caret(scriptcraft_doc::Pos::new(1, 0));
+    run(&mut s, "text.insert", json!({"text": "So "}));
+    s.project.as_ref().unwrap().with_project(|p| p.inject_fault(Some(Fault { at: Step::JournalCommitted, mode: FaultMode::Error })));
+    assert!(s.run("file.save", &json!({})).is_err(), "the save died after its journal committed");
+    drop(s);
+
+    let again = reopen(dir.path(), &root, json!({}));
+    assert!(again.script.paras[1].text.starts_with("So Marta"), "recovery replayed the text");
+    assert_eq!(view(&again, &other).note.text, "survives the crash", "and the note rows of the same save");
+    assert_eq!(view(&again, &id).range, Some(9..14), "the passage is found in the replayed text");
+}

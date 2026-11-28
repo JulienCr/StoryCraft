@@ -26,6 +26,7 @@ storycraft-fs = { path = "crates/storycraft-fs" }
 storycraft-identity = { path = "crates/storycraft-identity" }
 storycraft-project = { path = "crates/storycraft-project" }
 storycraft-bible = { path = "crates/storycraft-bible" }
+storycraft-annotation = { path = "crates/storycraft-annotation" }
 storycraft-ai = { path = "crates/storycraft-ai" }
 scriptcraft-engine = { path = "crates/engine" }
 scriptcraft-control-key = { path = "crates/control-key" }

@@ -3038,6 +3038,7 @@ dependencies = [
 name = "scriptcraft-engine"
 version = "0.5.0"
 dependencies = [
+ "rusqlite",
  "scriptcraft-collab",
  "scriptcraft-doc",
  "scriptcraft-fdx",
@@ -3050,6 +3051,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "storycraft-annotation",
  "storycraft-bible",
  "storycraft-fountain-src",
  "storycraft-fs",
@@ -3463,6 +3465,17 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "storycraft-annotation"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "storycraft-fs",
+ "storycraft-project",
  "thiserror 2.0.21",
 ]
 
