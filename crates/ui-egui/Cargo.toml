@@ -24,7 +24,6 @@ scriptcraft-collab = { workspace = true }
 scriptcraft-spell = { workspace = true }
 scriptcraft-control-key = { workspace = true }
 storycraft-ai = { workspace = true }
-sha2 = { workspace = true }
 # Settings storage shared with the other Craft apps (storytold/craft-libs#22).
 craft-settings = { workspace = true }
 egui = { workspace = true }

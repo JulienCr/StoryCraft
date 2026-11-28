@@ -748,5 +748,11 @@
   "• Script notes: none in this scene.": "• Заметки к сценарию: в этой сцене нет.",
   "Choose a provider in the AI settings first.": "Сначала выберите поставщика в настройках ИИ.",
   "The chosen provider is not available in this build.": "Выбранный поставщик недоступен в этой сборке.",
-  "Accept": "Принять"
+  "Accept": "Принять",
+  "Erase the exact text of {n} audit entries older than {d} days? The manifests stay.": "Стереть точный текст записей журнала старше {d} дн. (записей: {n})? Манифесты останутся.",
+  "Erase the exact text of all {n} audit entries? The manifests stay.": "Стереть точный текст всех записей журнала ({n})? Манифесты останутся.",
+  "Erase the whole audit journal ({n} entries)? Your text and your canon are not touched.": "Стереть весь журнал аудита (записей: {n})? Ваш текст и канон не будут затронуты.",
+  "Confirm erasure": "Подтвердите стирание",
+  "Erase": "Стереть",
+  "Wait for the running requests to finish.": "Дождитесь завершения выполняемых запросов."
 }

@@ -641,6 +641,7 @@ dependencies = [
  "scriptcraft-spell",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "storycraft-bible",
  "storycraft-fountain-src",
  "storycraft-fs",

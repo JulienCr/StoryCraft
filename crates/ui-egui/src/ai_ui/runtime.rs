@@ -35,6 +35,9 @@ pub struct Runtime {
     pub grants: Grants,
     pub ceiling: AiCeiling,
     persisted: Vec<AuditEntry>,
+    /// The stored key of each entry of `persisted`, by position: a corrupt row never shifts them.
+    ids: Vec<String>,
+    next_id: usize,
     retention: (Retention, u32),
 }
 
@@ -43,6 +46,7 @@ pub struct InFlight {
     pub request_id: String,
     pub heading: String,
     pub cancel: CancelToken,
+    project_key: String,
     rx: Receiver<Result<Outcome, GatewayError>>,
     pack: ContextPack,
     instruction: String,
@@ -76,9 +80,13 @@ fn audit_id(index: usize) -> String {
     format!("a{index:08}")
 }
 
-fn read_audit(app: &ScriptApp) -> Vec<AuditEntry> {
+/// The readable entries of the stored journal with their keys, and the next free key number. A row that cannot be
+/// read is left alone in the store and keeps its number.
+fn read_audit(app: &ScriptApp) -> (Vec<AuditEntry>, Vec<String>, usize) {
     let rows = app.session.side_rows(T_AUDIT).and_then(Result::ok).unwrap_or_default();
-    rows.into_iter().filter_map(|(_, v)| serde_json::from_value(v).ok()).collect()
+    let next = rows.iter().filter_map(|(id, _)| id.strip_prefix('a')?.parse::<usize>().ok()).max().map_or(0, |n| n + 1);
+    let (entries, ids) = rows.into_iter().filter_map(|(id, v)| Some((serde_json::from_value(v).ok()?, id))).unzip();
+    (entries, ids, next)
 }
 
 fn new_runtime(app: &ScriptApp) -> Option<Runtime> {
@@ -89,10 +97,21 @@ fn new_runtime(app: &ScriptApp) -> Option<Runtime> {
     gateway.set_grants(grants.clone());
     gateway.set_budget(Some(Budget::new(30_000, 100, 1_000_000)));
     gateway.roll_day(now_secs().div_euclid(86_400));
-    let audit = read_audit(app);
+    let (audit, ids, next_id) = read_audit(app);
     gateway.load_audit(audit.clone());
     let ceiling = ceiling_of(app);
-    Some(Runtime { root: link.root(), project_key, document_id, gateway, grants, ceiling, persisted: audit, retention: (app.prefs.ai.retention, 0) })
+    Some(Runtime {
+        root: link.root(),
+        project_key,
+        document_id,
+        gateway,
+        grants,
+        ceiling,
+        persisted: audit,
+        ids,
+        next_id,
+        retention: (app.prefs.ai.retention, 0),
+    })
 }
 
 /// Opens, switches or drops the runtime so it always belongs to the project on screen.
@@ -122,7 +141,8 @@ pub fn refresh_ceiling(app: &mut ScriptApp) {
     }
 }
 
-/// Applies the retention setting: the policy for new rows, and the purge of rows already older than the limit.
+/// Applies the retention setting to new rows. Rows already written are purged only when the project opens
+/// (`force`): a value dragged in the settings never erases anything by itself.
 pub fn apply_retention(app: &mut ScriptApp, force: bool) {
     let (retention, days) = (app.prefs.ai.retention, app.prefs.ai.retention_days);
     let Some(rt) = &mut app.ai.runtime else { return };
@@ -131,7 +151,7 @@ pub fn apply_retention(app: &mut ScriptApp, force: bool) {
     }
     rt.retention = (retention, days);
     rt.gateway.set_audit_policy(AuditPolicy { keep_sent_text: retention != Retention::ManifestOnly });
-    if retention == Retention::PurgeOlder {
+    if force && retention == Retention::PurgeOlder {
         rt.gateway.purge_older_than(days, now_secs());
     }
     sync_audit(app);
@@ -139,14 +159,20 @@ pub fn apply_retention(app: &mut ScriptApp, force: bool) {
 
 /// Writes to the project the audit rows that changed since the last write.
 pub fn sync_audit(app: &mut ScriptApp) {
-    let Some(rt) = &app.ai.runtime else { return };
+    let Some(rt) = &mut app.ai.runtime else { return };
     let snapshot = rt.gateway.audit_snapshot();
-    let rows: Vec<serde_json::Value> = snapshot
-        .iter()
-        .enumerate()
-        .filter(|(i, e)| rt.persisted.get(*i) != Some(*e))
-        .filter_map(|(i, e)| serde_json::to_value(e).ok().map(|v| json!({"id": audit_id(i), "value": v})))
-        .collect();
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    for (i, e) in snapshot.iter().enumerate() {
+        if rt.ids.len() <= i {
+            rt.ids.push(audit_id(rt.next_id));
+            rt.next_id += 1;
+        }
+        if rt.persisted.get(i) != Some(e)
+            && let Ok(v) = serde_json::to_value(e)
+        {
+            rows.push(json!({"id": rt.ids[i], "value": v}));
+        }
+    }
     if rows.is_empty() {
         return;
     }
@@ -155,6 +181,26 @@ pub fn sync_audit(app: &mut ScriptApp) {
     {
         rt.persisted = snapshot;
     }
+}
+
+/// Rows of the journal whose exact text is still kept; with `older_than` days, only those past that age.
+pub fn kept_texts(app: &ScriptApp, older_than: Option<u32>) -> usize {
+    let Some(rt) = &app.ai.runtime else { return 0 };
+    let cutoff = older_than.map(|d| storycraft_ai::audit::older_than_cutoff(d, now_secs()));
+    let kept = |e: &&AuditEntry| matches!(e.sent_text, storycraft_ai::audit::SentText::Kept(_));
+    rt.gateway.audit_snapshot().iter().filter(kept).filter(|e| cutoff.is_none_or(|c| e.at < c)).count()
+}
+
+/// Rows in the journal.
+pub fn journal_len(app: &ScriptApp) -> usize {
+    app.ai.runtime.as_ref().map_or(0, |rt| rt.gateway.audit_snapshot().len())
+}
+
+/// Erases the exact text of the rows older than `days` days, keeping the manifests.
+pub fn purge_older(app: &mut ScriptApp, days: u32) -> usize {
+    let n = app.ai.runtime.as_ref().map_or(0, |rt| rt.gateway.purge_older_than(days, now_secs()));
+    sync_audit(app);
+    n
 }
 
 /// Erases the exact text of every row of the journal, keeping the manifests.
@@ -166,11 +212,11 @@ pub fn purge_sent_text(app: &mut ScriptApp) -> usize {
 
 /// Erases the whole journal (AI-075): the canon is untouched.
 pub fn erase_audit(app: &mut ScriptApp) {
+    let stored: Vec<String> = app.session.side_rows(T_AUDIT).and_then(Result::ok).unwrap_or_default().into_iter().map(|(id, _)| id).collect();
     let Some(rt) = &mut app.ai.runtime else { return };
-    let ids: Vec<String> = (0..rt.persisted.len().max(rt.gateway.audit_snapshot().len())).map(audit_id).collect();
     rt.gateway.load_audit(Vec::new());
-    rt.persisted.clear();
-    let _ = app.session.run("ai.audit.write", &json!({"remove": ids}));
+    (rt.persisted, rt.ids) = (Vec::new(), Vec::new());
+    let _ = app.session.run("ai.audit.write", &json!({"remove": stored}));
 }
 
 /// Gives `scopes` to `key` for this project; saved in the settings when `remember`.
@@ -264,6 +310,7 @@ pub fn start(app: &mut ScriptApp, job: Job) {
         request_id: job.request.request_id.clone(),
         heading: job.heading,
         cancel,
+        project_key: rt.project_key.clone(),
         rx,
         pack: job.request.pack,
         instruction: job.request.instruction,
@@ -296,6 +343,9 @@ fn error_text(app: &ScriptApp, e: &GatewayError) -> String {
 
 fn finished(app: &mut ScriptApp, flight: InFlight, result: Result<Outcome, GatewayError>) {
     let lang = app.prefs.appearance.language;
+    if app.ai.runtime.as_ref().map(|r| &r.project_key) != Some(&flight.project_key) {
+        return;
+    }
     match result {
         Err(e) => {
             let text = error_text(app, &e);

@@ -112,10 +112,10 @@ fn audit(s: &mut Session, v: &Value) -> CmdResult {
         v.get("remove").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
     link.with_project(|pr| {
         for (id, value) in &rows {
-            pr.put_machine_row(T_AUDIT, id, value)?;
+            pr.put_log_row(T_AUDIT, id, value)?;
         }
         for id in &remove {
-            pr.remove_machine_row(T_AUDIT, id)?;
+            pr.remove_log_row(T_AUDIT, id)?;
         }
         Ok::<(), storycraft_project::Error>(())
     })
@@ -130,7 +130,7 @@ fn ceiling(s: &mut Session, v: &Value) -> CmdResult {
     if !matches!(value, "off" | "local_only" | "allowed") {
         return Err(CmdError::Params("`ceiling` must be \"off\", \"local_only\" or \"allowed\"".into()));
     }
-    link.with_project(|pr| pr.put_machine_row(T_POLICY, POLICY_ROW, &json!({"ceiling": value}))).map_err(failed)?;
+    link.with_project(|pr| pr.put_log_row(T_POLICY, POLICY_ROW, &json!({"ceiling": value}))).map_err(failed)?;
     Ok(json!({"ceiling": value}))
 }
 

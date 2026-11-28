@@ -63,6 +63,22 @@ mod native {
         pub remember: bool,
     }
 
+    /// A destructive action on the audit journal, waiting for the author's confirmation.
+    pub enum EraseAsk {
+        /// Texts older than `days`; `previous` is the retention setting to restore on cancel.
+        Older {
+            days: u32,
+            previous: (crate::persist::Retention, u32),
+            count: usize,
+        },
+        Texts {
+            count: usize,
+        },
+        Journal {
+            count: usize,
+        },
+    }
+
     /// What the assistant keeps between frames.
     #[derive(Default)]
     pub struct State {
@@ -71,6 +87,9 @@ mod native {
         pub(crate) composer: Option<Composer>,
         pub(crate) consent: Option<Consent>,
         pub(crate) settings_open: bool,
+        /// The retention days being dragged: written to the settings only when the drag is released.
+        pub(crate) retention_draft: Option<u32>,
+        pub(crate) confirm_erase: Option<EraseAsk>,
         /// Highlight the text of accepted proposals in the page (★8). Off by default; never written to the file.
         pub(crate) provenance: bool,
         pub(crate) provider_status: settings::Status,

@@ -246,59 +246,111 @@ fn a_new_project_has_the_assistant_off_and_a_plain_script_is_told_it_needs_a_pro
 
 // ---- concurrency ----
 
+/// A provider that tells the test when a request has reached it and holds the answer until released.
+fn gated_provider(entered: std::sync::mpsc::Sender<()>, gate: Arc<(Mutex<bool>, std::sync::Condvar)>) -> Arc<SimulatedProvider> {
+    let entered = Mutex::new(entered);
+    provider(true, move |req: &AiRequest| {
+        let _ = entered.lock().unwrap().send(());
+        let (open, cv) = &*gate;
+        let _held = cv.wait_timeout_while(open.lock().unwrap(), Duration::from_secs(20), |open| !*open).unwrap();
+        let from = req.pack.spans.iter().find(|s| s.role == SpanRole::Target).map(|s| s.text.clone()).unwrap_or_default();
+        Ok(rewrite_answer(req, &[(&from, "Autre.")]))
+    })
+}
+
+/// Steps the window until `done` holds; the bound only guards against a hang.
+fn step_until(h: &mut Window, what: &str, done: impl Fn(&Window) -> bool) {
+    for _ in 0..1000 {
+        step(h, 1);
+        if done(h) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("gave up waiting for {what}");
+}
+
 #[test]
 fn two_requests_on_different_scenes_run_together_and_the_same_scene_is_refused() {
     let dir = scratch("scenes");
     let (mut h, _) = project_window(&dir, Language::English);
-    let gate = Arc::new(AtomicBool::new(false));
-    let g = gate.clone();
-    let p = provider(true, move |req: &AiRequest| {
-        for _ in 0..1000 {
-            if g.load(Ordering::SeqCst) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let from = req.pack.spans.iter().find(|s| s.role == SpanRole::Target).map(|s| s.text.clone()).unwrap_or_default();
-        Ok(rewrite_answer(req, &[(&from, "Autre.")]))
-    });
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let p = gated_provider(entered_tx, gate.clone());
     use_provider(&mut h, &p);
     allow(&mut h, "allowed");
     select_line(&mut h, "Il fait chaud.");
     ask(&mut h, "Tighten");
-    for _ in 0..100 {
-        step(&mut h, 1);
-        if p.calls() == 1 {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    entered.recv_timeout(Duration::from_secs(20)).expect("the first request reaches the provider");
     assert_eq!((p.calls(), h.state().ai.in_flight()), (1, 1));
     select_line(&mut h, "Tu viens ?");
     ask(&mut h, "Tighten");
-    for _ in 0..100 {
-        step(&mut h, 1);
-        if h.state().ai.audit().iter().any(|a| matches!(a.result, storycraft_ai::audit::AuditResult::Refused(_))) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    step_until(&mut h, "the refusal of the second request", |h| h.state().ai.in_flight() == 1 && h.state().ai.audit().len() == 2);
     h.get_by_label_contains("already running on this scene");
     assert_eq!(p.calls(), 1, "the second request on the same scene never reached the provider");
+    assert!(matches!(h.state().ai.audit()[1].result, storycraft_ai::audit::AuditResult::Refused(_)), "and the refusal is audited");
     select_line(&mut h, "Marc s'assoit.");
     ask(&mut h, "Tighten");
-    for _ in 0..100 {
-        step(&mut h, 1);
-        if p.calls() == 2 {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert_eq!((p.calls(), h.state().ai.in_flight()), (2, 2), "a request on another scene runs at the same time");
-    gate.store(true, Ordering::SeqCst);
+    entered.recv_timeout(Duration::from_secs(20)).expect("a request on another scene reaches the provider while the first waits");
+    assert_eq!((p.calls(), h.state().ai.in_flight()), (2, 2), "both are in flight at the same time");
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
     settle(&mut h);
     assert_eq!(h.state().ai.entries().len(), 2);
     assert_eq!(dump(&h), dump_script(), "nothing changed while requests came and went");
+}
+
+/// A provider that waits for the author's cancel and says it saw it.
+struct Slow {
+    entered: Mutex<std::sync::mpsc::Sender<()>>,
+    saw_cancel: Arc<AtomicBool>,
+}
+
+impl AiProvider for Slow {
+    fn info(&self) -> ProviderInfo {
+        info(true)
+    }
+
+    fn complete(
+        &self,
+        _request: &AiRequest,
+        cancel: &storycraft_ai::provider::CancelToken,
+    ) -> Result<storycraft_ai::provider::ProviderOutput, ProviderError> {
+        let _ = self.entered.lock().unwrap().send(());
+        for _ in 0..4000 {
+            if cancel.is_cancelled() {
+                self.saw_cancel.store(true, Ordering::SeqCst);
+                return Err(ProviderError::Cancelled);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err(ProviderError::Timeout)
+    }
+}
+
+#[test]
+fn cancelling_stops_the_request_reaches_the_provider_and_is_audited_as_cancelled() {
+    let dir = scratch("cancel");
+    let (mut h, _) = project_window(&dir, Language::English);
+    let (tx, entered) = std::sync::mpsc::channel();
+    let saw_cancel = Arc::new(AtomicBool::new(false));
+    let slow: Arc<dyn AiProvider> = Arc::new(Slow { entered: Mutex::new(tx), saw_cancel: saw_cancel.clone() });
+    h.state_mut().ai.provider_override = Some(slow);
+    allow(&mut h, "allowed");
+    select_line(&mut h, "Il fait chaud.");
+    let before = texts(&h);
+    ask(&mut h, "Tighten");
+    entered.recv_timeout(Duration::from_secs(20)).expect("the request reaches the provider");
+    assert_eq!(h.state().ai.in_flight(), 1);
+    h.state_mut().execute("ui.ai.cancel", json!({})).unwrap();
+    step_until(&mut h, "the cancelled request to end", |h| h.state().ai.in_flight() == 0);
+    assert!(saw_cancel.load(Ordering::SeqCst), "the provider was told");
+    let audit = h.state().ai.audit();
+    assert!(matches!(&audit[0].result, storycraft_ai::audit::AuditResult::Failed(why) if why.contains("cancelled")), "{:?}", audit[0].result);
+    step(&mut h, 3);
+    h.get_by_label_contains("Request cancelled.");
+    assert!(h.state().ai.entries().is_empty(), "no proposal came of it");
+    assert_eq!(texts(&h), before);
 }
 
 fn dump_script() -> String {
@@ -762,4 +814,120 @@ fn a_rebase_relocates_a_unique_passage_and_refuses_a_missing_or_repeated_one() {
     assert_eq!((a.start, a.end, a.rebased), (16, 21, true));
     assert!(rebase(&proposal_on("chaud et chaud", "chaud").1, &proposal_on("chaud et chaud", "chaud").0).is_none(), "twice: not guessed");
     assert!(rebase(&proposal_on("froid", "chaud").1, &proposal_on("froid", "chaud").0).is_none(), "gone");
+}
+
+// ---- review round 1 ----
+
+fn audit_row(request_id: &str, at: i64, text: &str) -> Value {
+    json!({
+        "request_id": request_id, "attempt": 1, "at": at, "provider_id": "fake", "model": "m1", "endpoint": null, "locality": "Remote",
+        "scopes": [], "spans": [], "warnings": [], "bytes": 3, "estimated_tokens": 1, "payload_sha256": "abc",
+        "sent_text": {"Kept": text}, "result": {"Done": {"accepted": 1, "rejected": 0}}, "usage": null, "denied_tool_requests": 0,
+    })
+}
+
+fn reopen(h: &mut Window, root: &Path) {
+    h.state_mut().execute("project.close", json!({"discardAutosave": true})).unwrap();
+    step(h, 3);
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap()})).unwrap();
+    step(h, 3);
+}
+
+fn stored_text(h: &Window, id: &str) -> String {
+    h.state().session.project.as_ref().unwrap().side_row("ai_audit", id).unwrap().unwrap()["sent_text"].to_string()
+}
+
+#[test]
+fn a_retention_value_dragged_through_intermediate_steps_purges_nothing_until_the_author_confirms() {
+    let dir = scratch("retention");
+    let (mut h, root) = project_window(&dir, Language::English);
+    h.state_mut().session.run("ai.audit.write", &json!({"rows": [{"id": "a00000000", "value": audit_row("old", 1_000, "secret")}]})).unwrap();
+    reopen(&mut h, &root);
+    assert_eq!(h.state().ai.audit().len(), 1);
+    // The settings take every intermediate value of a drag: none of them erases anything.
+    h.state_mut().prefs.ai.retention = scriptcraft_ui_egui::persist::Retention::PurgeOlder;
+    for days in [3650, 400, 30, 5, 1, 2, 3] {
+        h.state_mut().prefs.ai.retention_days = days;
+        step(&mut h, 3);
+        assert!(stored_text(&h, "a00000000").contains("secret"), "{days} days: still kept");
+    }
+    h.state_mut().prefs.ai.retention = scriptcraft_ui_egui::persist::Retention::Keep;
+    // The explicit gesture: choosing the mode asks first, and cancelling erases nothing and restores the setting.
+    h.state_mut().execute("ui.ai.settings", json!({})).unwrap();
+    step(&mut h, 4);
+    click(&mut h, "Erase it when older than");
+    h.get_by_label_contains("Erase the exact text of 1 audit entries older than 3 days");
+    assert!(stored_text(&h, "a00000000").contains("secret"), "asked, not erased");
+    click(&mut h, "Cancel");
+    assert_eq!(h.state().prefs.ai.retention, scriptcraft_ui_egui::persist::Retention::Keep, "cancel restores the setting");
+    assert!(stored_text(&h, "a00000000").contains("secret"));
+    click(&mut h, "Erase it when older than");
+    click(&mut h, "Erase");
+    assert!(stored_text(&h, "a00000000").contains("Purged"), "erased after the confirmation");
+    assert_eq!(h.state().ai.audit()[0].payload_sha256, "abc", "the manifest stays");
+}
+
+#[test]
+fn erasing_the_exact_texts_or_the_journal_asks_first() {
+    let dir = scratch("erase");
+    let (mut h, root) = project_window(&dir, Language::English);
+    h.state_mut().session.run("ai.audit.write", &json!({"rows": [{"id": "a00000000", "value": audit_row("old", 1_000, "secret")}]})).unwrap();
+    reopen(&mut h, &root);
+    h.state_mut().execute("ui.ai.settings", json!({})).unwrap();
+    step(&mut h, 4);
+    click(&mut h, "Erase the exact texts now");
+    assert!(stored_text(&h, "a00000000").contains("secret"), "asked, not erased");
+    click(&mut h, "Cancel");
+    click(&mut h, "Erase the whole journal");
+    click(&mut h, "Erase");
+    assert!(h.state().ai.audit().is_empty());
+    assert!(h.state().session.project.as_ref().unwrap().side_row("ai_audit", "a00000000").unwrap().is_none());
+}
+
+#[test]
+fn a_corrupt_journal_row_neither_shifts_the_keys_nor_is_overwritten() {
+    let dir = scratch("corrupt");
+    let (mut h, root) = project_window(&dir, Language::English);
+    let rows = json!({"rows": [{"id": "a00000000", "value": {"garbage": 1}}, {"id": "a00000001", "value": audit_row("old", 1_000, "kept")}]});
+    h.state_mut().session.run("ai.audit.write", &rows).unwrap();
+    reopen(&mut h, &root);
+    assert_eq!(h.state().ai.audit().len(), 1, "the corrupt row is skipped");
+    let p = provider(true, chaud_answer);
+    use_provider(&mut h, &p);
+    allow(&mut h, "allowed");
+    select_line(&mut h, "Il fait chaud.");
+    ask(&mut h, "Tighten");
+    settle(&mut h);
+    let link = h.state().session.project.as_ref().unwrap();
+    assert_eq!(link.side_row("ai_audit", "a00000000").unwrap().unwrap(), json!({"garbage": 1}), "left as it was");
+    assert!(link.side_row("ai_audit", "a00000001").unwrap().unwrap()["sent_text"].to_string().contains("kept"), "the old row is not overwritten");
+    assert!(link.side_row("ai_audit", "a00000002").unwrap().is_some(), "the new entry took the next free key");
+}
+
+#[cfg(feature = "claude-cli")]
+#[test]
+fn claude_p_is_a_remote_provider_and_its_consent_dialog_says_it_leaves_the_machine() {
+    use storycraft_ai::claude_cli::{ClaudeCli, ClaudeCliConfig};
+    let cli = ClaudeCli::new(ClaudeCliConfig {
+        program: "no-such-claude-binary".into(),
+        model: None,
+        scratch_root: std::env::temp_dir(),
+        parent_env: Vec::new(),
+        extra_env: Vec::new(),
+    });
+    assert_eq!(cli.info().locality, Locality::Remote);
+    let dir = scratch("cli-consent");
+    let (mut h, _) = project_window(&dir, Language::French);
+    let dynamic: Arc<dyn AiProvider> = Arc::new(cli);
+    h.state_mut().ai.provider_override = Some(dynamic);
+    allow(&mut h, "allowed");
+    select_line(&mut h, "Il fait chaud.");
+    h.state_mut().execute("ui.ai.ask", json!({})).unwrap();
+    step(&mut h, 3);
+    click(&mut h, "Resserrer");
+    click(&mut h, "Envoyer");
+    assert!(h.state().ai.consent_pending(), "a remote provider asks first");
+    h.get_by_label_contains("quitte cette machine");
+    click(&mut h, "Annuler");
+    assert!(h.state().ai.audit().is_empty(), "nothing was started");
 }

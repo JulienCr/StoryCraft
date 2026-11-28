@@ -53,6 +53,7 @@ pub fn diff_job(t: &Tokens, before: &str, removed: &str, added: &str, after: &st
         0.0,
         TextFormat { font_id: font.clone(), color: rfg, background: rbg, strikethrough: Stroke::new(1.2, rfg), ..Default::default() },
     );
+    job.append(" ", 0.0, plain.clone());
     job.append(added, 0.0, TextFormat { font_id: font, color: afg, background: abg, ..Default::default() });
     job.append(&head(after, CONTEXT), 0.0, plain);
     job
@@ -194,5 +195,16 @@ pub fn paint_cards(app: &mut ScriptApp, ui: &mut Ui, layout: &Layout, rects: &[R
     }
     for a in acts {
         super::apply(app, a);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_struck_text_and_the_inserted_text_are_set_apart() {
+        let job = diff_job(&Tokens::get(false), "Il fait ", "chaud", "torride", ".");
+        assert_eq!(job.text, "Il fait chaud torride.");
     }
 }

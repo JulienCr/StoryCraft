@@ -3159,7 +3159,6 @@ dependencies = [
  "scriptcraft-ui-egui",
  "serde",
  "serde_json",
- "sha2",
  "storycraft-ai",
  "storycraft-bible",
  "storycraft-project",

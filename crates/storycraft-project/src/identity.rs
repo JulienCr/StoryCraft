@@ -417,8 +417,12 @@ pub(crate) fn read_ambiguities(conn: &Connection, doc_id: &str) -> Result<Vec<Am
 
 /// Cap of the JSON of one machine row: a record, not a payload.
 const MAX_MACHINE_ROW_BYTES: usize = 64 * 1024;
-/// Cap of one row of a machine log table.
+/// Cap of one row of a log table.
 const MAX_LOG_ROW_BYTES: usize = 512 * 1024;
+
+/// The machine tables whose rows their owner may replace or delete: the AI audit journal and the project's AI
+/// ceiling (ADR-005 star 7). Every other machine table stays insert-only (ADR-004 decision 3).
+pub const LOG_TABLES: [&str; 2] = ["ai_audit", "ai_policy"];
 
 impl crate::project::Project {
     /// Every tombstone of `doc_id`, retired or revived.
@@ -466,31 +470,34 @@ impl crate::project::Project {
         Ok(n == 1)
     }
 
-    /// Write a row of a machine LOG table (audit journals): inserted, or replaced by its owner, as one write.
-    /// Proposals and other records keep [`Project::add_machine_row`]. The cap is larger: a row may carry sent text.
-    pub fn put_machine_row(&mut self, table: &str, row_id: &str, value: &serde_json::Value) -> Result<()> {
+    /// Write a row of a log table: inserted, or replaced by its owner. Only the tables of [`LOG_TABLES`] qualify,
+    /// so no record table (proposals, imports) can be overwritten. The cap is larger than a record's.
+    pub fn put_log_row(&mut self, table: &str, row_id: &str, value: &serde_json::Value) -> Result<()> {
         self.ensure_writable()?;
         crate::ids::validate_row_id(row_id)?;
-        self.require_machine_table(table)?;
+        self.require_log_table(table)?;
         let json = value.to_string();
         if json.len() > MAX_LOG_ROW_BYTES {
-            return Err(Error::TooLarge { what: "machine log row", size: json.len() as u64, max: MAX_LOG_ROW_BYTES as u64 });
+            return Err(Error::TooLarge { what: "log row", size: json.len() as u64, max: MAX_LOG_ROW_BYTES as u64 });
         }
         self.conn.execute(
-            "INSERT INTO side_rows(tbl, row_id, value_json) VALUES (?1, ?2, ?3)              ON CONFLICT(tbl, row_id) DO UPDATE SET value_json = excluded.value_json",
+            "INSERT INTO side_rows(tbl, row_id, value_json) VALUES (?1, ?2, ?3) ON CONFLICT(tbl, row_id) DO UPDATE SET value_json = excluded.value_json",
             params![table, row_id, json],
         )?;
         Ok(())
     }
 
-    /// Delete a row of a machine log table; `false` when it was not there.
-    pub fn remove_machine_row(&mut self, table: &str, row_id: &str) -> Result<bool> {
+    /// Delete a row of a log table; `false` when it was not there.
+    pub fn remove_log_row(&mut self, table: &str, row_id: &str) -> Result<bool> {
         self.ensure_writable()?;
-        self.require_machine_table(table)?;
+        self.require_log_table(table)?;
         Ok(self.conn.execute("DELETE FROM side_rows WHERE tbl = ?1 AND row_id = ?2", params![table, row_id])? == 1)
     }
 
-    fn require_machine_table(&self, table: &str) -> Result<()> {
+    fn require_log_table(&self, table: &str) -> Result<()> {
+        if !LOG_TABLES.contains(&table) {
+            return invalid(format!("side table {table} is not a log table"));
+        }
         match crate::side::table_class(&self.conn, table)? {
             Some(crate::side::SideClass::Machine) => Ok(()),
             Some(other) => invalid(format!("side table {table} is {other:?}, not a machine table")),

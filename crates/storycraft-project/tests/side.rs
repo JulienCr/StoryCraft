@@ -182,3 +182,54 @@ fn an_inverse_swaps_expect_and_value() {
     assert_eq!(p.inverse(), patch("n1", None, Some(json!(1))));
     assert_eq!(p.inverse().inverse(), p);
 }
+
+fn log_value(json_len: usize) -> serde_json::Value {
+    // `{"t":"..."}` costs 8 bytes around the text.
+    json!({"t": "x".repeat(json_len - 8)})
+}
+
+#[test]
+fn only_the_log_tables_may_be_replaced_or_deleted_by_their_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = seeded(dir.path());
+    p.declare_side_table("ai_proposals", SideClass::Machine).unwrap();
+    p.declare_side_table("ai_audit", SideClass::Machine).unwrap();
+    p.add_machine_row("ai_proposals", "p1", &json!({"v": 1})).unwrap();
+
+    for refused in [NOTES, "ai_proposals", "undeclared_table"] {
+        assert!(matches!(p.put_log_row(refused, "r", &json!({"v": 2})), Err(Error::Invalid(_))), "put {refused}");
+        assert!(matches!(p.remove_log_row(refused, "p1"), Err(Error::Invalid(_))), "remove {refused}");
+    }
+    assert_eq!(p.side_row("ai_proposals", "p1").unwrap(), Some(json!({"v": 1})), "a record is neither replaced nor deleted");
+    assert!(p.side_row(NOTES, "r").unwrap().is_none());
+
+    p.put_log_row("ai_audit", "a1", &json!({"v": 1})).unwrap();
+    p.put_log_row("ai_audit", "a1", &json!({"v": 2})).unwrap();
+    assert_eq!(p.side_row("ai_audit", "a1").unwrap(), Some(json!({"v": 2})), "the owner replaces its row");
+    assert!(p.remove_log_row("ai_audit", "a1").unwrap());
+    assert!(!p.remove_log_row("ai_audit", "a1").unwrap(), "already gone");
+}
+
+#[test]
+fn a_log_table_must_be_declared_as_a_machine_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = seeded(dir.path());
+    assert!(matches!(p.put_log_row("ai_audit", "a1", &json!({})), Err(Error::Invalid(_))), "undeclared");
+    p.declare_side_table("ai_audit", SideClass::Author).unwrap();
+    assert!(matches!(p.put_log_row("ai_audit", "a1", &json!({})), Err(Error::Invalid(_))), "an author table is not a log");
+}
+
+#[test]
+fn a_log_row_is_capped_at_512_kib_and_a_read_only_project_refuses_the_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = seeded(dir.path());
+    p.declare_side_table("ai_audit", SideClass::Machine).unwrap();
+    const CAP: usize = 512 * 1024;
+    p.put_log_row("ai_audit", "max", &log_value(CAP)).unwrap();
+    assert!(matches!(p.put_log_row("ai_audit", "over", &log_value(CAP + 1)), Err(Error::TooLarge { .. })), "max + 1");
+    assert!(p.side_row("ai_audit", "over").unwrap().is_none());
+    drop(p);
+    let mut ro = Project::open(dir.path(), &OpenOptions { read_only: true, ..OpenOptions::default() }).unwrap();
+    assert!(matches!(ro.put_log_row("ai_audit", "x", &json!({})), Err(Error::ReadOnlyProject)));
+    assert!(matches!(ro.remove_log_row("ai_audit", "max"), Err(Error::ReadOnlyProject)));
+}

@@ -5,9 +5,9 @@ use storycraft_ai::consent::{Grants, ProviderKey};
 use storycraft_ai::pack::{ContextPack, Scope};
 use storycraft_ai::provider::Locality;
 
-use super::Consent;
 use super::runtime;
 use super::settings::{self, Status};
+use super::{Consent, EraseAsk};
 use crate::ScriptApp;
 use crate::i18n::Language;
 use crate::persist::Retention;
@@ -35,6 +35,7 @@ pub fn show(app: &mut ScriptApp, ctx: &egui::Context) {
     composer(app, ctx);
     consent(app, ctx);
     settings_window(app, ctx);
+    confirm_erase(app, ctx);
 }
 
 fn scope_label(lang: Language, s: Scope) -> &'static str {
@@ -248,8 +249,12 @@ fn settings_window(app: &mut ScriptApp, ctx: &egui::Context) {
     }
     let (lang, t) = (app.prefs.appearance.language, app.tokens());
     let mut open = true;
-    let mut purge = false;
-    let mut erase = false;
+    let mut ask: Option<EraseAsk> = None;
+    let mut commit_days: Option<u32> = None;
+    let mut mode_to_purge = false;
+    let draft_in = app.ai.retention_draft;
+    let previous = (app.prefs.ai.retention, app.prefs.ai.retention_days);
+    let mut draft_out = draft_in;
     let mut revoke: Option<ProviderKey> = None;
     let status = app.ai.provider_status.clone();
     let grants: Grants = app.ai.runtime.as_ref().map(|r| app.prefs.ai.settings.grants_for(&r.project_key)).unwrap_or_default();
@@ -317,15 +322,30 @@ fn settings_window(app: &mut ScriptApp, ctx: &egui::Context) {
             ui.add_space(6.0);
             ui.label(RichText::new(lang.text("Audit journal: the exact text sent")).strong());
             let ai = &mut app.prefs.ai;
+            let before = ai.retention;
             ui.radio_value(&mut ai.retention, Retention::Keep, lang.text("Keep it as long as the project exists"));
             ui.horizontal(|ui| {
                 ui.radio_value(&mut ai.retention, Retention::PurgeOlder, lang.text("Erase it when older than"));
-                ui.add(egui::DragValue::new(&mut ai.retention_days).range(1..=3650).suffix(format!(" {}", lang.text("days"))));
+                let mut days = draft_in.unwrap_or(ai.retention_days);
+                let r = ui.add(egui::DragValue::new(&mut days).range(1..=3650).suffix(format!(" {}", lang.text("days"))));
+                if r.changed() {
+                    draft_out = Some(days);
+                }
+                if r.drag_stopped() || r.lost_focus() {
+                    commit_days = Some(days);
+                }
             });
             ui.radio_value(&mut ai.retention, Retention::ManifestOnly, lang.text("Keep only the manifest (never the text)"));
+            mode_to_purge = before != Retention::PurgeOlder && ai.retention == Retention::PurgeOlder;
             ui.horizontal(|ui| {
-                purge = ui.button(lang.text("Erase the exact texts now")).clicked();
-                erase = ui.button(lang.text("Erase the whole journal")).clicked();
+                if ui.button(lang.text("Erase the exact texts now")).clicked() {
+                    ask = Some(EraseAsk::Texts { count: runtime::kept_texts(app, None) });
+                }
+                let idle = app.ai.inflight.is_empty();
+                let erase = egui::Button::new(lang.text("Erase the whole journal"));
+                if ui.add_enabled(idle, erase).on_disabled_hover_text(lang.text("Wait for the running requests to finish.")).clicked() {
+                    ask = Some(EraseAsk::Journal { count: runtime::journal_len(app) });
+                }
             });
             ui.add_space(6.0);
             ui.label(RichText::new(lang.text("Consents for this project")).strong());
@@ -351,14 +371,75 @@ fn settings_window(app: &mut ScriptApp, ctx: &egui::Context) {
     if let Some(key) = revoke {
         runtime::revoke(app, &key);
     }
-    if purge {
-        let n = runtime::purge_sent_text(app);
-        app.set_status(lang.count(n, "{n} exact text erased.", "{n} exact texts erased."));
+    app.ai.retention_draft = draft_out;
+    if let Some(days) = commit_days.filter(|d| *d != app.prefs.ai.retention_days) {
+        app.ai.retention_draft = None;
+        app.prefs.ai.retention_days = days;
+        if app.prefs.ai.retention == Retention::PurgeOlder {
+            ask = ask_older(app, days, previous);
+        }
+    } else if mode_to_purge {
+        ask = ask_older(app, app.prefs.ai.retention_days, previous);
     }
-    if erase {
-        runtime::erase_audit(app);
+    if ask.is_some() {
+        app.ai.confirm_erase = ask;
     }
     app.ai.settings_open = open;
+}
+
+/// The confirmation to ask before erasing texts older than `days`; none when nothing would be erased.
+fn ask_older(app: &ScriptApp, days: u32, previous: (Retention, u32)) -> Option<EraseAsk> {
+    let count = runtime::kept_texts(app, Some(days));
+    (count > 0).then_some(EraseAsk::Older { days, previous, count })
+}
+
+/// Nothing on the audit journal is erased before the author confirms here.
+fn confirm_erase(app: &mut ScriptApp, ctx: &egui::Context) {
+    let Some(ask) = app.ai.confirm_erase.take() else { return };
+    let lang = app.prefs.appearance.language;
+    let text = match &ask {
+        EraseAsk::Older { days, count, .. } => lang.format(
+            "Erase the exact text of {n} audit entries older than {d} days? The manifests stay.",
+            &[("n", count.to_string()), ("d", days.to_string())],
+        ),
+        EraseAsk::Texts { count } => lang.format("Erase the exact text of all {n} audit entries? The manifests stay.", &[("n", count.to_string())]),
+        EraseAsk::Journal { count } => {
+            lang.format("Erase the whole audit journal ({n} entries)? Your text and your canon are not touched.", &[("n", count.to_string())])
+        }
+    };
+    let mut answer = None;
+    egui::Window::new(lang.text("Confirm erasure"))
+        .id(Id::new("ai-erase"))
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .collapsible(false)
+        .resizable(false)
+        .show(ctx, |ui| {
+            ui.label(text);
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button(lang.text("Erase")).clicked() {
+                    answer = Some(true);
+                }
+                if ui.button(lang.text("Cancel")).clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+    match (answer, ask) {
+        (None, ask) => app.ai.confirm_erase = Some(ask),
+        (Some(true), EraseAsk::Older { days, .. }) => {
+            let n = runtime::purge_older(app, days);
+            app.set_status(lang.count(n, "{n} exact text erased.", "{n} exact texts erased."));
+        }
+        (Some(true), EraseAsk::Texts { .. }) => {
+            let n = runtime::purge_sent_text(app);
+            app.set_status(lang.count(n, "{n} exact text erased.", "{n} exact texts erased."));
+        }
+        (Some(true), EraseAsk::Journal { .. }) if app.ai.inflight.is_empty() => runtime::erase_audit(app),
+        (Some(true), EraseAsk::Journal { .. }) => app.set_status(lang.text("Wait for the running requests to finish.")),
+        (Some(false), EraseAsk::Older { previous, .. }) => (app.prefs.ai.retention, app.prefs.ai.retention_days) = previous,
+        (Some(false), _) => {}
+    }
 }
 
 fn scope_short(lang: Language, s: Scope) -> &'static str {

@@ -154,6 +154,12 @@ fn audit_and_ceiling_are_written_at_once_without_a_step_or_the_dirty_mark() {
 }
 
 #[test]
+fn the_log_tables_of_the_project_crate_are_the_audit_and_the_ceiling() {
+    assert_eq!(storycraft_project::LOG_TABLES, [T_AUDIT, T_POLICY]);
+    assert!(!storycraft_project::LOG_TABLES.contains(&T_PROPOSALS), "proposals stay insert-only");
+}
+
+#[test]
 fn every_ai_write_command_is_for_the_person_at_the_keyboard() {
     for id in ["ai.proposal.record", "ai.proposal.accept", "ai.proposal.refuse", "ai.audit.write", "ai.ceiling.set"] {
         assert!(crate::cmd::is_human_only(id), "{id}");

@@ -748,5 +748,11 @@
   "• Script notes: none in this scene.": "• Script notes: none in this scene.",
   "Choose a provider in the AI settings first.": "Choose a provider in the AI settings first.",
   "The chosen provider is not available in this build.": "The chosen provider is not available in this build.",
-  "Accept": "Accept"
+  "Accept": "Accept",
+  "Erase the exact text of {n} audit entries older than {d} days? The manifests stay.": "Erase the exact text of {n} audit entries older than {d} days? The manifests stay.",
+  "Erase the exact text of all {n} audit entries? The manifests stay.": "Erase the exact text of all {n} audit entries? The manifests stay.",
+  "Erase the whole audit journal ({n} entries)? Your text and your canon are not touched.": "Erase the whole audit journal ({n} entries)? Your text and your canon are not touched.",
+  "Confirm erasure": "Confirm erasure",
+  "Erase": "Erase",
+  "Wait for the running requests to finish.": "Wait for the running requests to finish."
 }
