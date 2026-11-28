@@ -357,7 +357,7 @@ fn a_dual_speech_over_a_page_break_prints_no_more_and_no_contd_in_a_play() {
     let words = |n: usize| (0..n).map(|i| format!("Phrase numero {i} est ici.")).collect::<Vec<_>>().join(" ");
     let mut ben = Para::new(Element::Character, "BEN");
     ben.dual = true;
-    let paras = vec![Para::new(Element::Character, "ANA"), Para::new(Element::Dialogue, &words(150)), ben, Para::new(Element::Dialogue, &words(60))];
+    let paras = vec![Para::new(Element::Character, "ANA"), Para::new(Element::Dialogue, words(150)), ben, Para::new(Element::Dialogue, words(60))];
     let mut film = Script::from_paras(paras.clone()).unwrap();
     assert!(layout(&film).pages.iter().flat_map(|p| &p.lines).any(|x| x.kind == LineKind::More), "a film still prints (MORE)");
     film.settings = Settings::for_theatre(TheatreStyle::Centered);
