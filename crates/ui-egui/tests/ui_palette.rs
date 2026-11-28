@@ -190,7 +190,7 @@ fn clicking_a_result_keeps_the_focused_split_pane() {
 
 #[test]
 fn escape_returns_focus_to_the_field_that_had_it() {
-    let (mut h, file) = dirty_window("focus");
+    let (mut h, file) = dirty_window("focus-field");
     h.state_mut().execute("ui.find", json!({})).unwrap();
     step(&mut h, 3);
     type_text(&mut h, "ab");
