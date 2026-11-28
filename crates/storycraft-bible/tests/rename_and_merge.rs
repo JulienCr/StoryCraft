@@ -686,3 +686,52 @@ fn the_marker_can_be_set_and_cleared_explicitly() {
     assert_eq!(plan.skipped_sheets.len(), 1);
     assert!(bible.set_name_inheritance("c-clara", true).is_err(), "a shared sheet has no marker");
 }
+
+#[test]
+fn restoring_a_retired_inheriting_sheet_re_adopts_the_current_shared_name_and_undoes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.override_character("c-clara", "ep2", "c-ep2", |c| c.description = "Cheffe".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let patches = bible.delete_character("c-ep2", 1).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let plan = bible.plan_rename("c-clara", &script(&[]), &rename_to_claire()).unwrap();
+    commit(&mut p, &mut bible, plan.patches);
+    let retired = bible.character("c-ep2").unwrap().clone();
+    assert_eq!(retired.name, "Clara");
+
+    let patches = bible.restore_character("c-ep2").unwrap();
+    commit(&mut p, &mut bible, patches.clone());
+    let sheet = bible.character("c-ep2").unwrap();
+    assert_eq!((sheet.name.as_str(), sheet.inherits_name, sheet.description.as_str()), ("Claire", Some(true), "Cheffe"));
+
+    commit(&mut p, &mut bible, undo(&patches));
+    assert_eq!(bible.character("c-ep2").unwrap(), &retired);
+}
+
+#[test]
+fn restoring_a_retired_deliberate_name_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = clara_and_marc(&mut p);
+    let patches = bible.override_character("c-clara", "ep2", "c-ep2", |c| c.name = "Clarita".into()).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let patches = bible.delete_character("c-ep2", 1).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let plan = bible.plan_rename("c-clara", &script(&[]), &rename_to_claire()).unwrap();
+    commit(&mut p, &mut bible, plan.patches);
+    let patches = bible.restore_character("c-ep2").unwrap();
+    commit(&mut p, &mut bible, patches);
+    assert_eq!(bible.character("c-ep2").unwrap().name, "Clarita");
+}
+
+#[test]
+fn a_shared_sheet_cannot_carry_a_name_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let bible = clara_and_marc(&mut p);
+    let mut c = character("c-new", "Nouvelle");
+    c.inherits_name = Some(true);
+    assert!(bible.create_character(c).is_err());
+}

@@ -136,7 +136,10 @@ impl Bible {
         c.retired_at_revision = None;
         let mut edit = Edit::new(self);
         if let (Some(base), Some(episode)) = (&c.overrides, &c.scope) {
-            self.live_character(base)?;
+            let shared_name = self.live_character(base)?.name.clone();
+            if c.inherits_name == Some(true) {
+                c.name = shared_name;
+            }
             self.reject_second_override(
                 self.characters.values().map(|o| (o.id.as_str(), &o.scope, &o.overrides, o.retired_at_revision)),
                 base,

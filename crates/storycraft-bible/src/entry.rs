@@ -82,6 +82,9 @@ impl Entry for Character {
             alias_key(a)?;
         }
         self.standing.validate()?;
+        if self.scope.is_none() && self.inherits_name.is_some() {
+            return invalid(format!("{} is a shared sheet: only episode sheets carry a name marker", self.id));
+        }
         check_episode_link(&self.scope, &self.overrides, &self.id, |base| {
             bible.character(base).map(|b| b.scope.is_none() && b.retired_at_revision.is_none())
         })
