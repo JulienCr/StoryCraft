@@ -492,6 +492,19 @@ fn identity_fields_are_written_when_they_lose_the_keyboard_as_one_undo_step() {
 }
 
 #[test]
+fn closing_the_window_writes_a_field_still_being_typed_and_asks_before_leaving() {
+    let dir = scratch("close-draft");
+    let (mut h, _) = project_window(&dir, Language::English);
+    new_character(&mut h, "Camille");
+    h.state_mut().execute("file.save", json!({})).unwrap();
+    type_into(&mut h, "Who this character is", "Une pianiste.");
+    assert!(!h.state().session.dirty, "the draft alone does not mark the project unsaved");
+    assert!(!h.state_mut().close_requested(), "the typed text is unsaved work: the window asks first");
+    assert_eq!(live_bible(&h).resolve_name("Camille").unwrap().description, "Une pianiste.");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_deleted_place_stays_restorable_after_a_reopen() {
     let dir = scratch("deleted");
     let (mut h, root) = project_window(&dir, Language::English);

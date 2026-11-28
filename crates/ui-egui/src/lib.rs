@@ -506,7 +506,7 @@ impl ScriptApp {
     /// Write settings (the app calls this on exit). A script with no unsaved changes, or one
     /// the user chose not to save, leaves no recovery file behind.
     pub fn on_exit(&mut self) {
-        self.flush_summary_draft();
+        self.flush_drafts();
         self.flush_prefs();
         printing::cleanup(self);
         // "Don't save" gives the unsaved changes up: the project's autosave goes with them.
@@ -532,7 +532,7 @@ impl ScriptApp {
     /// The process is being terminated: keep unsaved changes as a recovery copy (offered at the
     /// next start) and save settings. Unlike [`ScriptApp::on_exit`] it never clears recovery.
     pub fn emergency_save(&mut self) {
-        self.flush_summary_draft();
+        self.flush_drafts();
         if self.session.has_project() {
             if self.session.dirty {
                 let _ = self.session.run("project.autosave", &json!({}));
@@ -615,6 +615,12 @@ impl ScriptApp {
     /// The status bar's current message, if any.
     pub fn status_message(&self) -> Option<&str> {
         self.status.as_ref().map(|(s, _)| s.as_str())
+    }
+
+    /// Write what is still being typed (synopsis, bible fields) into the project, one undo step each.
+    pub(crate) fn flush_drafts(&mut self) {
+        self.flush_summary_draft();
+        bible_ui::flush_drafts(self);
     }
 
     /// Write the synopsis being typed in the Inspector into the script, as one undo step.
@@ -1149,7 +1155,7 @@ impl ScriptApp {
 
     /// The close button was pressed: `true` to close now, `false` to ask first.
     pub fn close_requested(&mut self) -> bool {
-        self.flush_summary_draft();
+        self.flush_drafts();
         if self.session.dirty && !self.quit_requested {
             self.confirm_close = true;
             return false;
