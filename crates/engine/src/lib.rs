@@ -68,6 +68,8 @@ pub struct CommandSpec {
     pub mutates: bool,
     /// `None` = enabled; `Some(reason)` = disabled.
     pub enabled: fn(&Session) -> Option<&'static str>,
+    /// Only the person at the keyboard may run it: the MCP server refuses it and does not list it.
+    pub human_only: bool,
     pub run: fn(&mut Session, &Value) -> CmdResult,
 }
 
@@ -77,7 +79,7 @@ fn always(_: &Session) -> Option<&'static str> {
 
 impl CommandSpec {
     pub const fn new(id: &'static str, label: &'static str, location: &'static str, run: fn(&mut Session, &Value) -> CmdResult) -> Self {
-        CommandSpec { id, label, location, shortcut: "", params: "{}", mutates: true, enabled: always, run }
+        CommandSpec { id, label, location, shortcut: "", params: "{}", mutates: true, enabled: always, human_only: false, run }
     }
     pub const fn key(mut self, s: &'static str) -> Self {
         self.shortcut = s;
@@ -90,6 +92,11 @@ impl CommandSpec {
     /// Doesn't change the document (navigation, queries, export).
     pub const fn pure(mut self) -> Self {
         self.mutates = false;
+        self
+    }
+    /// Not for agents: see [`CommandSpec::human_only`].
+    pub const fn human_only(mut self) -> Self {
+        self.human_only = true;
         self
     }
     pub const fn when(mut self, f: fn(&Session) -> Option<&'static str>) -> Self {
@@ -122,6 +129,9 @@ impl Registry {
                 .iter()
                 .map(|c| {
                     let mut v = serde_json::json!({"id": c.id, "label": c.label, "location": c.location, "shortcut": c.shortcut, "params": c.params, "mutates": c.mutates});
+                    if let (true, Some(o)) = (c.human_only, v.as_object_mut()) {
+                        o.insert("humanOnly".into(), Value::Bool(true));
+                    }
                     if let (Some(s), Some(o)) = (s, v.as_object_mut()) {
                         o.insert("enabled".into(), Value::Bool((c.enabled)(s).is_none()));
                     }

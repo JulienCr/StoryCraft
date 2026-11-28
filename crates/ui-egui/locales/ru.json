@@ -532,6 +532,7 @@
   "production tags: {n}": "production tags: {n}",
   "revision marks: {n}": "revision marks: {n}",
   "text": "текст",
+  "the author": "автор",
   "{cues} cues and {mentions} mentions will change.": "Будут изменены имена персонажей: {cues}, упоминания: {mentions}.",
   "{label}:": "{label}:",
   "{label}: {value}": "{label}: {value}",

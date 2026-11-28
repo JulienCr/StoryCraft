@@ -87,9 +87,11 @@ pub(crate) fn show(app: &mut ScriptApp, ctx: &egui::Context) {
     }
     let unchanged = d.new_name.trim() == d.old;
     refresh_plan(app, &mut d);
-    let (mut open, mut apply, mut cancel) = (true, false, false);
-    let window = egui::Window::new(lang.text("Rename character")).open(&mut open).collapsible(false).default_width(540.0);
-    window.anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)).show(ctx, |ui| {
+    let (mut apply, mut cancel) = (false, false);
+    let modal = egui::Modal::new(egui::Id::new("bible-rename")).show(ctx, |ui| {
+        ui.set_width(520.0);
+        ui.label(RichText::new(lang.text("Rename character")).size(17.0).strong());
+        ui.add_space(4.0);
         ui.label(lang.format("Current name: {name}", &[("name", d.old.clone())]));
         let edit = TextEdit::singleline(&mut d.new_name).id_salt("bible-rename-name").desired_width(f32::INFINITY);
         let name = hinted(ui, edit, lang.text("New name"));
@@ -125,7 +127,7 @@ pub(crate) fn show(app: &mut ScriptApp, ctx: &egui::Context) {
             }
         });
     });
-    open &= !cancel;
+    let open = !cancel && !modal.should_close();
     if apply && let Some((_, Ok(plan))) = &d.plan {
         let edits: Vec<_> = plan
             .edits

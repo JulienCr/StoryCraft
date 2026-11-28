@@ -532,6 +532,7 @@
   "production tags: {n}": "étiquettes de production : {n}",
   "revision marks: {n}": "marques de révision : {n}",
   "text": "texte",
+  "the author": "l’auteur",
   "{cues} cues and {mentions} mentions will change.": "{cues} noms de personnage et {mentions} mentions vont changer.",
   "{label}:": "{label} :",
   "{label}: {value}": "{label} : {value}",

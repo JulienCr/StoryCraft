@@ -253,13 +253,14 @@ fn only_the_confirm_as_canon_click_promotes_a_fact() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Every `.rs` file under the crates and apps, without the bible crate that defines the type.
-fn sources() -> Vec<(PathBuf, String)> {
+/// Every `.rs` file of the repository, tests included, without `target` and the bible crate that defines the type.
+fn sources() -> Vec<(String, String)> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let p = e.path();
             if p.is_dir() {
-                if !matches!(p.file_name().and_then(|n| n.to_str()), Some("target" | "storycraft-bible" | "tests")) {
+                let skipped = matches!(p.file_name().and_then(|n| n.to_str()), Some("target" | ".git" | ".claude" | "storycraft-bible"));
+                if !skipped {
                     walk(&p, out);
                 }
             } else if p.extension().is_some_and(|x| x == "rs") {
@@ -267,35 +268,96 @@ fn sources() -> Vec<(PathBuf, String)> {
             }
         }
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
-    for d in ["crates", "apps", "xtask"] {
-        walk(&root.join(d), &mut files);
+    walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."), &mut files);
+    let read = |p: PathBuf| std::fs::read_to_string(&p).ok().map(|s| (p.to_string_lossy().replace('\\', "/"), s));
+    files.into_iter().filter_map(read).collect()
+}
+
+/// The lines of `text` outside the allowed places of the canon click's file: its module-level `use`
+/// and the body of `promote_to_canon`. Everywhere else every line counts.
+fn lines_outside_the_handler(path: &str, text: &str) -> Vec<(usize, String)> {
+    let handler_file = path.ends_with("crates/ui-egui/src/bible_ui.rs");
+    let (mut in_use, mut in_fn) = (false, false);
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        in_use |= handler_file && line.starts_with("    use ");
+        in_fn |= handler_file && line.contains("fn promote_to_canon");
+        if !(in_use || in_fn) {
+            out.push((n + 1, line.to_string()));
+        }
+        in_use &= !line.trim_end().ends_with(';');
+        in_fn &= line != "    }";
     }
-    files.into_iter().filter_map(|p| std::fs::read_to_string(&p).ok().map(|s| (p, s))).collect()
+    out
+}
+
+/// Whether `line` uses `word` as an identifier, or calls it as a function when `call` is set.
+fn uses_word(line: &str, word: &str, call: bool) -> bool {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    line.match_indices(word).any(|(at, _)| {
+        let before = line[..at].chars().next_back();
+        let after = line[at + word.len()..].chars().next();
+        let whole = !before.is_some_and(ident) && !after.is_some_and(ident);
+        if call { whole && after == Some('(') && before.is_some_and(|c| c == '.' || c == ':') } else { whole }
+    })
 }
 
 #[test]
-fn a_human_confirmation_is_built_in_exactly_one_place() {
-    let mut builders = Vec::new();
+fn the_confirmation_type_is_named_only_in_the_canon_click_handler() {
+    // Spelled in two halves so that this file does not name the type, nor the call, itself.
+    let token = ["Human", "Confirmation"].concat();
+    let promote = ["prom", "ote"].concat();
+    let mut stray = Vec::new();
+    let mut named_in_the_handler = 0;
     for (path, text) in sources() {
-        for (n, line) in text.lines().enumerate() {
-            let code = line.split("//").next().unwrap_or("");
-            if code.contains("HumanConfirmation::by(") || code.contains("HumanConfirmation {") {
-                builders.push(format!("{}:{}", path.file_name().and_then(|f| f.to_str()).unwrap_or("?"), n + 1));
+        for (n, line) in lines_outside_the_handler(&path, &text) {
+            if uses_word(&line, &token, false) || uses_word(&line, &promote, true) {
+                stray.push(format!("{path}:{n}"));
             }
         }
+        if path.ends_with("crates/ui-egui/src/bible_ui.rs") {
+            named_in_the_handler = text.lines().filter(|l| uses_word(l, &token, false)).count();
+        }
     }
-    assert_eq!(builders.len(), 1, "HumanConfirmation is built at {builders:?}");
-    assert!(builders[0].starts_with("bible_ui.rs:"), "and it is the canon click's handler: {builders:?}");
-    let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bible_ui.rs")).unwrap();
-    let handler = src.split("pub(crate) fn promote_to_canon").nth(1).expect("the handler");
-    let body: String = handler.lines().take(8).collect::<Vec<_>>().join("\n");
-    assert!(body.contains("HumanConfirmation::by("), "the one builder sits in promote_to_canon");
-    // The only caller of the handler is a button click on the sheet.
-    let calls: usize =
-        sources().iter().flat_map(|(_, t)| t.lines().filter(|l| l.contains("promote_to_canon(app") && !l.contains("fn promote_to_canon"))).count();
-    assert_eq!(calls, 2, "the sheet's two confirm buttons (entity, entry) are the callers");
+    assert!(stray.is_empty(), "the confirmation is named, or `promote` called, outside promote_to_canon: {stray:?}");
+    assert!(named_in_the_handler >= 2, "the scan found the handler's own `use` and body ({named_in_the_handler})");
+}
+
+#[test]
+fn the_scan_catches_an_aliased_confirmation_in_another_handler() {
+    let token = ["Human", "Confirmation"].concat();
+    let mutant = format!("fn demote() {{\n    use storycraft_bible::{token} as Hc;\n    let by = Hc::by(\"mallory\");\n}}\n");
+    let flagged = lines_outside_the_handler("crates/ui-egui/src/bible_ui/sheet.rs", &mutant);
+    assert!(flagged.iter().any(|(_, l)| uses_word(l, &token, false)), "an alias in the sheet is flagged");
+    assert!(!uses_word("NeedsXConfirmation(_)", "Confirmation", false) && uses_word("use a::Confirmation as C;", "Confirmation", false));
+    let flagged = lines_outside_the_handler(
+        "crates/ui-egui/src/bible_ui.rs",
+        &format!("    use storycraft_bible::{token};\n    fn other() {{\n        {token}::by(\"x\");\n    }}\n"),
+    );
+    assert!(flagged.iter().any(|(_, l)| l.contains("::by(")), "and so is a use of it in another function of the handler's file");
+}
+
+#[test]
+fn a_typed_fact_is_canon_by_the_authors_own_act_and_going_back_to_hypothesis_names_nobody() {
+    let dir = scratch("typed");
+    let (mut h, _) = project_window(&dir, Language::English);
+    h.state_mut().execute("title.set", json!({"field": "author", "value": "Ada Lovelace"})).unwrap();
+    new_character(&mut h, "Camille");
+    type_into(&mut h, "Fact, e.g. Age", "Age");
+    type_into(&mut h, "Value", "54");
+    click(&mut h, "Add fact");
+    let fact = |h: &Window| live_bible(h).facts().next().expect("the fact").standing.clone();
+    let typed = fact(&h);
+    assert_eq!(typed.status, CanonStatus::Canonical, "an unchecked hypothesis box means canon");
+    assert_eq!(typed.provenance, storycraft_bible::Provenance::Manual);
+    assert_eq!(typed.confirmed_by.as_deref(), Some("Ada Lovelace"), "with the author's name on it, as the confirm button does");
+
+    click(&mut h, "Mark as hypothesis");
+    let back = fact(&h);
+    assert_eq!((back.status, back.confirmed_by), (CanonStatus::Hypothesis, None), "no confirmer survives the way back");
+    assert_eq!(back.provenance, storycraft_bible::Provenance::Manual);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn rename_to_camille(h: &mut Window) {
@@ -558,6 +620,10 @@ fn comtesse_window(dir: &Path, size: egui::Vec2) -> Window {
     for (id, predicate, value) in [("f-age", "Âge", "54 ans"), ("f-role", "Fonction", "Maîtresse de maison")] {
         apply(&mut h, &|b| b.create_fact(Fact::new(id, me.clone(), predicate, value)).unwrap());
     }
+    // A source scene that is no longer in the script, so the sheet ends on its « À vérifier » section.
+    let mut orphan = Fact::new("f-eyes", me.clone(), "Yeux", "verts");
+    orphan.source.scene = Some(storycraft_bible::SceneRef("scene-disparue".into()));
+    apply(&mut h, &|b| b.create_fact(orphan.clone()).unwrap());
     let relations = [
         ("r-armand", "c-armand", "ancien amant", first, None, true),
         ("r-juliette", "c-juliette", "servante et confidente", second, None, true),
@@ -606,7 +672,8 @@ fn renders_the_bible_screenshots() {
 
     h.state_mut().execute("ui.theme.dark", json!({})).unwrap();
     scriptcraft_ui_egui::bible_ui::open_sheet(h.state_mut(), EntityRef::character("c-comtesse"));
-    shot(&mut h, "bible-04-fiche-sombre.png");
+    shot(&mut h, "bible-05-fiche-sombre.png");
+    h.state_mut().execute("ui.theme.light", json!({})).unwrap();
 
     // The smallest window the shell is checked at.
     let dir_small = scratch("render-small");
@@ -614,7 +681,16 @@ fn renders_the_bible_screenshots() {
     small.state_mut().nav_tab = 1;
     small.state_mut().inspector_tab = 1;
     scriptcraft_ui_egui::bible_ui::open_sheet(small.state_mut(), EntityRef::character("c-comtesse"));
-    shot(&mut small, "bible-05-1280x720.png");
+    shot(&mut small, "bible-06-1280x720.png");
     let _ = std::fs::remove_dir_all(&dir_small);
+
+    // A window tall enough to show the whole sheet, down to what the bible finds wrong with itself.
+    let dir_tall = scratch("render-tall");
+    let mut tall = comtesse_window(&dir_tall, egui::vec2(1536.0, 1500.0));
+    tall.state_mut().nav_tab = 1;
+    tall.state_mut().inspector_tab = 1;
+    scriptcraft_ui_egui::bible_ui::open_sheet(tall.state_mut(), EntityRef::character("c-comtesse"));
+    shot(&mut tall, "bible-04-fiche-bas.png");
+    let _ = std::fs::remove_dir_all(&dir_tall);
     let _ = std::fs::remove_dir_all(&dir);
 }

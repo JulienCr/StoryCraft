@@ -5,8 +5,8 @@
 //! for patches and sends them through `bible.apply`, one undo step each (ADR-004). The copy is read
 //! again whenever the project's side rows move (action, undo, redo, save).
 //!
-//! `HumanConfirmation` is built in exactly one place, [`promote_to_canon`], from the click on
-//! « Confirmer au canon ». A test greps the sources for any other.
+//! The confirmation type that makes a fact canon is named in exactly one place, [`promote_to_canon`],
+//! reached from the click on « Confirmer au canon ». A test checks the sources for any other.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod inspector;
@@ -249,10 +249,33 @@ mod native {
         }
     }
 
-    /// The only place a [`HumanConfirmation`] is built: the click on « Confirmer au canon ».
+    /// The only place the confirmation is built: the click on « Confirmer au canon ».
     pub(crate) fn promote_to_canon(app: &mut ScriptApp, kind: EntryKind, id: &str) {
-        let author = app.session.script.title.get("author").map(str::trim).filter(|a| !a.is_empty()).unwrap_or("author").to_string();
+        let author = author_name(app);
         act(app, |bible| HumanConfirmation::by(author).and_then(|by| bible.promote(kind, id, &by)), None);
+    }
+
+    /// Stored as the confirmer when the title page names no author; shown as « the author ».
+    const AUTHOR_FALLBACK: &str = "author";
+
+    /// Who confirms what the person at the keyboard types or clicks: the title page's author.
+    pub(crate) fn author_name(app: &ScriptApp) -> String {
+        let named = app.session.script.title.get("author").map(str::trim).filter(|a| !a.is_empty());
+        named.unwrap_or(AUTHOR_FALLBACK).to_string()
+    }
+
+    /// What an author-typed entry starts as: canon by the author's own act, with their name on it.
+    pub(crate) fn typed_standing(app: &ScriptApp, hypothesis: bool) -> Standing {
+        if hypothesis {
+            return Standing { status: CanonStatus::Hypothesis, provenance: storycraft_bible::Provenance::Manual, confirmed_by: None };
+        }
+        Standing { confirmed_by: Some(author_name(app)), ..Standing::manual() }
+    }
+
+    /// A confirmer's name as the author reads it: the stored fallback is localised.
+    pub(crate) fn confirmer_label(lang: Language, who: &str) -> String {
+        let shown = if who == AUTHOR_FALLBACK { lang.text("the author").to_string() } else { who.to_string() };
+        lang.format("Confirmed by {who}", &[("who", shown)])
     }
 
     /// The label and look of a status: Canon is solid, anything else waits for the author and is dashed.
@@ -275,8 +298,20 @@ mod native {
             }
         }
         match &standing.confirmed_by {
-            Some(who) => out.response.on_hover_text(lang.format("Confirmed by {who}", &[("who", who.clone())])),
+            Some(who) => out.response.on_hover_text(confirmer_label(lang, who)),
             None => out.response,
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_stored_fallback_is_shown_localised_and_a_real_name_as_it_is() {
+            assert_eq!(confirmer_label(Language::French, AUTHOR_FALLBACK), "Confirmé par l’auteur");
+            assert_eq!(confirmer_label(Language::English, AUTHOR_FALLBACK), "Confirmed by the author");
+            assert_eq!(confirmer_label(Language::French, "Ada Lovelace"), "Confirmé par Ada Lovelace");
         }
     }
 }

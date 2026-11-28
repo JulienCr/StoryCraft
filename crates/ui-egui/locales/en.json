@@ -532,6 +532,7 @@
   "production tags: {n}": "production tags: {n}",
   "revision marks: {n}": "revision marks: {n}",
   "text": "text",
+  "the author": "the author",
   "{cues} cues and {mentions} mentions will change.": "{cues} cues and {mentions} mentions will change.",
   "{label}:": "{label}:",
   "{label}: {value}": "{label}: {value}",

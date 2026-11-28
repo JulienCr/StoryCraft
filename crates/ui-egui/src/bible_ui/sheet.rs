@@ -10,7 +10,7 @@ use storycraft_bible::{
     Bible, CanonStatus, Character, EntityKind, EntityRef, EntryKind, Fact, Location, Provenance, Relation, Setting, Source, Standing,
 };
 
-use super::{act, hinted, mint_id, promote_to_canon, select, status_badge};
+use super::{act, hinted, mint_id, promote_to_canon, select, status_badge, typed_standing};
 use crate::ScriptApp;
 use crate::i18n::Language;
 use crate::theme::{RADIUS, Tokens};
@@ -279,13 +279,18 @@ fn create_card(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens) {
         let id = mint_id(if form.kind == EntityKind::Character { "c" } else { "l" });
         let name = form.name.trim().to_string();
         let (made, kind) = (if form.kind == EntityKind::Character { EntityRef::character(&id) } else { EntityRef::location(&id) }, form.kind);
+        let standing = typed_standing(app, false);
         let plan = |bible: &Bible| match kind {
             EntityKind::Character => {
                 let mut c = Character::new(id, name);
-                c.aliases = aliases;
+                (c.aliases, c.standing) = (aliases, standing);
                 bible.create_character(c)
             }
-            EntityKind::Location => bible.create_location(Location::new(id, name)),
+            EntityKind::Location => {
+                let mut l = Location::new(id, name);
+                l.standing = standing;
+                bible.create_location(l)
+            }
         };
         if act(app, plan, Some(made)) {
             return;
@@ -475,8 +480,9 @@ fn promote_button(app: &mut ScriptApp, ui: &mut Ui, kind: EntryKind, id: &str, s
     }
 }
 
-fn hypothesis_standing(on: bool) -> Standing {
-    if on { Standing { status: CanonStatus::Hypothesis, provenance: Provenance::Manual, confirmed_by: None } } else { Standing::manual() }
+/// The look of a hypothesis, for the legend.
+fn hypothesis_standing() -> Standing {
+    Standing { status: CanonStatus::Hypothesis, provenance: Provenance::Manual, confirmed_by: None }
 }
 
 /// The facts and the relations of a sheet, each with its provenance badge and its source.
@@ -569,7 +575,7 @@ fn fact_form(app: &mut ScriptApp, ui: &mut Ui, lang: Language, me: &EntityRef) {
     });
     if submit {
         let mut fact = Fact::new(mint_id("f"), me.clone(), form.predicate.trim(), form.value.trim());
-        fact.standing = hypothesis_standing(form.hypothesis);
+        fact.standing = typed_standing(app, form.hypothesis);
         fact.source.reference = Some(form.source.trim().to_string()).filter(|s| !s.is_empty());
         if act(app, |b| b.create_fact(fact), None) {
             form = FactForm::default();
@@ -604,7 +610,7 @@ fn relation_form(app: &mut ScriptApp, ui: &mut Ui, lang: Language, bible: &Bible
     });
     if submit && let Some(other) = form.other.clone() {
         let mut relation = Relation::new(mint_id("r"), me.clone(), other, form.nature.trim());
-        relation.standing = hypothesis_standing(form.hypothesis);
+        relation.standing = typed_standing(app, form.hypothesis);
         relation.source.reference = Some(form.source.trim().to_string()).filter(|s| !s.is_empty());
         if act(app, |b| b.create_relation(relation), None) {
             form = RelationForm::default();
@@ -632,7 +638,7 @@ fn legend(ui: &mut Ui, t: &Tokens, lang: Language) {
     ui.add_space(16.0);
     ui.horizontal_wrapped(|ui| {
         let on = Standing::manual();
-        let off = hypothesis_standing(true);
+        let off = hypothesis_standing();
         status_badge(ui, t, lang, &on);
         ui.label(soft(t, lang.text("= confirmed by the author")));
         ui.label(soft(t, "·"));

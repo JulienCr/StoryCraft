@@ -148,7 +148,9 @@ fn without_sheet(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, bible: &Bible) {
 pub(crate) fn create_from_cue(app: &mut ScriptApp, cue: &str) {
     let id = mint_id("c");
     let made = EntityRef::character(&id);
-    if act(app, |b| b.create_character(Character::new(id, title_case(cue))), Some(made.clone())) {
+    let mut sheet = Character::new(id, title_case(cue));
+    sheet.standing = super::typed_standing(app, false);
+    if act(app, |b| b.create_character(sheet), Some(made.clone())) {
         open_sheet(app, made);
     }
 }

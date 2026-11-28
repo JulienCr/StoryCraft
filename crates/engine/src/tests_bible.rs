@@ -112,33 +112,106 @@ fn a_stale_rename_changes_nothing() {
     assert_eq!(s.undo_label(), steps, "no step was pushed");
 }
 
+/// A project with Marta and an AI-suggested fact about her, still a proposal; returns the fact's row.
+fn with_an_ai_fact(dir: &Path) -> (Session, Value) {
+    let mut s = with_marta(dir);
+    let mut fact = Fact::new("f-1", EntityRef::character("c-marta"), "eyes", "green");
+    fact.standing = storycraft_bible::Standing::machine(storycraft_bible::Provenance::AiSuggested);
+    let patches = bible(&s).create_fact(fact).unwrap();
+    let row = patches[0].value.clone().unwrap();
+    apply(&mut s, &patches);
+    (s, row)
+}
+
+/// The fact row `old` rewritten by `edit`, sent as one patch.
+fn rewrite(s: &mut Session, old: &Value, edit: impl FnOnce(&mut serde_json::Map<String, Value>)) -> Result<Value, crate::CmdError> {
+    let mut new = old.clone();
+    edit(new.as_object_mut().unwrap());
+    let patch = json!([{"table": "bible_fact", "id": "f-1", "expect": old, "value": new}]);
+    s.run("bible.apply", &json!({"patches": patch}))
+}
+
 #[test]
-fn a_patch_cannot_make_an_ai_fact_canonical() {
+fn a_forged_patch_cannot_make_a_machine_made_fact_canonical() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, row) = with_an_ai_fact(dir.path());
+    let status = |s: &Session| bible(s).fact("f-1").unwrap().standing.status;
+    assert_eq!(status(&s), storycraft_bible::CanonStatus::AiProposal);
+
+    let err = rewrite(&mut s, &row, |r| {
+        r.insert("status".into(), json!("canonical"));
+        r.insert("provenance".into(), json!("manual"));
+    })
+    .unwrap_err();
+    assert!(err.to_string().contains("provenance"), "a provenance flip: {err}");
+
+    let err = rewrite(&mut s, &row, |r| {
+        r.insert("status".into(), json!("canonical"));
+        r.insert("confirmed_by".into(), json!("mallory"));
+        r.insert("value".into(), json!("red"));
+    })
+    .unwrap_err();
+    assert!(err.to_string().contains("changing nothing else"), "a confirmation that also rewrites the fact: {err}");
+
+    let err = rewrite(&mut s, &row, |r| {
+        r.insert("status".into(), json!("canonical"));
+    })
+    .unwrap_err();
+    assert!(err.to_string().contains("human confirmation"), "no confirmer at all: {err}");
+
+    let err = rewrite(&mut s, &row, |r| {
+        r.insert("provenance".into(), json!("manual"));
+    })
+    .unwrap_err();
+    assert!(err.to_string().contains("AI proposal"), "a provenance flip alone is refused already by the bible: {err}");
+    assert_eq!(status(&s), storycraft_bible::CanonStatus::AiProposal, "nothing moved");
+    assert_eq!(bible(&s).fact("f-1").unwrap().standing.provenance, storycraft_bible::Provenance::AiSuggested);
+}
+
+#[test]
+fn a_new_machine_made_row_cannot_start_as_canon_even_with_a_confirmer() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = with_marta(dir.path());
     let mut fact = Fact::new("f-1", EntityRef::character("c-marta"), "eyes", "green");
     fact.standing = storycraft_bible::Standing::machine(storycraft_bible::Provenance::AiSuggested);
-    let patches = bible(&s).create_fact(fact).unwrap();
-    let forged: Vec<_> = patches
+    let forged: Vec<_> = bible(&s)
+        .create_fact(fact)
+        .unwrap()
         .into_iter()
         .map(|mut p| {
             if let Some(Value::Object(row)) = p.value.as_mut() {
                 row.insert("status".into(), json!("canonical"));
+                row.insert("confirmed_by".into(), json!("mallory"));
             }
             p
         })
         .collect();
     let err = s.run("bible.apply", &json!({"patches": forged})).unwrap_err();
-    assert!(err.to_string().contains("human confirmation"), "{err}");
+    assert!(err.to_string().contains("cannot start as canon"), "{err}");
     assert!(bible(&s).fact("f-1").is_none());
+}
+
+#[test]
+fn a_confirmation_written_exactly_as_promote_writes_it_is_accepted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, row) = with_an_ai_fact(dir.path());
+    rewrite(&mut s, &row, |r| {
+        r.insert("status".into(), json!("canonical"));
+        r.insert("confirmed_by".into(), json!("Ada"));
+    })
+    .unwrap();
+    let f = bible(&s).fact("f-1").unwrap().clone();
+    assert_eq!((f.standing.status, f.standing.confirmed_by.as_deref()), (storycraft_bible::CanonStatus::Canonical, Some("Ada")));
 }
 
 #[test]
 fn only_bible_tables_and_the_rename_action_take_those_params() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = with_marta(dir.path());
+    s.project.clone().unwrap().declare_side_table("notes", storycraft_project::SideClass::Author).unwrap();
     let other = json!([{"table": "notes", "id": "n", "expect": null, "value": {}}]);
-    assert!(s.run("bible.apply", &json!({"patches": other})).is_err());
+    let err = s.run("bible.apply", &json!({"patches": other})).unwrap_err();
+    assert!(err.to_string().contains("is not a story bible table"), "a declared author table that is not the bible's: {err}");
     let patches = Bible::empty().create_character(Character::new("c-zed", "Zed")).unwrap();
     let edit = json!([{"para": 0, "start": 0, "end": 1, "expected": "I", "replacement": "X"}]);
     let err = s.run("bible.apply", &json!({"patches": patches, "edits": edit})).unwrap_err();

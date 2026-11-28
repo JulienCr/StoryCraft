@@ -1442,6 +1442,39 @@ fn apply_group(
 }
 
 /// What `bible.apply` takes of a script edit (see [`storycraft_bible::TextEdit`]).
+/// The standing of a row moves only through the dedicated transitions: a new machine-made row is never
+/// canon, the provenance of a row never changes, and a non-manual row reaches canon only as `promote`
+/// writes it (status and a named confirmer, nothing else touched).
+fn check_standings(patches: &[SidePatch]) -> Result<(), CmdError> {
+    let refuse = |p: &SidePatch, why: &str| Err(CmdError::Failed(format!("{}/{}: {why}", p.table, p.id)));
+    let field = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).map(str::to_string);
+    for p in patches.iter().filter(|p| p.table != storycraft_bible::T_ALIAS) {
+        let Some(new) = &p.value else { continue };
+        let canon = field(new, "status").as_deref() == Some("canonical");
+        let Some(old) = &p.expect else {
+            if canon && field(new, "provenance").as_deref() != Some("manual") {
+                return refuse(p, "a new machine-made entry cannot start as canon");
+            }
+            continue;
+        };
+        if field(old, "provenance") != field(new, "provenance") {
+            return refuse(p, "the provenance of an entry does not change");
+        }
+        let was_canon = field(old, "status").as_deref() == Some("canonical");
+        if canon && !was_canon && field(old, "provenance").as_deref() != Some("manual") {
+            let mut promoted = old.clone();
+            if let (Some(o), Some(by)) = (promoted.as_object_mut(), new.get("confirmed_by")) {
+                o.insert("status".into(), Value::String("canonical".into()));
+                o.insert("confirmed_by".into(), by.clone());
+            }
+            if promoted != *new {
+                return refuse(p, "a machine-made entry becomes canon only through a confirmation, changing nothing else");
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct BibleTextEdit {
     para: usize,
@@ -1479,6 +1512,7 @@ pub(crate) fn bible_apply(s: &mut Session, v: &Value) -> CmdResult {
         .collect();
     let mut bible = link.load_bible().map_err(failed)?;
     bible.apply(&patches).map_err(|e| CmdError::Failed(e.to_string()))?;
+    check_standings(&patches)?;
     let (n, m) = (patches.len(), edits.len());
     apply_group(s, &link, if rename { "Rename character" } else { "Edit story bible" }, patches, &edits)?;
     Ok(json!({"patches": n, "edits": m}))
