@@ -18,6 +18,7 @@ pub mod fountain_dialogs;
 mod fuzzy;
 pub mod i18n;
 pub mod icons;
+pub mod links_ui;
 pub mod outline;
 pub mod palette;
 pub mod persist;
@@ -238,6 +239,8 @@ pub struct ScriptApp {
     #[cfg(feature = "test-hooks")]
     #[doc(hidden)]
     pub run_log: Option<Vec<(String, Value)>>,
+    /// The links-to-check window (SC-005b).
+    pub links_ui: links_ui::State,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,
     /// Status-bar message and when it was set (seconds since start).
@@ -315,6 +318,7 @@ impl ScriptApp {
             palette: palette::Palette::default(),
             #[cfg(feature = "test-hooks")]
             run_log: None,
+            links_ui: links_ui::State::default(),
             dialog_buttons: Vec::new(),
             host: None,
             inbox: Inbox::default(),
@@ -642,6 +646,9 @@ impl ScriptApp {
                 if !self.session.status.is_empty() {
                     let s = std::mem::take(&mut self.session.status);
                     self.set_status(s);
+                }
+                if matches!(id, "file.open" | "file.load") {
+                    links_ui::after_open(self);
                 }
             }
             Err(e) => self.set_status(e.to_string()),
@@ -1112,5 +1119,6 @@ impl ScriptApp {
         collab_ui::window(self, &ctx);
         speech::windows(self, &ctx);
         drafts::dialogs(self, &ctx);
+        links_ui::window(self, &ctx);
     }
 }

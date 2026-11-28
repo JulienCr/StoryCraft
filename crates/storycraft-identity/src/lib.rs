@@ -15,7 +15,7 @@ pub use event::{Ambiguity, Cause, ConflictKind, Event, EventKind, MappedBlock, M
 pub use ids::{CounterGen, Fingerprint, IdGen, SceneId, SeqGen, Uuid7Gen};
 pub use reconcile::{
     Correspondence, Counts, MergeGuess, Move, Reconciled, Reconciliation, Resolution, Review, SavedBlock, SavedMapping, Signature, SplitGuess,
-    normalize, reconcile,
+    decode_saved_signature, encode_saved_signature, normalize, reconcile,
 };
 
 use ids::{IdMap, IdSet};
@@ -83,6 +83,20 @@ impl Identity {
         }
         if stamped > 0 {
             self.push(EventKind::Stamped { count: stamped });
+        }
+    }
+
+    /// Let the next completion take `id` back for the paragraph whose text has `fingerprint`: a block
+    /// of the saved version that this session never saw, which the author says that paragraph is.
+    /// Nothing happens when `id` is live. Undo and redo then retire and revive it as any block.
+    pub fn expect_revival(&mut self, id: BlockId, fingerprint: Fingerprint) {
+        if self.live.contains(&id) {
+            return;
+        }
+        let seq = self.events.len() as u64;
+        match self.unretire(id) {
+            Some(old) => self.retire(Tombstone { fingerprint, seq, ..old }),
+            None => self.retire(Tombstone { id, fingerprint, reason: Retirement::Deleted, prev: None, next: None, text_len: 0, seq }),
         }
     }
 

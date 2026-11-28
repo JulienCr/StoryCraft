@@ -91,6 +91,21 @@ impl SavedMapping {
     }
 }
 
+/// The persisted form of a saved block's signature: `<element id>;<signature>`. A store keeps no
+/// text, so the element kind that reconciliation compares rides with the signature.
+pub fn encode_saved_signature(kind: Element, signature: &Signature) -> String {
+    format!("{};{}", kind.id(), signature.encode())
+}
+
+/// The inverse of [`encode_saved_signature`]. A bare [`Signature::encode`] text decodes with no
+/// kind; `None` for anything else.
+pub fn decode_saved_signature(s: &str) -> Option<(Option<Element>, Signature)> {
+    match s.split_once(';') {
+        Some((kind, sig)) => Some((Some(Element::parse(kind)?), Signature::decode(sig)?)),
+        None => Some((None, Signature::decode(s)?)),
+    }
+}
+
 /// An author's confirmation (DATA-022 a): the paragraph whose raw text has `fingerprint` is
 /// block `block_id`. It is persisted and applied before everything else, so a later
 /// reconciliation never undoes it.
