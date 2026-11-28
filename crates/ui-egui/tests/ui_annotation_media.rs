@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use storycraft_ai::pack::SpanRole;
 use storycraft_ai::provider::{AiProvider, AiRequest, Locality, ProviderInfo};
 use storycraft_ai::sim::SimulatedProvider;
+use storycraft_annotation::{Annotation, ImageInfo, Media, MediaKind};
 use storycraft_project::sha256_hex;
 
 type Window = egui_kittest::Harness<'static, ScriptApp>;
@@ -381,12 +382,20 @@ fn every_refusal_the_engine_gives_is_translated() {
     refuse(&mut h, json!({"id": id, "kind": "link", "url": "https://example.com", "caption": "x".repeat(201)}));
     let long = format!("https://example.com/{}", "a".repeat(3000));
     refuse(&mut h, json!({"id": id, "kind": "link", "url": long}));
+    refuse(&mut h, json!({"id": id, "kind": "link", "url": "https://example.com/\u{202e}gpj.exe"}));
+    let nothing = h.state_mut().execute("annotation.detachMedia", json!({"id": id, "index": 9})).unwrap_err().to_string();
+    said.push(nothing);
+    let sha = Media::image(ImageInfo { mime: "image/png", width: 1, height: 1 }, "xyz", "a.png", "").unwrap_err().to_string();
+    let kind = Media { kind: MediaKind::Other("audio".into()), ..Media::link("https://example.com", "").unwrap() };
+    let note = Annotation::from_row(&h.state().session.side_rows("annotation").unwrap().unwrap()[0].1).unwrap();
+    said.extend([sha, note.with_media(kind, 1).unwrap_err().to_string()]);
+    said.push("the image could not be stored in the project".into());
     for e in &said {
         for lang in [Language::French, Language::Russian] {
-            assert_ne!(lang.text(e), e, "{lang:?} does not translate `{e}`");
+            assert_ne!(lang.status(e), *e, "{lang:?} does not translate `{e}`");
         }
     }
-    assert_eq!(said.len(), 13);
+    assert_eq!(said.len(), 18);
 }
 
 // ---- the assistant ----

@@ -134,15 +134,23 @@ pub fn inspect_image(bytes: &[u8]) -> Result<ImageInfo> {
     Ok(ImageInfo { mime, width, height })
 }
 
-/// A link a note may keep: `http` or `https` (any case), a plain host, no credentials, no space or
-/// control character. Returns it trimmed; nothing else about it is interpreted and it is never fetched.
+/// Unicode format characters (category Cf): invisible, yet able to reorder or hide what a person reads.
+fn is_format_char(c: char) -> bool {
+    matches!(c as u32,
+        0xAD | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x890..=0x891 | 0x8E2 | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E
+        | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0x110BD | 0x110CD | 0x13430..=0x1343F
+        | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0001 | 0xE0020..=0xE007F)
+}
+
+/// A link a note may keep: `http` or `https` (any case), a plain host, no credentials, no space,
+/// invisible or control character. Returns it trimmed; nothing else about it is interpreted and it is never fetched.
 pub fn check_link(url: &str) -> Result<String> {
     let url = url.trim();
     if url.len() > MAX_LINK_BYTES {
         return invalid(format!("the link is longer than {MAX_LINK_BYTES} bytes"));
     }
-    if url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\') {
-        return invalid("a link has no space, control character or backslash");
+    if url.chars().any(|c| c.is_whitespace() || c.is_control() || is_format_char(c) || c == '\\') {
+        return invalid("a link has no space, invisible or control character, or backslash");
     }
     let lower = url.to_ascii_lowercase();
     let Some(rest) = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) else {
@@ -218,7 +226,7 @@ impl Annotation {
     /// The note without attachment `index` (0 = the first added).
     pub fn without_media(&self, index: usize, now_ms: i64) -> Result<Annotation> {
         if index >= self.media.len() {
-            return invalid(format!("this note has no attachment {index}"));
+            return invalid("this note has no such attachment");
         }
         let mut next = self.clone();
         next.media.remove(index);

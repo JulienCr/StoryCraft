@@ -876,12 +876,16 @@
   "the image is wider or taller than 16384 pixels": "изображение шире или выше 16 384 пикселей",
   "the image has more than 64 megapixels": "в изображении больше 64 мегапикселей",
   "the link is longer than 2048 bytes": "ссылка длиннее 2048 байт",
-  "a link has no space, control character or backslash": "в ссылке не должно быть пробелов, управляющих символов и обратной косой черты",
+  "a link has no space, invisible or control character, or backslash": "в ссылке не должно быть пробелов, невидимых и управляющих символов, а также обратной косой черты",
   "only http and https links can be attached": "можно прикреплять только ссылки http и https",
   "the link has no valid host (an address with credentials or odd characters is refused)": "в ссылке нет допустимого хоста (адреса с учётными данными или странными символами отклоняются)",
   "the caption is longer than 200 characters": "подпись длиннее 200 символов",
   "a note holds at most 8 attachments": "в заметке не может быть больше 8 вложений",
   "the note already holds this attachment": "эта заметка уже содержит это вложение",
   "the file cannot be read": "файл не удаётся прочитать",
-  "the path is not a file": "путь не указывает на файл"
+  "the path is not a file": "путь не указывает на файл",
+  "this note has no such attachment": "в этой заметке нет такого вложения",
+  "the image could not be stored in the project": "не удалось сохранить изображение в проекте",
+  "the image has no valid SHA-256": "у изображения нет допустимого SHA-256",
+  "this version cannot attach that kind of media": "эта версия не умеет прикреплять такой тип вложений"
 }

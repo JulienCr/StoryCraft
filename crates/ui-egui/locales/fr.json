@@ -876,12 +876,16 @@
   "the image is wider or taller than 16384 pixels": "l’image dépasse 16 384 pixels de large ou de haut",
   "the image has more than 64 megapixels": "l’image dépasse 64 mégapixels",
   "the link is longer than 2048 bytes": "le lien dépasse 2048 octets",
-  "a link has no space, control character or backslash": "un lien ne contient ni espace, ni caractère de contrôle, ni barre oblique inverse",
+  "a link has no space, invisible or control character, or backslash": "un lien ne contient ni espace, ni caractère invisible ou de contrôle, ni barre oblique inverse",
   "only http and https links can be attached": "seuls les liens http et https peuvent être joints",
   "the link has no valid host (an address with credentials or odd characters is refused)": "le lien n’a pas d’hôte valide (une adresse avec identifiants ou caractères inhabituels est refusée)",
   "the caption is longer than 200 characters": "la légende dépasse 200 caractères",
   "a note holds at most 8 attachments": "une note porte 8 pièces jointes au plus",
   "the note already holds this attachment": "la note porte déjà cette pièce jointe",
   "the file cannot be read": "le fichier ne peut pas être lu",
-  "the path is not a file": "le chemin n’est pas un fichier"
+  "the path is not a file": "le chemin n’est pas un fichier",
+  "this note has no such attachment": "cette note n’a pas cette pièce jointe",
+  "the image could not be stored in the project": "l’image n’a pas pu être enregistrée dans le projet",
+  "the image has no valid SHA-256": "l’image n’a pas d’empreinte SHA-256 valide",
+  "this version cannot attach that kind of media": "cette version ne sait pas joindre ce type de média"
 }

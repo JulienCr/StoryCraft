@@ -21,8 +21,8 @@ use crate::theme::Tokens;
 const THUMB_PX: u32 = 160;
 /// Side of the square a thumbnail is drawn in, points.
 const THUMB_PT: f32 = 56.0;
-/// Decoders running at once.
-const WORKERS: usize = 2;
+/// Decoders running at once: one, since a 64 MP decode peaks near 500 MiB.
+const WORKERS: usize = 1;
 /// Most memory a decoder may ask for one image, bytes.
 const MAX_DECODE_ALLOC: u64 = 512 * 1024 * 1024;
 
@@ -391,7 +391,7 @@ pub fn section(
         });
     }
     if let Some(e) = &st.error {
-        let said = lang.text(e);
+        let said = lang.status(e);
         let mut chars = said.chars();
         let sentence: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
         ui.label(RichText::new(sentence).size(11.5).color(Color32::from_rgb(0xd0, 0x3a, 0x3a)));

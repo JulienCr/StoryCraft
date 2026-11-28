@@ -876,12 +876,16 @@
   "the image is wider or taller than 16384 pixels": "the image is wider or taller than 16384 pixels",
   "the image has more than 64 megapixels": "the image has more than 64 megapixels",
   "the link is longer than 2048 bytes": "the link is longer than 2048 bytes",
-  "a link has no space, control character or backslash": "a link has no space, control character or backslash",
+  "a link has no space, invisible or control character, or backslash": "a link has no space, invisible or control character, or backslash",
   "only http and https links can be attached": "only http and https links can be attached",
   "the link has no valid host (an address with credentials or odd characters is refused)": "the link has no valid host (an address with credentials or odd characters is refused)",
   "the caption is longer than 200 characters": "the caption is longer than 200 characters",
   "a note holds at most 8 attachments": "a note holds at most 8 attachments",
   "the note already holds this attachment": "the note already holds this attachment",
   "the file cannot be read": "the file cannot be read",
-  "the path is not a file": "the path is not a file"
+  "the path is not a file": "the path is not a file",
+  "this note has no such attachment": "this note has no such attachment",
+  "the image could not be stored in the project": "the image could not be stored in the project",
+  "the image has no valid SHA-256": "the image has no valid SHA-256",
+  "this version cannot attach that kind of media": "this version cannot attach that kind of media"
 }

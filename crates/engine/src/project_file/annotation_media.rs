@@ -75,7 +75,9 @@ fn stage_image(v: &Value, caption: &str) -> Result<(Media, Vec<u8>, String), Cmd
 fn store_image(link: &ProjectLink, media: &Media, bytes: &[u8], name: &str) -> Result<(), CmdError> {
     let mime = media.mime.as_deref().unwrap_or("application/octet-stream");
     let meta = AssetMeta { mime, original_name: Some(name), provenance: json!({"source": "file", "name": name}) };
-    link.with_project(|pr| pr.import_asset(bytes, &meta)).map(|_| ()).map_err(|e| CmdError::Failed(format!("the image could not be stored: {e}")))
+    link.with_project(|pr| pr.import_asset(bytes, &meta))
+        .map(|_| ())
+        .map_err(|_| CmdError::Failed("the image could not be stored in the project".into()))
 }
 
 /// `annotation.attachMedia`.

@@ -264,6 +264,12 @@ fn link_media_accepts_only_http_and_https() {
         "file:///C:/Windows/win.ini",
         "data:text/html;base64,PHNjcmlwdD4=",
         "ftp://example.com",
+        "javascript:example.com",
+        "JaVaScRiPt:example.com",
+        "file:example.com",
+        "data:example.com",
+        "https://example.com/\u{202e}gpj.exe",
+        "https://example.com\u{200b}/",
         "example.com",
         "https://u:p@example.com",
     ] {
