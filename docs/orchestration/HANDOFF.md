@@ -35,23 +35,24 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 - **Blocage** : passer la tâche en `BLOCKED` dans la roadmap avec la cause, préparer une feuille de décision, passer à la tâche suivante. Ne jamais improviser une décision structurante.
 - Toujours interdit sans l'humain : dépense payante (fal, API), publication, changement de licence du code, migration destructive.
 
-## 4. En vol au moment de la passation (mise à jour 2026-11-28)
+## 4. En vol au moment de la passation (mise à jour 2026-11-28, matin)
 
 | Travail | Branche / PR | Prochaine étape |
 | --- | --- | --- |
-| SC-011c palette Ctrl+K | [PR #69](https://github.com/JulienCr/StoryCraft/pull/69) | intégration (revue Codex) |
+| SC-011d coquille direction A (trois colonnes) | `feat/sc-011d-direction-a-shell` | brouillon + captures pour validation visuelle humaine ; **ne pas fusionner sans l'humain** |
 | SC-033 base de connaissance personnelle | `sc-033/craft-kb` (session `storycraft-98`) | PR ouverte par cette session |
 
-Fusionnées cette nuit : #56 (#53/#52), #59 (SC-013a bible + schéma v2), #60 (ADR-005 Proposé), #61 (correcteur FR), #62 (UI FR + marque). Issues ouvertes nées de la nuit : #63, #64 (bible).
+Fusionnées : #56, #59, #60, #61, #62, #65, #67, #68, #69, #71, #72, #73, #74. SC-005, SC-009, SC-010 en `REVIEW` (validation manuelle Windows, `docs/qa/S0-GATE.md`, 55 étapes).
 
 ## 5. Prochaines tâches
 
-1. **SC-005b** : terminer #65. Règle : une ambiguïté portant un lien reste ouverte (table `ambiguities`) jusqu'à la réponse de l'auteur, même après sauvegarde.
-2. **SC-010 — gate S0** : revue des critères `docs/spec/06-DELIVERY-QUALITY.md` S0 ; preuves CI ; la gate exige la validation manuelle Windows (checklist W1–W24, dialogues PR #24, 7 points PR #48) ; macOS reporté. Reste `REVIEW` jusqu'à la validation humaine.
-3. **SC-011 suite** : palette Ctrl+K sur `engine.commands` ; mise en page direction A (trois colonnes, inspecteur à onglets où le panneau Liens viendra se loger) ; #15 police d'icônes/emoji ; #51 ; préférence de langue du correcteur (le script d'exemple anglais est souligné tant qu'elle n'existe pas).
-4. **SC-013b — UI bible** : brancher `Bible::load`/`apply`, patches vers `pending` ADR-004, renommage avec cases à cocher pour les suspects, `HumanConfirmation` seulement dans le geste « confirmer au canon ».
-5. **ADR-005** : décision humaine sur ★1–★16 (notamment ★1 conditions d'utilisation de `claude -p`, ★2 premier appel réel fait par l'humain).
-6. Issues ouvertes : #15, #38, #41, #49, #51, #63, #64.
+1. **Validation humaine S0** : dérouler `docs/qa/S0-GATE.md` sous Windows ; confirmer que macOS sort de la gate S0.
+2. **SC-011d** : décision visuelle sur la coquille direction A (captures dans la PR).
+3. **SC-013b — UI bible** (dans la coquille A : bascule « Bible », onglet Personnage de l'inspecteur) : `Bible::load`/`apply`, patches vers `pending` ADR-004, renommage avec suspects et `skipped_sheets`, `HumanConfirmation` seulement dans le geste « confirmer au canon ».
+4. **SC-011 reste** : #51, préférence de langue du correcteur (le script d'exemple anglais est souligné).
+5. **ADR-005** : décision humaine ★1–★16 (★1 conditions d'utilisation de `claude -p`, ★2 premier appel réel par l'humain).
+6. Issues ouvertes : #51, #75, #76.
+7. Décision visuelle en attente : taille des émojis (une case de grille, ~moitié de la hauteur du texte).
 
 ## 6. Comment reprendre
 
