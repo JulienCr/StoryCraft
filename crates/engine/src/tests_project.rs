@@ -594,6 +594,33 @@ And a second block.
 }
 
 #[test]
+fn a_link_made_since_the_interrupted_save_to_a_block_the_restored_text_lacks_is_listed_as_dangling() {
+    let d = dir();
+    let (mut s, root, _) = diverged_session(
+        d.path(),
+        "Written by someone else.
+",
+    );
+    let doc = link(&s).doc_id();
+    s.sel = Selection::caret(Pos::new(1, s.script.paras[1].text.len()));
+    run(&mut s, "text.enter", json!({}));
+    type_at(&mut s, 2, "Typed after the interrupted save.");
+    let newer = s.script.paras[2].id.expect("the new block has an id in the session");
+    run(&mut s, "project.applyPatches", json!({"patches": [fact("f-9", newer)]}));
+
+    let done = run(&mut s, "file.save", json!({"restoreJournaledText": true}));
+    let kept = std::fs::read_to_string(done["sessionText"].as_str().expect("the new block is kept in a copy")).unwrap();
+    assert!(kept.contains("Typed after the interrupted save."));
+    assert!(!s.script.paras.iter().any(|p| p.text.contains("Typed after")), "the window shows the restored text");
+    assert!(store(&root).doc_state(&doc).unwrap().rows.iter().all(|r| r.block_id != newer.to_string()), "the id is not in the stored text");
+    assert!(store(&root).side_row("bible_fact", "f-9").unwrap().is_some(), "the link the author made is kept");
+    assert_eq!(dangling_rows(&review(&mut s)), [("unknown".to_string(), "f-9".to_string())], "and listed, not silently pointing nowhere");
+    assert!(link(&s).pending_patches().is_empty());
+    type_at(&mut s, 0, " More.");
+    assert_eq!(run(&mut s, "file.save", json!({}))["written"], true);
+}
+
+#[test]
 fn restoring_the_journaled_text_keeps_the_edits_typed_since_the_interrupted_save() {
     let d = dir();
     let (mut s, root, _) = diverged_session(
