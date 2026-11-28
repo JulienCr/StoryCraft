@@ -12,20 +12,20 @@ use storycraft_project::{Fault, FaultMode, Step};
 use crate::project_file::{AnchorState, AnnotationView};
 use crate::{CmdError, Session};
 
-const NIGHT: &str = "INT. KITCHEN - NIGHT\n\nMarta pours coffee.\n\nMARTA\nIs it morning?\n\nINT. GARDEN - DAY\n\nBirds.\n";
+pub(super) const NIGHT: &str = "INT. KITCHEN - NIGHT\n\nMarta pours coffee.\n\nMARTA\nIs it morning?\n\nINT. GARDEN - DAY\n\nBirds.\n";
 
-fn run(s: &mut Session, id: &str, v: Value) -> Value {
+pub(super) fn run(s: &mut Session, id: &str, v: Value) -> Value {
     s.run(id, &v).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
 
-fn session(dir: &Path) -> Session {
+pub(super) fn session(dir: &Path) -> Session {
     let mut s = Session::new(Script::new());
     s.autosave_dir = Some(dir.join("data"));
     s
 }
 
 /// A project over `text`, with its root.
-fn project_with(dir: &Path, text: &str) -> (Session, PathBuf) {
+pub(super) fn project_with(dir: &Path, text: &str) -> (Session, PathBuf) {
     let file = dir.join("night.fountain");
     std::fs::write(&file, text).unwrap();
     let mut s = session(dir);
@@ -35,7 +35,7 @@ fn project_with(dir: &Path, text: &str) -> (Session, PathBuf) {
     (s, root)
 }
 
-fn reopen(dir: &Path, root: &Path, extra: Value) -> Session {
+pub(super) fn reopen(dir: &Path, root: &Path, extra: Value) -> Session {
     let mut s = session(dir);
     let mut v = json!({"path": root.to_str().unwrap()});
     v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
@@ -43,41 +43,41 @@ fn reopen(dir: &Path, root: &Path, extra: Value) -> Session {
     s
 }
 
-fn block(s: &Session, para: usize) -> String {
+pub(super) fn block(s: &Session, para: usize) -> String {
     s.script.paras[para].id.unwrap().to_string()
 }
 
-fn create(s: &mut Session, anchor: Value, text: &str) -> String {
+pub(super) fn create(s: &mut Session, anchor: Value, text: &str) -> String {
     run(s, "annotation.create", json!({"anchor": anchor, "text": text}))["id"].as_str().unwrap().to_string()
 }
 
-fn create_on(s: &mut Session, para: usize, text: &str) -> String {
+pub(super) fn create_on(s: &mut Session, para: usize, text: &str) -> String {
     let anchor = on_block(s, para);
     create(s, anchor, text)
 }
 
-fn create_in(s: &mut Session, para: usize, start: usize, end: usize, text: &str) -> String {
+pub(super) fn create_in(s: &mut Session, para: usize, start: usize, end: usize, text: &str) -> String {
     let anchor = passage(s, para, start, end);
     create(s, anchor, text)
 }
 
-fn on_block(s: &Session, para: usize) -> Value {
+pub(super) fn on_block(s: &Session, para: usize) -> Value {
     json!({"kind": "block", "block": block(s, para)})
 }
 
-fn passage(s: &Session, para: usize, start: usize, end: usize) -> Value {
+pub(super) fn passage(s: &Session, para: usize, start: usize, end: usize) -> Value {
     json!({"kind": "selection", "block": block(s, para), "start": start, "end": end})
 }
 
-fn notes(s: &Session) -> Vec<AnnotationView> {
+pub(super) fn notes(s: &Session) -> Vec<AnnotationView> {
     s.annotations().expect("a project is open").unwrap()
 }
 
-fn view(s: &Session, id: &str) -> AnnotationView {
+pub(super) fn view(s: &Session, id: &str) -> AnnotationView {
     notes(s).into_iter().find(|v| v.note.id == id).unwrap_or_else(|| panic!("no note {id}"))
 }
 
-fn row(s: &Session, id: &str) -> Option<Value> {
+pub(super) fn row(s: &Session, id: &str) -> Option<Value> {
     s.project.as_ref().unwrap().side_row(T_ANNOTATION, id).unwrap()
 }
 

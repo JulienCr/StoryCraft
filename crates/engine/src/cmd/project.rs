@@ -68,6 +68,18 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"id": "<note id>", "index": n (0 = the newest earlier version)} (an edit: the text it replaces is kept)"#)
             .pure()
             .human_only(),
+        CommandSpec::new("annotation.attachMedia", "Attach to Project Note", "Edit", pf::annotation_media::attach_media)
+            .params(r#"{"id": "<note id>", "kind": "image", "path": "<PNG or JPEG file>" | "kind": "link", "url": "<http(s) address>", "caption": string} (an image is stored once in the project package, at most 20 MiB and 64 megapixels; a link is kept as text and never fetched; at most 8 per note; one undo step)"#)
+            .pure()
+            .human_only(),
+        CommandSpec::new("annotation.detachMedia", "Remove Attachment from Project Note", "Edit", pf::annotation_media::detach_media)
+            .params(r#"{"id": "<note id>", "index": n (0 = the first attachment)} (an image's file stays in the package; one undo step)"#)
+            .pure()
+            .human_only(),
+        CommandSpec::new("annotation.suggestAnchors", "Where Are the Note's Words", "View", pf::annotation_media::suggest_anchors)
+            .params(r#"{"id": "<note id>"} returns {"id", "suggestions": [{"block", "para", "start", "end", "text"}]} for a note whose block is gone or whose passage changed; changes nothing, the author confirms one with annotation.reanchor"#)
+            .pure()
+            .human_only(),
         CommandSpec::new("annotation.list", "Project Notes", "View", pf::annotation::list)
             .params(r#"{} returns [{"id", "anchor", "text", "category", "private", "status", "state": "resolved"|"ambiguous"|"orphaned"|"passage_lost", "para", "range", "sceneId", "revisions", ...}]"#)
             .pure()

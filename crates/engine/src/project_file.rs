@@ -20,10 +20,12 @@ use storycraft_project::{
 };
 
 pub(crate) mod annotation;
+pub(crate) mod annotation_media;
 mod review;
 mod scene_sheet;
 mod settings;
 pub use annotation::{AnchorState, AnnotationCounts, AnnotationView};
+pub use annotation_media::AnchorSuggestion;
 use review::{Decision, Plan as ReviewPlan, Retire, Review};
 pub use review::{T_CORRESPONDENCE, T_REVIEW};
 pub(crate) use scene_sheet::set_sheet as set_scene_sheet;
