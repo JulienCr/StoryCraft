@@ -19,6 +19,7 @@ mod structure;
 mod style;
 pub mod template;
 mod text;
+mod theatre;
 mod title;
 pub mod track;
 pub mod voices;
@@ -40,6 +41,7 @@ pub use revision::{RevMark, RevisionSet, Revisions};
 pub use structure::{MAX_STRUCTURE, OutlineItem, PointSlot, StructureKind, StructurePoint};
 pub use style::{Flag, Span, Style};
 pub use template::Template;
+pub use theatre::{BLOCK_LEFT, BLOCK_RIGHT, TheatreStyle};
 pub use text::{next_boundary, next_grapheme, prev_boundary, prev_grapheme, word_left, word_right};
 pub use title::{MAX_TITLE_LINES, TitleLine};
 pub use track::{Change, ChangeKind, TrackSettings};
@@ -485,6 +487,9 @@ pub struct Settings {
     /// Spell-check language of this script (`"fr"`, `"en"`); empty follows the application default.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub spell_lang: String,
+    /// The French theatre profile and its speech layout; `None` for film and TV.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theatre: Option<TheatreStyle>,
 }
 
 impl Default for Settings {
@@ -503,6 +508,7 @@ impl Default for Settings {
             scene_letters: false,
             track: TrackSettings::default(),
             spell_lang: String::new(),
+            theatre: None,
         }
     }
 }

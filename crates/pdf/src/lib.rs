@@ -1,7 +1,12 @@
 //! PDF export, written with krilla: each laid-out page becomes a US Letter PDF page with the
 //! text set in embedded (subsetted) Courier Badi, so it is selectable and searchable. Bold,
 //! italic and bold italic use the matching faces; underlines are drawn as thin rules.
+//!
+//! A theatre document also prints its cast page after the title page, and an actor's script
+//! paints a highlight behind one role's speeches ([`Extras`]).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
+
+use std::collections::HashSet;
 
 use krilla::Document;
 use krilla::geom::{PathBuilder, Point, Rect};
@@ -9,10 +14,9 @@ use krilla::metadata::Metadata;
 use krilla::page::PageSettings;
 use krilla::paint::Fill;
 use krilla::text::{Font, TextDirection};
-use scriptcraft_doc::Script;
-use scriptcraft_doc::Style;
+use scriptcraft_doc::{Element, Script, Style, character_name};
 use scriptcraft_geom::{CHAR_W, FONT_SIZE};
-use scriptcraft_layout::{Layout, layout};
+use scriptcraft_layout::{CastEntry, Layout, LineKind, Page, cast_page, layout};
 
 #[derive(Debug, thiserror::Error, Clone, PartialEq)]
 pub enum PdfError {
@@ -26,6 +30,82 @@ pub enum PdfError {
 pub fn export(script: &Script) -> Result<Vec<u8>, PdfError> {
     export_layout(script, &layout(script))
 }
+
+/// What a PDF adds to the laid-out pages.
+#[derive(Clone, Debug, Default)]
+pub struct Extras {
+    /// A page printed right after the title page (or first, with no title page): the cast.
+    pub cast: Option<Page>,
+    /// Names (as [`role_key`] writes them) whose speeches get a highlight behind them.
+    pub highlight: HashSet<String>,
+}
+
+impl Extras {
+    /// What a plain export of `script` adds: the cast page, from its cues, in a theatre document.
+    pub fn for_script(script: &Script) -> Extras {
+        let cast = script.settings.theatre.map(|_| {
+            let entries: Vec<CastEntry> = script.characters().into_iter().map(|name| CastEntry { name, description: String::new() }).collect();
+            cast_page(script, &entries)
+        });
+        Extras { cast, highlight: HashSet::new() }
+    }
+}
+
+/// The key a speaker's name is compared by: its name without extensions (`(V.O.)`), in capitals.
+pub fn role_key(cue: &str) -> String {
+    character_name(cue).to_uppercase()
+}
+
+/// For each paragraph, the speaker of the dialogue block it belongs to (a cue and what follows it).
+fn speakers(script: &Script) -> Vec<Option<String>> {
+    let mut now: Option<String> = None;
+    script
+        .paras
+        .iter()
+        .map(|p| {
+            match p.element {
+                Element::Character => now = Some(role_key(&p.text)),
+                Element::Parenthetical | Element::Dialogue => {}
+                _ => now = None,
+            }
+            now.clone()
+        })
+        .collect()
+}
+
+/// The pages to print, in order: indices into `l.pages`, with `None` where the cast page goes
+/// (after the title page, or first when the selection has none).
+fn sheet_order(l: &Layout, which: &[usize], cast: bool) -> Vec<Option<usize>> {
+    let mut out = Vec::new();
+    let mut cast = cast;
+    for &i in which {
+        let Some(page) = l.pages.get(i) else { continue };
+        if !page.title_page && std::mem::take(&mut cast) {
+            out.push(None);
+        }
+        out.push(Some(i));
+        if page.title_page && std::mem::take(&mut cast) {
+            out.push(None);
+        }
+    }
+    if cast {
+        out.push(None);
+    }
+    out
+}
+
+/// The boxes to paint behind the highlighted speeches of a page: x, top and width, points.
+fn highlights(page: &Page, speaker: &[Option<String>], roles: &HashSet<String>) -> Vec<(f32, f32, f32)> {
+    page.lines
+        .iter()
+        .filter(|ln| ln.kind == LineKind::Body)
+        .filter(|ln| ln.para.and_then(|p| speaker.get(p)).and_then(Option::as_ref).is_some_and(|n| roles.contains(n)))
+        .map(|ln| (ln.x, ln.y, (ln.text.chars().count() + ln.suffix.chars().count()) as f32 * CHAR_W))
+        .collect()
+}
+
+/// Highlight colour behind an actor's lines.
+const HIGHLIGHT: [u8; 3] = [0xff, 0xf5, 0x9d];
 
 /// Which pages to print or export.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,11 +179,16 @@ fn suffix_draws(line: &scriptcraft_layout::Line) -> Vec<Draw<'_>> {
 
 /// Export an existing layout of `script`.
 pub fn export_layout(script: &Script, l: &Layout) -> Result<Vec<u8>, PdfError> {
-    export_pages(script, l, &(0..l.pages.len()).collect::<Vec<_>>())
+    export_pages_with(script, l, &(0..l.pages.len()).collect::<Vec<_>>(), &Extras::for_script(script))
 }
 
 /// Export some pages of a layout (indices into `l.pages`, in order; unknown ones are skipped).
 pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<u8>, PdfError> {
+    export_pages_with(script, l, which, &Extras::default())
+}
+
+/// [`export_pages`] with a cast page and a highlighted role.
+pub fn export_pages_with(script: &Script, l: &Layout, which: &[usize], extras: &Extras) -> Result<Vec<u8>, PdfError> {
     let load = |b: &'static [u8]| Font::new(b.to_vec().into(), 0).ok_or(PdfError::Font);
     let faces =
         [load(scriptcraft_fonts::REGULAR)?, load(scriptcraft_fonts::BOLD)?, load(scriptcraft_fonts::ITALIC)?, load(scriptcraft_fonts::BOLD_ITALIC)?];
@@ -112,13 +197,15 @@ pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<
     let mut doc = Document::new();
     let settings = || PageSettings::from_wh(l.page_width(), l.paper.height_pt());
     let rev = &script.settings.revision;
-    for (page, idx) in which.iter().filter_map(|i| l.pages.get(*i).map(|p| (p, *i))) {
+    let speaker = speakers(script);
+    for idx in sheet_order(l, which, extras.cast.is_some()) {
+        let Some(page) = idx.map_or(extras.cast.as_ref(), |i| l.pages.get(i)) else { continue };
         let Some(ps) = settings() else { return Err(PdfError::Write("bad page size".into())) };
         let mut p = doc.start_page_with(ps);
         let mut surface = p.surface();
         // Coloured revision pages: the page tinted with its revision set's colour.
         if rev.color_pages
-            && let Some(set) = l.page_rev.get(idx).copied().flatten().and_then(|lvl| rev.set(lvl))
+            && let Some(set) = idx.and_then(|i| l.page_rev.get(i)).copied().flatten().and_then(|lvl| rev.set(lvl))
             && set.color != [0xff, 0xff, 0xff]
         {
             let [r, g, b] = set.color;
@@ -127,6 +214,18 @@ pub fn export_pages(script: &Script, l: &Layout, which: &[usize]) -> Result<Vec<
                 pb.push_rect(rect);
             }
             if let Some(path) = pb.finish() {
+                surface.set_fill(Some(Fill { paint: krilla::color::rgb::Color::new(r, g, b).into(), ..Fill::default() }));
+                surface.draw_path(&path);
+                surface.set_fill(Some(Fill::default()));
+            }
+        }
+        for (x, y, w) in highlights(page, &speaker, &extras.highlight) {
+            let mut pb = PathBuilder::new();
+            if let Some(r) = Rect::from_xywh(x, y, w, scriptcraft_geom::LINE_H) {
+                pb.push_rect(r);
+            }
+            if let Some(path) = pb.finish() {
+                let [r, g, b] = HIGHLIGHT;
                 surface.set_fill(Some(Fill { paint: krilla::color::rgb::Color::new(r, g, b).into(), ..Fill::default() }));
                 surface.draw_path(&path);
                 surface.set_fill(Some(Fill::default()));
@@ -255,6 +354,97 @@ mod tests {
         assert_eq!(drawn, verses.map(|v| v.replace(' ', "")).to_vec());
         assert!(rows.windows(2).all(|w| w[1].0 > w[0].0), "{rows:?}");
         assert!(export(&s).unwrap().starts_with(b"%PDF-"));
+    }
+
+    fn play(style: scriptcraft_doc::TheatreStyle) -> Script {
+        let mut s = Script::from_paras(vec![
+            Para::new(Element::Character, "ARMAND (V.O.)"),
+            Para::new(Element::Parenthetical, "(entrant)"),
+            Para::new(Element::Dialogue, "Madame la Comtesse, vous voila."),
+            Para::new(Element::Character, "LA COMTESSE"),
+            Para::new(Element::Dialogue, "Armand."),
+        ])
+        .unwrap();
+        s.settings = scriptcraft_doc::Settings::for_theatre(style);
+        s
+    }
+
+    /// What the export draws, per layout line: x, baseline and text, suffix included.
+    fn drawn(l: &Layout) -> Vec<(f32, f32, String)> {
+        l.pages
+            .iter()
+            .flat_map(|p| &p.lines)
+            .filter(|ln| ln.kind == LineKind::Body)
+            .map(|ln| {
+                let mut text = String::new();
+                for (_, seg, _) in ln.segments() {
+                    text.push_str(&draws(ln.x, ln.baseline(), seg).iter().map(|d| d.text).collect::<String>());
+                }
+                text.push_str(&suffix_draws(ln).iter().map(|d| d.text).collect::<String>());
+                (ln.x, ln.baseline(), text.replace(' ', ""))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_speech_layout_is_drawn_where_the_layout_put_it() {
+        use scriptcraft_doc::TheatreStyle::{Centered, Inline, Stacked};
+        let left = 1.2 * 72.0;
+        let rows = |style| drawn(&layout(&play(style)));
+        let c = rows(Centered);
+        assert_eq!(c[0].2, "ARMAND(V.O.)");
+        assert!(c[0].0 > left && c[1].0 > left && c[2].0 == left, "name and stage direction centred, speech at the left: {c:?}");
+        assert!(c[2].1 > c[1].1 && c[1].1 > c[0].1);
+        let st = rows(Stacked);
+        assert_eq!((st[0].0, st[2].0), (left, left));
+        assert!(st[2].1 > st[0].1);
+        let l = layout(&play(Stacked));
+        let cue = l.pages[0].lines.iter().find(|x| x.element == Some(Element::Character)).unwrap();
+        assert!(cue.segments().iter().all(|(_, _, s)| s.bold), "the name is set in the bold face");
+        let inl = rows(Inline);
+        assert_eq!(inl[0].2, "ARMAND(V.O.).\u{2014}", "the name carries its dash");
+        assert!(inl.iter().take(3).all(|r| r.1 == inl[0].1), "name, stage direction and speech share a baseline");
+        assert!(inl[0].0 == left && inl[1].0 > left && inl[2].0 > inl[1].0);
+        for style in [Centered, Inline, Stacked] {
+            assert!(export(&play(style)).unwrap().starts_with(b"%PDF-"));
+        }
+    }
+
+    #[test]
+    fn the_cast_page_follows_the_title_page_and_only_in_a_theatre_document() {
+        let mut titled = play(scriptcraft_doc::TheatreStyle::Centered);
+        titled.title.title = "La piece".into();
+        let l = layout(&titled);
+        assert!(l.pages[0].title_page);
+        assert_eq!(sheet_order(&l, &[0, 1], true), [Some(0), None, Some(1)]);
+        assert_eq!(sheet_order(&l, &[1], true), [None, Some(1)]);
+        assert_eq!(sheet_order(&l, &[0, 1, 9], false), [Some(0), Some(1)]);
+        assert_eq!(sheet_order(&l, &[], true), [None]);
+        let theatre = play(scriptcraft_doc::TheatreStyle::Centered);
+        let (with, without) = (export(&theatre).unwrap(), export_pages(&theatre, &layout(&theatre), &[0]).unwrap());
+        assert_ne!(with, without, "the plain export of a play adds its cast page");
+        assert!(Extras::for_script(&Script::new()).cast.is_none(), "film has none");
+        let cast = Extras::for_script(&theatre).cast.unwrap();
+        let names: Vec<&str> = cast.lines.iter().map(|x| x.text.as_str()).collect();
+        assert!(names.contains(&"ARMAND") && names.contains(&"LA COMTESSE"), "{names:?}");
+    }
+
+    #[test]
+    fn only_the_chosen_roles_speeches_get_a_highlight() {
+        let s = play(scriptcraft_doc::TheatreStyle::Stacked);
+        let l = layout(&s);
+        let page = &l.pages[0];
+        let roles: HashSet<String> = [role_key("armand")].into();
+        let boxes = highlights(page, &speakers(&s), &roles);
+        let rows: Vec<f32> = page.lines.iter().filter(|x| matches!(x.para, Some(0..=2))).map(|x| x.y).collect();
+        assert_eq!(boxes.iter().map(|b| b.1).collect::<Vec<_>>(), rows, "cue, stage direction and speech, nothing of the other role");
+        let dialogue = page.lines.iter().find(|x| x.para == Some(2)).unwrap();
+        assert_eq!(boxes[2], (dialogue.x, dialogue.y, dialogue.text.chars().count() as f32 * CHAR_W));
+        assert!(highlights(page, &speakers(&s), &HashSet::new()).is_empty());
+        let other: HashSet<String> = [role_key("La Comtesse")].into();
+        assert_eq!(highlights(page, &speakers(&s), &other).len(), 2);
+        let extras = Extras { highlight: roles, ..Extras::default() };
+        assert_ne!(export_pages_with(&s, &l, &[0], &extras).unwrap(), export_pages(&s, &l, &[0]).unwrap());
     }
 
     #[test]

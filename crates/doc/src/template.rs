@@ -11,6 +11,8 @@
 //!   new page, scenes lettered A, B, C instead of numbered.
 //! - **Stage play**: character names centred, dialogue across the page, stage directions
 //!   indented, acts on new pages and scenes centred.
+//! - **French theatre**: A4, one of three speech layouts (`Settings::theatre`); acts are the
+//!   script's Act structure points, printed as headings by the layout.
 //!
 //! Act headings are General paragraphs; in these templates General is centred, in capitals
 //! and starts a new page. Each act's first scene also carries an Act structure point, so acts
@@ -26,13 +28,15 @@ pub enum Template {
     TvSingleCamera,
     TvMultiCamera,
     StagePlay,
+    TheatreFr,
 }
 
 /// Most acts a template starts with.
 pub const MAX_ACTS: usize = 7;
 
 impl Template {
-    pub const ALL: [Template; 4] = [Template::Feature, Template::TvSingleCamera, Template::TvMultiCamera, Template::StagePlay];
+    pub const ALL: [Template; 5] =
+        [Template::Feature, Template::TvSingleCamera, Template::TvMultiCamera, Template::StagePlay, Template::TheatreFr];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -40,6 +44,7 @@ impl Template {
             Template::TvSingleCamera => "tv-single-camera",
             Template::TvMultiCamera => "tv-multi-camera",
             Template::StagePlay => "stage-play",
+            Template::TheatreFr => "theatre-fr",
         }
     }
 
@@ -49,6 +54,7 @@ impl Template {
             Template::TvSingleCamera => "TV Drama / Single Camera",
             Template::TvMultiCamera => "TV Sitcom / Multi-Camera",
             Template::StagePlay => "Stage Play",
+            Template::TheatreFr => "French Theatre (A4)",
         }
     }
 
@@ -58,6 +64,7 @@ impl Template {
             Template::TvSingleCamera => "Screenplay format with a teaser and acts, each starting on a new page.",
             Template::TvMultiCamera => "Double-spaced dialogue, action in capitals, every scene on a new page, scenes lettered A, B, C.",
             Template::StagePlay => "Centred character names, dialogue across the page, indented stage directions, acts on new pages.",
+            Template::TheatreFr => "French play on A4: three speech layouts, acts and scenes, italic stage directions, cast list.",
         }
     }
 
@@ -73,7 +80,8 @@ impl Template {
                 "film" | "screenplay" | "movie" => Some(Template::Feature),
                 "tv" | "singlecam" | "singlecamera" | "drama" | "onehour" | "tvdrama" => Some(Template::TvSingleCamera),
                 "multicam" | "multicamera" | "sitcom" | "tvsitcom" => Some(Template::TvMultiCamera),
-                "play" | "stage" | "theatre" | "theater" => Some(Template::StagePlay),
+                "play" | "stage" | "theater" => Some(Template::StagePlay),
+                "theatre" | "theatrefr" | "theatrefrancais" => Some(Template::TheatreFr),
                 _ => None,
             })
     }
@@ -85,6 +93,7 @@ impl Template {
             Template::TvSingleCamera => (4, true),
             Template::TvMultiCamera => (2, true),
             Template::StagePlay => (2, false),
+            Template::TheatreFr => (1, false),
         }
     }
 
@@ -100,6 +109,7 @@ impl Template {
         st.elements = d.elements;
         st.page = d.page.clone();
         st.scene_letters = false;
+        let theatre = st.theatre.take();
         let mut set = |e: Element, f: &dyn Fn(&mut ElementFormat)| {
             let mut x = st.elements.get(e);
             f(&mut x);
@@ -148,6 +158,7 @@ impl Template {
                 });
                 set(Element::General, &act_heading);
             }
+            Template::TheatreFr => st.apply_theatre_profile(theatre.unwrap_or(crate::TheatreStyle::DEFAULT)),
         }
         if matches!(self, Template::TvSingleCamera | Template::TvMultiCamera) {
             st.page.header.left = "{title}".into();
@@ -204,6 +215,14 @@ impl Template {
                     out.push(Para::new(Element::Action, ""));
                 }
             }
+            Template::TheatreFr => {
+                for a in 1..=acts.max(1) {
+                    let mut p = scene("SC\u{c8}NE 1");
+                    p.structure.push(StructurePoint::new(StructureKind::Act, &format!("Acte {}", roman(a)), "", None));
+                    out.push(p);
+                    out.push(Para::new(Element::Action, ""));
+                }
+            }
         }
         out
     }
@@ -226,7 +245,7 @@ impl Template {
         Template::ALL.into_iter().find(|t| {
             let mut x = st.clone();
             t.apply(&mut x);
-            x.elements == st.elements && x.scene_letters == st.scene_letters
+            x.elements == st.elements && x.scene_letters == st.scene_letters && x.theatre == st.theatre
         })
     }
 }
@@ -240,6 +259,21 @@ fn title_case(s: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// `1` → `I`, `4` → `IV` (decimal past 39).
+fn roman(n: usize) -> String {
+    if !(1..40).contains(&n) {
+        return n.to_string();
+    }
+    let (mut n, mut out) = (n, String::new());
+    for (v, r) in [(10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")] {
+        while n >= v {
+            out.push_str(r);
+            n -= v;
+        }
+    }
+    out
 }
 
 /// `1` → `ONE` … (`ACT 8` past seven).
@@ -276,6 +310,28 @@ mod tests {
         }
         assert_eq!(Template::parse("Sitcom"), Some(Template::TvMultiCamera));
         assert_eq!(Template::parse("nope"), None);
+    }
+
+    #[test]
+    fn french_theatre_template() {
+        assert_eq!(Template::parse("theatre"), Some(Template::TheatreFr));
+        assert_eq!(Template::parse("Theatre-FR"), Some(Template::TheatreFr));
+        assert_eq!(Template::parse("stageplay"), Some(Template::StagePlay));
+        assert_eq!(Template::parse("stage"), Some(Template::StagePlay));
+        let (mut s, _) = Template::TheatreFr.script(Some(2), None);
+        assert_eq!(s.settings.theatre, Some(crate::TheatreStyle::Centered));
+        assert_eq!(s.settings.page.paper, crate::Paper::A4);
+        let acts: Vec<String> = s.structure_points().iter().map(|(_, p)| p.title.clone()).collect();
+        assert_eq!(acts, ["Acte I", "Acte II"]);
+        assert!(s.paras.iter().all(|p| p.element != Element::General), "acts print from their structure points");
+        // Applying again keeps the chosen style; another template leaves the profile.
+        s.settings.set_theatre_style(crate::TheatreStyle::Inline);
+        Template::TheatreFr.apply(&mut s.settings);
+        assert_eq!(s.settings.theatre, Some(crate::TheatreStyle::Inline));
+        assert_eq!(Template::detect(&s.settings), Some(Template::TheatreFr));
+        Template::Feature.apply(&mut s.settings);
+        assert_eq!(s.settings.theatre, None);
+        assert_eq!(s.settings.page.paper, crate::Paper::Letter);
     }
 
     #[test]
