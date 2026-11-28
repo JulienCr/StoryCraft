@@ -29,6 +29,14 @@ pub(crate) fn para_eq_body(a: &Para, b: &Para) -> bool {
         && a.notes.iter().map(|n| &n.text).eq(b.notes.iter().map(|n| &n.text))
 }
 
+/// Verse lines of the speeches of `script` that a Fountain file cannot hold: empty ones (a leading or
+/// trailing break included) and ones with blanks around them. A parsed script has none, so each is
+/// the author's typing.
+pub(crate) fn verse_blanks(script: &Script) -> usize {
+    let speeches = script.paras.iter().filter(|p| p.element.keeps_line_breaks() && p.text.contains('\n'));
+    speeches.flat_map(|p| p.text.split('\n')).filter(|l| l.is_empty() || l.trim().len() != l.len()).count()
+}
+
 /// Equal text; for a speech without styles also when only the empty verse lines and the blanks
 /// around lines differ, which a Fountain file cannot hold (a pending Shift+Enter, for one).
 fn same_text(a: &Para, b: &Para) -> bool {

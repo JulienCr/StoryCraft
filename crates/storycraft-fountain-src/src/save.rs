@@ -60,6 +60,8 @@ pub enum NormalizationKind {
     InlineNotesMoved,
     /// `===` lines inside a rewritten block, which the model does not keep.
     PageBreaksDropped,
+    /// Empty lines, a trailing break or blanks around a line inside a speech, which Fountain cannot hold.
+    VerseBlanksDropped,
 }
 
 /// A change of text (not of spacing) that rewriting a block brought along.

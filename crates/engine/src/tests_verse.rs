@@ -96,6 +96,37 @@ fn copying_across_a_break_inside_one_speech_pastes_the_break_back() {
     assert_eq!(s.script.paras[2].text, "Premier vers,\ndeuxieme vers");
 }
 
+/// Saving a speech that holds blanks Fountain cannot keep: the file is left alone, and the result and
+/// the status say what was not kept.
+#[test]
+fn a_save_tells_the_author_which_verse_blanks_fountain_does_not_keep() {
+    let dir = std::env::temp_dir().join(format!("storycraft-verse-save-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("piece.fountain");
+    let src = "INT. SALON - NUIT\n\nCLARA\nPremier vers,\nsecond vers.\n";
+    std::fs::write(&file, src).unwrap();
+    let mut s = Session::new(Script::new());
+    s.pristine_dir = Some(dir.join("pristine"));
+    s.run("file.open", &json!({"path": file.to_str().unwrap()})).unwrap();
+    let at = s.script.paras.iter().position(|p| p.element == Element::Dialogue).unwrap();
+    // A trailing break, an empty line and a leading space: three lines Fountain cannot hold.
+    s.script.paras[at].text = "Premier vers,\n\n second vers.\n".into();
+    let quiet = s.run("file.save", &json!({})).unwrap();
+    assert_eq!(quiet["outcome"], "unchanged");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), src, "nothing expressible changed");
+    assert_eq!(quiet["normalizations"], json!([{"kind": "verseBlanksDropped", "count": 3}]));
+    assert!(s.status.contains("3 verse lines with empty lines or indentation in a speech"), "{}", s.status);
+    // Another edit makes it a patch: the same report rides with the normalizations.
+    s.script.paras[at].text.insert_str(0, "Zéro. ");
+    let patched = s.run("file.save", &json!({})).unwrap();
+    assert_eq!(patched["outcome"], "patch");
+    assert!(patched["normalizations"].as_array().unwrap().iter().any(|n| n["kind"] == "verseBlanksDropped"), "{patched}");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("Zéro. Premier vers,\nsecond vers.\n"));
+    let clean = s.run("file.save", &json!({})).unwrap();
+    assert_eq!(clean["written"], false);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn pasting_plain_text_with_newlines_still_starts_new_paragraphs() {
     let mut s = session();

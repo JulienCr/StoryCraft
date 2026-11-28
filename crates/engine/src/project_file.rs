@@ -1250,7 +1250,8 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
                 g.pristine = Some(root.join(pristine_rel(&doc_id)));
             }
             s.dirty = false;
-            s.status = format!("Saved {} (project, revision {})", script_path.display(), out.revision);
+            let (verse, verse_status) = crate::fountain_file::verse_report(&s.script);
+            s.status = format!("Saved {} (project, revision {}){verse_status}", script_path.display(), out.revision);
             if let Some(r) = &restoring {
                 return Ok(finish_restore(s, &mut g, r, out.revision));
             }
@@ -1266,6 +1267,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
             Ok(json!({
                 "path": script_path.display().to_string(), "revision": out.revision, "written": was_written, "outcome": kind,
                 "rewrittenBlocks": blocks, "pristine": g.pristine.as_ref().map(|c| c.display().to_string()),
+                "verseBlanksDropped": verse.map_or(0, |(_, n)| n),
                 "kept": kept.iter().map(|k| k.display().to_string()).collect::<Vec<_>>(),
             }))
         }

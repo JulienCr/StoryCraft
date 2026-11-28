@@ -87,6 +87,19 @@ fn a_pending_line_break_at_the_end_still_patches() {
 }
 
 #[test]
+fn blanks_a_file_cannot_hold_are_counted_for_the_author() {
+    let doc = open_str(SPEECH);
+    let at = speech_index(doc.script());
+    assert_eq!(storycraft_fountain_src::verse_blanks_dropped(doc.script()), 0, "a parsed script has none");
+    let mut new = doc.script().clone();
+    new.paras[at].text = format!("\n{}\n\n  indented\n", new.paras[at].text);
+    // A leading break, a doubled break, an indented line and a trailing break.
+    assert_eq!(storycraft_fountain_src::verse_blanks_dropped(&new), 4);
+    new.paras[at].text = "single line  ".into();
+    assert_eq!(storycraft_fountain_src::verse_blanks_dropped(&new), 0, "only speeches with hard breaks");
+}
+
+#[test]
 fn a_verse_line_in_parentheses_is_not_read_as_a_direction() {
     let doc = open_str("INT. A - DAY\n\nBOB\nPremier vers\nSecond vers\n\nNext.\n");
     let at = speech_index(doc.script());
