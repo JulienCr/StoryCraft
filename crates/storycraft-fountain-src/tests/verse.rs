@@ -3,7 +3,7 @@ mod common;
 
 use common::*;
 use scriptcraft_doc::Element;
-use storycraft_fountain_src::SaveOutcome;
+use storycraft_fountain_src::{PatchFault, SaveOutcome};
 
 const SPEECH: &str = "INT. SALON - NUIT\n\nCLARA\nQuand je vous aurai dit ce que je viens de voir,\nVous comprendrez, Monsieur, l'effroi qui me dévore ;\nLe jardin s'est tu, la nuit tombe sur le soir,\nEt personne, ici-bas, ne m'écoute plus encore.\n\nARMAND\nSoit.\n";
 
@@ -40,6 +40,21 @@ fn editing_one_verse_line_changes_only_that_line() {
         assert!(p.blocks.iter().all(|b| b.text_range.len() < 40), "{name}: {:?}", p.blocks);
         assert!(p.normalizations.is_empty(), "{name}: {:?}", p.normalizations);
     }
+}
+
+#[test]
+fn a_tight_patch_that_does_not_verify_is_retried_untightened() {
+    let src = "INT. SALON - NUIT\n\nCLARA\n    Vers un, avec   \nVers deux\n\nARMAND\nSoit.\n";
+    let doc = open_str(src);
+    let at = speech_index(doc.script());
+    let mut new = doc.script().clone();
+    new.paras[at].text = new.paras[at].text.replace("Vers deux", "Vers deux, modifié");
+    let tight = patched(doc.save(&new));
+    assert!(String::from_utf8(tight.bytes).unwrap().contains("    Vers un, avec   \n"), "the tight patch keeps the old line");
+    let p = patched(doc.save_with_injected_fault(&new, PatchFault::BreakTightPatch));
+    let out = String::from_utf8(p.bytes).unwrap();
+    assert!(!out.contains("INJECTED PATCH"), "{out}");
+    assert_eq!(out, "INT. SALON - NUIT\n\nCLARA\nVers un, avec\nVers deux, modifié\n\nARMAND\nSoit.\n", "the whole block is rewritten once the retry runs");
 }
 
 #[test]

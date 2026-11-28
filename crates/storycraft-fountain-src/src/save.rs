@@ -94,6 +94,8 @@ pub enum PatchFault {
     ReplaceBlock,
     /// A boneyard is deleted from the patched text; the script still reads back as edited.
     DropBoneyard,
+    /// Only a tight patch (see `shared_lines`) is garbled: the untightened retry must still patch.
+    BreakTightPatch,
 }
 
 /// Without the feature no fault exists.
@@ -607,6 +609,10 @@ impl SourceDoc {
         {
             repl = repl[keep.new_start..repl.len() - keep.new_end].to_string();
             (from, to) = (from + keep.old_start, to - keep.old_end);
+            #[cfg(feature = "fault-injection")]
+            if fault == Some(PatchFault::BreakTightPatch) {
+                repl = format!("INJECTED PATCH{eol}");
+            }
         }
 
         let (mut joined, mut inline, mut breaks) = (0, 0, 0);
