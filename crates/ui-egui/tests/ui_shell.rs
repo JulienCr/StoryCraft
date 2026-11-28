@@ -227,6 +227,20 @@ fn the_scene_tab_edits_the_synopsis_of_the_scene_under_the_caret() {
 }
 
 #[test]
+fn closing_while_the_synopsis_is_still_focused_asks_to_save() {
+    let (mut h, dir) = window("close-synopsis");
+    h.get_by_label("1  INT. LE JARDIN - JOUR");
+    h.get_by_role(egui::accesskit::Role::MultilineTextInput).click();
+    step(&mut h, 2);
+    h.get_by_role(egui::accesskit::Role::MultilineTextInput).type_text("Fin");
+    step(&mut h, 2);
+    assert!(!h.state().session.dirty, "the word is still only a draft");
+    assert!(!h.state_mut().close_requested(), "the pending synopsis counts as an unsaved change");
+    assert!(h.state().session.dirty);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_colour_picked_in_the_scene_tab_goes_through_the_engine_and_undoes() {
     let (mut h, dir) = window("scene-colour");
     assert_eq!(h.state().session.script.scenes()[0].color, Some(scriptcraft_doc::CardColor::Green));
