@@ -206,7 +206,11 @@ fn the_palette_is_a_listed_ui_command_with_its_shortcut() {
 fn click_menu_path(h: &mut Window, path: &str) -> bool {
     for name in path.split(" › ") {
         {
-            let matches = |l: &str| l.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with(" Ctrl+") || rest == " ⏵");
+            let matches = |l: &str| {
+                l.strip_prefix(name).is_some_and(|rest| {
+                    rest.is_empty() || rest.strip_prefix(' ').is_some_and(|k| !k.contains(' ') && k.contains(['+', '⌘', '⌥', '⇧', '⏵']))
+                })
+            };
             let nodes: Vec<_> = h.root().children_recursive().filter(|n| n.accesskit_node().label().is_some_and(|l| matches(&l))).collect();
             let Some(node) = nodes.last() else { return false };
             node.click();
