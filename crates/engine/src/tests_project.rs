@@ -1322,6 +1322,53 @@ fn deleting_a_block_the_author_confirmed_retires_it_and_does_not_ask_again() {
 }
 
 #[test]
+fn a_link_to_a_block_retired_in_another_document_is_listed() {
+    let d = dir();
+    let p = probe_project(d.path());
+    let (gone, kept) = (BlockId(1 << 101), BlockId(1 << 102));
+    {
+        let mut st = Project::open(&p.root, &OpenOptions::default()).unwrap();
+        st.recover().unwrap();
+        st.register_document("doc2", "scripts/second.fountain").unwrap();
+        let row = |id: BlockId, text: &str| storycraft_project::BlockRow {
+            block_id: id.to_string(),
+            fingerprint: Fingerprint::of(text).as_str().into(),
+            scene_id: Some(id.to_string()),
+            signature: None,
+        };
+        let save = |st: &mut Project, base, text: &str, rows: storycraft_project::IdentityRows| {
+            st.save("doc2", base, &storycraft_project::SaveRequest::new(text, rows), &storycraft_project::SaveOptions::default()).unwrap();
+        };
+        let first = storycraft_project::IdentityRows { blocks: vec![row(gone, "INT. A"), row(kept, "INT. B")], ..Default::default() };
+        save(
+            &mut st,
+            0,
+            "INT. A
+
+INT. B
+",
+            first,
+        );
+        let tomb = storycraft_project::TombstoneRow {
+            block_id: gone.to_string(),
+            last_fingerprint: Fingerprint::of("INT. A").as_str().into(),
+            reason: storycraft_project::RetireReason::Deleted,
+            merged_into: None,
+            split_from: None,
+        };
+        let second = storycraft_project::IdentityRows { blocks: vec![row(kept, "INT. B")], tombstones: vec![tomb], ..Default::default() };
+        save(
+            &mut st, 1, "INT. B
+", second,
+        );
+    }
+    let mut s = reopen(d.path(), &p.root);
+    run(&mut s, "project.applyPatches", json!({"patches": [fact("f-8", gone), fact("f-9", kept)]}));
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(dangling_rows(&review(&mut s)), [("deleted".to_string(), "f-8".to_string())], "only the retired block, from the other document");
+}
+
+#[test]
 fn a_link_to_a_block_of_another_document_is_not_reported_as_unknown() {
     let d = dir();
     let p = probe_project(d.path());
@@ -1418,6 +1465,48 @@ fn a_reopen_after_a_save_never_hands_the_old_id_to_a_twin_candidate_either() {
     assert_eq!(ids(&s.script), saved);
     assert!(s.script.paras.iter().all(|para| para.id != Some(p.ids[1])), "no twin took the old id");
     assert_eq!(count(&review(&mut s), "pending"), 1);
+}
+
+/// Twins in the first scene, "same" answered for the edited one, which is then typed on and saved: closed.
+fn answered_edited_saved(dir: &Path) -> Probe {
+    let p = probe_with_an_own_link(dir);
+    edit_into_twins(&p.root);
+    let mut s = open_changed(dir, &p.root);
+    answer(&mut s, p.ids[1], true);
+    type_at(&mut s, 1, " encore");
+    assert_eq!(s.script.paras[1].id, Some(p.ids[1]));
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+    p
+}
+
+fn carrying(s: &Session, id: BlockId) -> Vec<usize> {
+    (0..s.script.paras.len()).filter(|i| s.script.paras[*i].id == Some(id)).collect()
+}
+
+#[test]
+fn a_stored_answer_is_applied_once_and_never_steals_the_id_for_a_later_copy() {
+    let d = dir();
+    let p = answered_edited_saved(d.path());
+    // Outside the app, a verbatim copy of the text as it was when the author answered, in another scene.
+    edit_script(&p.root, |t| t.replacen(&format!("{A3}\n\n"), &format!("{A3}\n\n{A1_EDITED}\n\n"), 1));
+    let mut s = open_changed(d.path(), &p.root);
+    assert_eq!(carrying(&s, p.ids[1]), [1], "the real paragraph keeps the id");
+    let copy = s.script.paras.iter().position(|para| para.text == A1_EDITED).expect("the copy");
+    assert!(!p.ids.contains(&s.script.paras[copy].id.unwrap()), "the copy is a new block");
+    assert_eq!(count(&review(&mut s), "dangling"), 0);
+}
+
+#[test]
+fn a_copy_next_to_an_answered_block_is_asked_about_and_never_handed_the_id() {
+    let d = dir();
+    let p = answered_edited_saved(d.path());
+    edit_script(&p.root, |t| t.replacen(&format!("{A1_EDITED} encore"), &format!("{A1_EDITED}\n\n{A1_EDITED} encore"), 1));
+    let mut s = open_changed(d.path(), &p.root);
+    let r = review(&mut s);
+    assert!(carrying(&s, p.ids[1]).is_empty(), "nobody takes the id unasked");
+    assert!(items(&r, "pending").iter().any(|i| i["old"] == p.ids[1].to_string()), "the block is listed, not silently dangling: {r}");
+    assert!(dangling_rows(&r).is_empty(), "{r}");
 }
 
 #[test]

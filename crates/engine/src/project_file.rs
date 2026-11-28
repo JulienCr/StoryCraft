@@ -1231,9 +1231,9 @@ pub(crate) fn confirm_block(s: &mut Session, v: &Value) -> CmdResult {
         if retired.is_some_and(|t| t.revived_at_revision.is_none() && t.last_fingerprint != fp.as_str()) {
             return Err(CmdError::Failed("a save retired that id for its previous text: save once more, then answer".into()));
         }
-        (Some((k, fp.clone())), Decision::row(true, &[fp.as_str().to_string()]))
+        (Some((k, fp.clone())), Decision::row(true, &[fp.as_str().to_string()], &item.row.fingerprint))
     } else {
-        (None, Decision::row(false, &item.fingerprints))
+        (None, Decision::row(false, &item.fingerprints, &item.row.fingerprint))
     };
     let patch = SidePatch {
         table: T_CORRESPONDENCE.into(),
