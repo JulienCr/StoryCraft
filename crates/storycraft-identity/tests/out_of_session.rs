@@ -77,6 +77,20 @@ fn an_ambiguous_id_is_not_claimed_back_by_the_text_of_one_of_its_copies() {
 }
 
 #[test]
+fn a_trusted_script_keeps_its_ids_when_the_old_script_needed_a_repair() {
+    for cause in [Cause::History, Cause::Remote] {
+        let (mut id, mut old) = opened(&["a", "b", "c", "d", "e", "f"]);
+        let mut snapshot = old.clone();
+        let before = ids(&old);
+        old.paras[1] = old.paras[2].clone();
+        id.complete(&mut old, &mut snapshot, cause);
+
+        assert_eq!(ids(&snapshot), before, "{cause:?}: the restored script keeps the ids it carried");
+        assert!(id.observes(&snapshot), "{cause:?}: the registry follows the restored script");
+    }
+}
+
+#[test]
 fn identical_copies_of_an_ambiguous_id_keep_their_exact_fingerprint() {
     let (mut id, mut old) = opened(&["a", "b", "c", "d", "e", "f"]);
     let original = ids(&old)[4];

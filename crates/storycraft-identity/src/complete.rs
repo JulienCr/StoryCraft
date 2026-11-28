@@ -95,7 +95,7 @@ impl Identity {
     /// disappeared is retired. A failing command must not call this.
     pub fn complete(&mut self, old: &mut Script, new: &mut Script, cause: Cause) {
         if !self.live.matches(old.paras.iter().map(|p| p.id)) {
-            self.resync(old, new);
+            self.resync(old, new, cause);
         }
         let (ol, nl) = (old.paras.len(), new.paras.len());
         let lim = ol.min(nl);
@@ -118,8 +118,9 @@ impl Identity {
     /// `old` was edited outside the session, so it no longer carries the ids the registry saw.
     /// Nothing is attached by guesswork: a repeated id keeps no copy (an ambiguity), an id the
     /// document never had is refused, a retired one returns only with its exact text, and a
-    /// block that vanished is retired. `new` follows where it still carries the old ids.
-    fn resync(&mut self, old: &mut Script, new: &mut Script) {
+    /// block that vanished is retired. After a command, `new` follows where it still carries the
+    /// old ids; a history or remote script keeps the ids it carries.
+    fn resync(&mut self, old: &mut Script, new: &mut Script, cause: Cause) {
         let mut copies: IdMap<usize> = IdMap::default();
         for id in old.paras.iter().filter_map(|p| p.id) {
             *copies.entry(id).or_default() += 1;
@@ -206,12 +207,17 @@ impl Identity {
 
         // `new` carries the old ids too: it follows the repair, or forgets an id that was replaced.
         let replaced: IdSet = repairs.iter().filter_map(|r| r.1).collect();
-        let at: HashMap<usize, (Option<BlockId>, BlockId)> =
-            if new.paras.len() == old.paras.len() { repairs.iter().map(|&(i, prior, fresh)| (i, (prior, fresh))).collect() } else { HashMap::new() };
+        // Undo, redo and remote scripts carry authoritative ids: only a command's copy follows the repair.
+        let follows = cause == Cause::Command;
+        let at: HashMap<usize, (Option<BlockId>, BlockId)> = if follows && new.paras.len() == old.paras.len() {
+            repairs.iter().map(|&(i, prior, fresh)| (i, (prior, fresh))).collect()
+        } else {
+            HashMap::new()
+        };
         for (k, p) in new.paras.iter_mut().enumerate() {
             match (p.id, at.get(&k)) {
                 (id, Some(&(prior, fresh))) if id == prior => p.id = Some(fresh),
-                (Some(id), _) if replaced.contains(&id) => p.id = None,
+                (Some(id), _) if follows && replaced.contains(&id) => p.id = None,
                 _ => {}
             }
         }
