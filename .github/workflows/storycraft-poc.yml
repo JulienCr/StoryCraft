@@ -84,6 +84,11 @@ jobs:
       - name: Clippy, claude-cli adapter (personal-use feature, off in the workspace build)
         if: runner.os == 'Linux'
         run: cargo clippy --locked -p storycraft-ai --all-targets --features claude-cli -- -D warnings
+      - name: Clippy, web build (wasm32 target, warnings are errors)
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo clippy --target wasm32-unknown-unknown -p scriptcraft-web --locked -- -D warnings
 
       # --workspace picks up every crate added later (e.g. crates/storycraft-corpus).
       - name: Build everything (apps, tests, examples)
