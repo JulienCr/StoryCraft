@@ -12,9 +12,9 @@ use storycraft_project::{BlockRow, IdentityRows, OpenOptions, Project, SaveOptio
 use crate::Session;
 use crate::project_file::stamp_ids;
 
-/// Two scenes where the same speech is said twice (a refrain); `speech` is the text after the cue.
+/// Six scenes where the same speech is said in each (a refrain); `speech` is the text after the cue.
 fn piece(speech: &str) -> String {
-    format!("INT. SALON - NUIT\n\nCLARA\n{speech}\n\nARMAND\nSoit.\n\nINT. JARDIN - JOUR\n\nCLARA\n{speech}\n\nARMAND\nSoit.\n")
+    (1..=6).map(|i| format!("INT. SCENE {i} - NUIT\n\nCLARA\n{speech}\n\nARMAND\nSoit.\n")).collect::<Vec<_>>().join("\n")
 }
 
 const ONE_LINE_SPEECH: &str = "Premier vers, second vers.";
@@ -111,6 +111,28 @@ fn a_project_saved_with_joined_lines_opens_with_the_same_ids_and_no_review() {
 #[test]
 fn a_refrain_too_short_to_compare_by_similarity_keeps_its_ids_too() {
     opens_untouched("A B", "A\nB");
+}
+
+/// An outside edit puts a paragraph at the top, so the saved blocks are reconciled by their signatures
+/// and the six `A B` speeches, equal by key, are told apart by position only if the keys still match.
+#[test]
+fn an_outside_edit_above_six_short_refrains_keeps_every_id_and_asks_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    let (root, doc, want) = old_project(d.path(), "A B", "A\nB");
+    let file = root.join("scripts/piece.fountain");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("Prologue.\n\n{text}")).unwrap();
+    let mut s = session(d.path());
+    let opened = run(&mut s, "file.open", json!({"path": root.to_str().unwrap(), "acceptExternal": true}));
+    assert_eq!(s.script.paras.len(), want.len() + 1);
+    assert_eq!(ids(&s.script)[1..], want[..], "every saved block kept its id, shifted by the new paragraph");
+    assert_eq!((opened["idsKept"].as_u64(), opened["idsFresh"].as_u64()), (Some(want.len() as u64), Some(1)));
+    let review = s.identity_review();
+    for k in ["pending", "links", "others", "dangling"] {
+        assert_eq!(review["counts"][k], 0, "{k}: {review}");
+    }
+    let p = Project::open(&root, &OpenOptions { read_only: true, ..Default::default() }).unwrap();
+    assert!(p.ambiguities(&doc).unwrap().is_empty());
 }
 
 #[test]
