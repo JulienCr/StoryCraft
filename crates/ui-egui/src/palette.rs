@@ -600,7 +600,13 @@ mod tests {
     fn every_menu_command_is_a_palette_entry_or_listed() {
         let offered: BTreeSet<String> = build_items(&app()).iter().map(|i| i.id.to_string()).chain(ids().iter().map(|s| s.to_string())).collect();
         let mut seen = 0;
-        for source in [include_str!("chrome.rs"), include_str!("annotations.rs"), include_str!("drafts.rs"), include_str!("bookmarks.rs"), include_str!("ai_ui/menu.rs")] {
+        for source in [
+            include_str!("chrome.rs"),
+            include_str!("annotations.rs"),
+            include_str!("drafts.rs"),
+            include_str!("bookmarks.rs"),
+            include_str!("ai_ui/menu.rs"),
+        ] {
             for id in menu_command_ids(source) {
                 assert!(offered.contains(&id) || NOT_PALETTE.contains(&id.as_str()), "menu command {id} is not a palette entry");
                 seen += 1;

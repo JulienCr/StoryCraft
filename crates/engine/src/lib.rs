@@ -173,10 +173,10 @@ pub mod p {
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_annot;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_ai;
+#[cfg(test)]
+mod tests_annot;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_bible;
 #[cfg(all(test, not(target_arch = "wasm32")))]

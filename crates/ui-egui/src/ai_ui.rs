@@ -76,7 +76,7 @@ mod native {
         pub(crate) provider_status: settings::Status,
         detect_rx: Option<Receiver<settings::Status>>,
         pub(crate) view: Vec<Entry>,
-        view_key: Option<(Option<std::path::PathBuf>, u64, u64, u64, u64)>,
+        view_key: Option<(Option<std::path::PathBuf>, u64, u64, u64, u64, bool)>,
         pub(crate) view_gen: u64,
         pub(crate) rebased: BTreeMap<String, Anchor>,
         rebased_gen: u64,
@@ -98,6 +98,11 @@ mod native {
         #[doc(hidden)]
         pub fn entries(&self) -> &[Entry] {
             &self.view
+        }
+
+        /// The ranges the provenance view highlights: `(paragraph, start, end)`.
+        pub fn provenance_marks(&self) -> &[(usize, usize, usize)] {
+            &self.marks
         }
 
         pub fn provenance_on(&self) -> bool {
@@ -148,7 +153,7 @@ mod native {
 
     fn refresh_view(app: &mut ScriptApp) {
         let epoch = app.session.project.as_ref().map_or(0, |l| l.side_epoch());
-        let key = (app.session.project_root(), epoch, app.ai.view_gen, app.session.revision(), app.ai.rebased_gen);
+        let key = (app.session.project_root(), epoch, app.ai.view_gen, app.session.revision(), app.ai.rebased_gen, app.ai.provenance);
         if app.ai.view_key.as_ref() == Some(&key) {
             return;
         }
@@ -243,7 +248,9 @@ mod native {
                 app.ai.view_gen += 1;
                 app.set_status(lang.text("Proposal accepted. Undo brings the previous text back."));
             }
-            Err(e) if is_stale(&e) => app.set_status(lang.text("The passage changed since the request: the proposal is stale. Rebase it from the AI tab.")),
+            Err(e) if is_stale(&e) => {
+                app.set_status(lang.text("The passage changed since the request: the proposal is stale. Rebase it from the AI tab."))
+            }
             Err(_) => {}
         }
     }
@@ -329,10 +336,7 @@ mod native {
         let col = |off: usize| line.text.get(..off.clamp(line.start, line.end) - line.start).map_or(0, |t| t.chars().count());
         for &(_, a, b) in app.ai.marks.iter().filter(|m| m.0 == para && m.2 > line.start && m.1 < line.end) {
             let (x0, x1) = (line.x + col(a) as f32 * scriptcraft_geom::CHAR_W, line.x + col(b) as f32 * scriptcraft_geom::CHAR_W);
-            let r = Rect::from_min_max(
-                pr.min + egui::vec2(x0 * z, line.y * z),
-                pr.min + egui::vec2(x1 * z, (line.y + scriptcraft_geom::LINE_H) * z),
-            );
+            let r = Rect::from_min_max(pr.min + egui::vec2(x0 * z, line.y * z), pr.min + egui::vec2(x1 * z, (line.y + scriptcraft_geom::LINE_H) * z));
             p.rect_filled(r, 2.0, Color32::from_rgba_unmultiplied(0x58, 0x60, 0xe0, 46));
         }
     }

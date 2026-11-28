@@ -2,8 +2,8 @@
 //! `ai_decisions` if any, and a standing derived from the live script (never stored, ADR-004 decision 3).
 
 use scriptcraft_doc::Script;
-use scriptcraft_engine::cmd::ai::{T_DECISIONS, T_PROPOSALS, block_hash};
 use scriptcraft_engine::Session;
+use scriptcraft_engine::cmd::ai::{T_DECISIONS, T_PROPOSALS, block_hash};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use storycraft_ai::pack::{ContextPack, Scope};
@@ -112,7 +112,9 @@ pub fn standing(p: &Proposal, script: &Script, anchor: &Anchor) -> Standing {
         Some(Decision::Refused) => Standing::Refused,
         None if p.row.kind == Kind::Analysis => Standing::Pending,
         None => match block_text(script, &p.row.block_id) {
-            Some(text) if block_hash(text) == anchor.block_hash && text.get(anchor.start..anchor.end) == Some(p.row.expected.as_str()) => Standing::Pending,
+            Some(text) if block_hash(text) == anchor.block_hash && text.get(anchor.start..anchor.end) == Some(p.row.expected.as_str()) => {
+                Standing::Pending
+            }
             _ => Standing::Stale,
         },
     }
@@ -141,7 +143,8 @@ fn decision_of(v: &Value) -> Option<Decision> {
 /// Every proposal of the open project, oldest first, with its decision.
 pub fn load(session: &Session) -> Vec<Proposal> {
     let rows = session.side_rows(T_PROPOSALS).and_then(Result::ok).unwrap_or_default();
-    let decisions: std::collections::BTreeMap<String, Value> = session.side_rows(T_DECISIONS).and_then(Result::ok).unwrap_or_default().into_iter().collect();
+    let decisions: std::collections::BTreeMap<String, Value> =
+        session.side_rows(T_DECISIONS).and_then(Result::ok).unwrap_or_default().into_iter().collect();
     let mut out: Vec<Proposal> = rows
         .into_iter()
         .filter_map(|(id, value)| {
@@ -175,9 +178,16 @@ pub fn rows_of(accepted: &[AnchoredProposal], pack: &ContextPack, instruction: &
                 })
                 .collect();
             let (kind, block_id, scene, block_hash, start, end, expected, replacement) = match &p.body {
-                ProposalBody::Rewrite(a) => {
-                    (Kind::Rewrite, a.source.block_id.clone(), a.source.scene_id.clone(), a.block_text_hash.clone(), a.start_byte, a.end_byte, a.expected_text.clone(), a.replacement.clone())
-                }
+                ProposalBody::Rewrite(a) => (
+                    Kind::Rewrite,
+                    a.source.block_id.clone(),
+                    a.source.scene_id.clone(),
+                    a.block_text_hash.clone(),
+                    a.start_byte,
+                    a.end_byte,
+                    a.expected_text.clone(),
+                    a.replacement.clone(),
+                ),
                 ProposalBody::Analysis => (Kind::Analysis, String::new(), scene_id.clone(), String::new(), 0, 0, String::new(), String::new()),
             };
             let n = seen.entry(block_id.clone()).or_insert(0);

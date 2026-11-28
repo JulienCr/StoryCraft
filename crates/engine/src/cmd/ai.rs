@@ -108,7 +108,8 @@ fn record(s: &mut Session, v: &Value) -> CmdResult {
 fn audit(s: &mut Session, v: &Value) -> CmdResult {
     let link = link_of(s)?;
     let rows = if v.get("rows").is_some() { rows_of(v)? } else { Vec::new() };
-    let remove: Vec<String> = v.get("remove").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let remove: Vec<String> =
+        v.get("remove").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
     link.with_project(|pr| {
         for (id, value) in &rows {
             pr.put_machine_row(T_AUDIT, id, value)?;

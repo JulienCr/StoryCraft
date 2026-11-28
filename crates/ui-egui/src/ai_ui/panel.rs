@@ -150,7 +150,10 @@ fn sources(app: &ScriptApp, ui: &mut Ui, t: &Tokens, lang: Language, cites: &[Ci
             CiteKind::Script => match c.block_id.parse::<scriptcraft_doc::BlockId>().ok().and_then(|id| app.session.resolve(id)) {
                 Some(pos) => {
                     let scene = app.session.script.scene_of(pos.para).map_or(0, |i| i + 1);
-                    lang.format("Scene {n} · {line}", &[("n", scene.to_string()), ("line", short(block_text(&app.session.script, &c.block_id).unwrap_or_default(), 30))])
+                    lang.format(
+                        "Scene {n} · {line}",
+                        &[("n", scene.to_string()), ("line", short(block_text(&app.session.script, &c.block_id).unwrap_or_default(), 30))],
+                    )
                 }
                 None => lang.text("A passage that no longer exists").to_string(),
             },
@@ -215,7 +218,9 @@ fn result_text(lang: Language, r: &AuditResult) -> String {
     match r {
         AuditResult::Refused(why) => lang.format("Refused: {why}", &[("why", why.clone())]),
         AuditResult::Sent => lang.text("Sent").into(),
-        AuditResult::Done { accepted, rejected } => lang.format("{a} proposals, {r} rejected", &[("a", accepted.to_string()), ("r", rejected.to_string())]),
+        AuditResult::Done { accepted, rejected } => {
+            lang.format("{a} proposals, {r} rejected", &[("a", accepted.to_string()), ("r", rejected.to_string())])
+        }
         AuditResult::Failed(why) => lang.format("Failed: {why}", &[("why", why.clone())]),
     }
 }
@@ -225,10 +230,12 @@ fn journal(app: &ScriptApp, ui: &mut Ui, t: &Tokens, lang: Language) {
     if entries.is_empty() {
         return;
     }
-    egui::CollapsingHeader::new(RichText::new(lang.format("Audit journal ({n})", &[("n", entries.len().to_string())])).size(12.0).strong()).id_salt("ai-journal").show(ui, |ui| {
-        for a in entries.iter().rev().take(20) {
-            let text = format!("{} · {} · {} {} · {}", when(a.at), a.provider_id, a.bytes, lang.text("bytes"), result_text(lang, &a.result));
-            ui.label(RichText::new(text).size(11.0).color(t.text_soft));
-        }
-    });
+    egui::CollapsingHeader::new(RichText::new(lang.format("Audit journal ({n})", &[("n", entries.len().to_string())])).size(12.0).strong())
+        .id_salt("ai-journal")
+        .show(ui, |ui| {
+            for a in entries.iter().rev().take(20) {
+                let text = format!("{} · {} · {} {} · {}", when(a.at), a.provider_id, a.bytes, lang.text("bytes"), result_text(lang, &a.result));
+                ui.label(RichText::new(text).size(11.0).color(t.text_soft));
+            }
+        });
 }

@@ -5,9 +5,9 @@ use storycraft_ai::consent::{Grants, ProviderKey};
 use storycraft_ai::pack::{ContextPack, Scope};
 use storycraft_ai::provider::Locality;
 
+use super::Consent;
 use super::runtime;
 use super::settings::{self, Status};
-use super::Consent;
 use crate::ScriptApp;
 use crate::i18n::Language;
 use crate::persist::Retention;
@@ -19,7 +19,11 @@ const PRESETS: &[(&str, bool, &str)] = &[
     ("More subtext", false, "Rewrite the target passage with more subtext: say less outright, imply more. Change no fact."),
     ("Make it clearer", false, "Rewrite the target passage so it is clearer and simpler. Keep the meaning and the voice."),
     ("Script doctor", true, "Analyse the target passage and its scene: goal, conflict, stakes, rhythm, credibility. Do not rewrite anything."),
-    ("Continuity check", true, "List possible contradictions between the target passage and the other passages, the canon and the notes. Say what is certain and what is only possible. Do not rewrite anything."),
+    (
+        "Continuity check",
+        true,
+        "List possible contradictions between the target passage and the other passages, the canon and the notes. Say what is certain and what is only possible. Do not rewrite anything.",
+    ),
 ];
 
 pub fn show(app: &mut ScriptApp, ctx: &egui::Context) {
@@ -46,60 +50,82 @@ fn composer(app: &mut ScriptApp, ctx: &egui::Context) {
     let mut send = false;
     let mut settings = false;
     let selection = super::pack::selection(&app.session);
-    egui::Window::new(lang.text("Ask the Assistant")).id(Id::new("ai-composer")).open(&mut open).collapsible(false).resizable(false).default_width(460.0).show(ctx, |ui| {
-        match &selection {
-            Ok(sel) => {
-                let line = lang.format("Scene {heading}: {n} paragraph(s) selected.", &[("heading", sel.heading.clone()), ("n", sel.targets.len().to_string())]);
-                ui.label(RichText::new(line).size(12.5));
-            }
-            Err(why) => {
-                ui.label(RichText::new(why.message(lang)).color(t.warn));
-            }
-        }
-        let provider = app.prefs.ai.settings.provider.provider_id.clone();
-        ui.horizontal(|ui| {
-            let text = match provider {
-                Some(p) => lang.format("Provider: {p}", &[("p", p)]),
-                None => lang.text("No provider chosen.").to_string(),
-            };
-            ui.label(RichText::new(text).size(12.0).color(t.text_soft));
-            if ui.small_button(lang.text("AI Settings…")).clicked() {
-                settings = true;
-            }
-        });
-        ui.add_space(4.0);
-        ui.label(RichText::new(lang.text("Requests")).strong().size(12.0));
-        ui.horizontal_wrapped(|ui| {
-            for (label, analysis, instruction) in PRESETS {
-                if ui.button(lang.text(label)).clicked() {
-                    c.analysis = *analysis;
-                    c.text = (*instruction).to_string();
+    egui::Window::new(lang.text("Ask the Assistant"))
+        .id(Id::new("ai-composer"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(460.0)
+        .show(ctx, |ui| {
+            match &selection {
+                Ok(sel) => {
+                    let line = lang.format(
+                        "Scene {heading}: {n} paragraph(s) selected.",
+                        &[("heading", sel.heading.clone()), ("n", sel.targets.len().to_string())],
+                    );
+                    ui.label(RichText::new(line).size(12.5));
+                }
+                Err(why) => {
+                    ui.label(RichText::new(why.message(lang)).color(t.warn));
                 }
             }
-        });
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.radio_value(&mut c.analysis, false, lang.text("Rewrite (proposes a diff)"));
-            ui.radio_value(&mut c.analysis, true, lang.text("Analyse (no change proposed)"));
-        });
-        let edit = egui::TextEdit::multiline(&mut c.text).id_salt("ai-instruction").hint_text(lang.text("Or write your own request…")).desired_width(f32::INFINITY).desired_rows(4);
-        let field = ui.add(edit);
-        if !c.focus_pending {
-            field.request_focus();
-            c.focus_pending = true;
-        }
-        ui.add_space(4.0);
-        ui.label(RichText::new(lang.text("The selected paragraphs and their scene go to the provider, after your consent. Nothing is changed until you accept a proposal.")).size(11.0).color(t.text_soft));
-        if let Some(e) = &c.error {
-            ui.label(RichText::new(e).color(t.warn));
-        }
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(selection.is_ok(), egui::Button::new(RichText::new(lang.text("Send")).color(Color32::WHITE)).fill(t.accent_fill)).clicked() {
-                send = true;
+            let provider = app.prefs.ai.settings.provider.provider_id.clone();
+            ui.horizontal(|ui| {
+                let text = match provider {
+                    Some(p) => lang.format("Provider: {p}", &[("p", p)]),
+                    None => lang.text("No provider chosen.").to_string(),
+                };
+                ui.label(RichText::new(text).size(12.0).color(t.text_soft));
+                if ui.small_button(lang.text("AI Settings…")).clicked() {
+                    settings = true;
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(RichText::new(lang.text("Requests")).strong().size(12.0));
+            ui.horizontal_wrapped(|ui| {
+                for (label, analysis, instruction) in PRESETS {
+                    if ui.button(lang.text(label)).clicked() {
+                        c.analysis = *analysis;
+                        c.text = (*instruction).to_string();
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut c.analysis, false, lang.text("Rewrite (proposes a diff)"));
+                ui.radio_value(&mut c.analysis, true, lang.text("Analyse (no change proposed)"));
+            });
+            let edit = egui::TextEdit::multiline(&mut c.text)
+                .id_salt("ai-instruction")
+                .hint_text(lang.text("Or write your own request…"))
+                .desired_width(f32::INFINITY)
+                .desired_rows(4);
+            let field = ui.add(edit);
+            if !c.focus_pending {
+                field.request_focus();
+                c.focus_pending = true;
             }
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(lang.text(
+                    "The selected paragraphs and their scene go to the provider, after your consent. Nothing is changed until you accept a proposal.",
+                ))
+                .size(11.0)
+                .color(t.text_soft),
+            );
+            if let Some(e) = &c.error {
+                ui.label(RichText::new(e).color(t.warn));
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(selection.is_ok(), egui::Button::new(RichText::new(lang.text("Send")).color(Color32::WHITE)).fill(t.accent_fill))
+                    .clicked()
+                {
+                    send = true;
+                }
+            });
         });
-    });
     if settings {
         super::apply(app, super::Act::Settings);
     }
@@ -116,7 +142,10 @@ fn composer(app: &mut ScriptApp, ctx: &egui::Context) {
 
 /// Bytes and passage count of each scope of a pack.
 fn scope_rows(pack: &ContextPack) -> Vec<(Scope, usize, usize)> {
-    pack.scopes().into_iter().map(|s| (s, pack.spans.iter().filter(|x| x.scope == s).count(), pack.spans.iter().filter(|x| x.scope == s).map(|x| x.text.len()).sum())).collect()
+    pack.scopes()
+        .into_iter()
+        .map(|s| (s, pack.spans.iter().filter(|x| x.scope == s).count(), pack.spans.iter().filter(|x| x.scope == s).map(|x| x.text.len()).sum()))
+        .collect()
 }
 
 fn consent(app: &mut ScriptApp, ctx: &egui::Context) {
@@ -125,38 +154,62 @@ fn consent(app: &mut ScriptApp, ctx: &egui::Context) {
     let mut decision: Option<bool> = None;
     let info = c.job.info.clone();
     let pack = c.job.request.pack.clone();
-    egui::Window::new(lang.text("Send to the provider?")).id(Id::new("ai-consent")).collapsible(false).resizable(false).default_width(480.0).show(ctx, |ui| {
-        ui.label(RichText::new(lang.text("Recipient")).strong());
-        let place = if info.locality == Locality::Local { lang.text("stays on this machine") } else { lang.text("leaves this machine") };
-        let endpoint = info.endpoint.clone().unwrap_or_else(|| lang.text("local command").to_string());
-        ui.label(lang.format("{provider} · model {model} · {endpoint} — {place}", &[("provider", info.provider_id.clone()), ("model", info.model.clone()), ("endpoint", endpoint), ("place", place.to_string())]));
-        ui.add_space(6.0);
-        ui.label(RichText::new(lang.text("What would be sent")).strong());
-        for (scope, n, bytes) in scope_rows(&pack) {
-            let asked = if c.missing.contains(&scope) { "" } else { " ✓" };
-            ui.label(format!("• {} — {} · {}{asked}", scope_label(lang, scope), lang.count(n, "{n} passage", "{n} passages"), lang.format("{b} bytes", &[("b", bytes.to_string())])));
-        }
-        if !pack.scopes().contains(&Scope::PrivateNotes) {
-            ui.label(RichText::new(lang.text("• Script notes: none in this scene.")).color(t.text_soft));
-        }
-        ui.label(lang.format("Total: {b} bytes, about {t} tokens (an estimate).", &[("b", pack.total_bytes().to_string()), ("t", pack.estimated_tokens().to_string())]));
-        if !pack.warnings.is_empty() {
-            let n: usize = pack.warnings.iter().map(|w| w.stripped_chars).sum();
-            ui.label(RichText::new(lang.format("{n} hidden characters were removed from the copy that is sent. Your text is not changed.", &[("n", n.to_string())])).color(t.warn));
-        }
-        ui.add_space(4.0);
-        ui.label(RichText::new(lang.text("Retention by the provider: unknown to StoryCraft. See the provider's terms.")).size(11.5).color(t.text_soft));
-        ui.checkbox(&mut c.remember, lang.text("Remember this choice for this project on this machine"));
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            if ui.add(egui::Button::new(RichText::new(lang.text("Allow and send")).color(Color32::WHITE)).fill(t.accent_fill)).clicked() {
-                decision = Some(true);
+    egui::Window::new(lang.text("Send to the provider?")).id(Id::new("ai-consent")).collapsible(false).resizable(false).default_width(480.0).show(
+        ctx,
+        |ui| {
+            ui.label(RichText::new(lang.text("Recipient")).strong());
+            let place = if info.locality == Locality::Local { lang.text("stays on this machine") } else { lang.text("leaves this machine") };
+            let endpoint = info.endpoint.clone().unwrap_or_else(|| lang.text("local command").to_string());
+            ui.label(lang.format(
+                "{provider} · model {model} · {endpoint} — {place}",
+                &[("provider", info.provider_id.clone()), ("model", info.model.clone()), ("endpoint", endpoint), ("place", place.to_string())],
+            ));
+            ui.add_space(6.0);
+            ui.label(RichText::new(lang.text("What would be sent")).strong());
+            for (scope, n, bytes) in scope_rows(&pack) {
+                let asked = if c.missing.contains(&scope) { "" } else { " ✓" };
+                ui.label(format!(
+                    "• {} — {} · {}{asked}",
+                    scope_label(lang, scope),
+                    lang.count(n, "{n} passage", "{n} passages"),
+                    lang.format("{b} bytes", &[("b", bytes.to_string())])
+                ));
             }
-            if ui.button(lang.text("Cancel")).clicked() {
-                decision = Some(false);
+            if !pack.scopes().contains(&Scope::PrivateNotes) {
+                ui.label(RichText::new(lang.text("• Script notes: none in this scene.")).color(t.text_soft));
             }
-        });
-    });
+            ui.label(lang.format(
+                "Total: {b} bytes, about {t} tokens (an estimate).",
+                &[("b", pack.total_bytes().to_string()), ("t", pack.estimated_tokens().to_string())],
+            ));
+            if !pack.warnings.is_empty() {
+                let n: usize = pack.warnings.iter().map(|w| w.stripped_chars).sum();
+                ui.label(
+                    RichText::new(
+                        lang.format(
+                            "{n} hidden characters were removed from the copy that is sent. Your text is not changed.",
+                            &[("n", n.to_string())],
+                        ),
+                    )
+                    .color(t.warn),
+                );
+            }
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(lang.text("Retention by the provider: unknown to StoryCraft. See the provider's terms.")).size(11.5).color(t.text_soft),
+            );
+            ui.checkbox(&mut c.remember, lang.text("Remember this choice for this project on this machine"));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.add(egui::Button::new(RichText::new(lang.text("Allow and send")).color(Color32::WHITE)).fill(t.accent_fill)).clicked() {
+                    decision = Some(true);
+                }
+                if ui.button(lang.text("Cancel")).clicked() {
+                    decision = Some(false);
+                }
+            });
+        },
+    );
     match decision {
         Some(true) => {
             let Consent { job, missing, remember } = c;
@@ -192,86 +245,99 @@ fn settings_window(app: &mut ScriptApp, ctx: &egui::Context) {
     let status = app.ai.provider_status.clone();
     let grants: Grants = app.ai.runtime.as_ref().map(|r| app.prefs.ai.settings.grants_for(&r.project_key)).unwrap_or_default();
     let granted: Vec<(ProviderKey, Vec<Scope>)> = grants_list(&grants);
-    egui::Window::new(lang.text("AI Settings")).id(Id::new("ai-settings")).open(&mut open).collapsible(false).resizable(false).default_width(500.0).show(ctx, |ui| {
-        ui.label(RichText::new(lang.text("Provider")).strong());
-        let chosen = app.prefs.ai.settings.provider.provider_id.as_deref() == Some(settings::CLAUDE_CLI);
-        ui.label(lang.text("Claude Code (claude -p)"));
-        ui.label(RichText::new(status_text(lang, &status)).size(12.0).color(t.text_soft));
-        ui.label(RichText::new(lang.text("Personal use only: this backend is not in distributed builds.")).size(11.0).color(t.text_soft));
-        ui.horizontal(|ui| {
-            if chosen {
-                ui.label(RichText::new(lang.text("In use.")).color(t.accent));
-                if ui.button(lang.text("Stop using")).clicked() {
-                    app.prefs.ai.settings.provider.provider_id = None;
-                }
-            } else {
-                let suggested = settings::suggested(&status, &app.prefs.ai) == Some(settings::CLAUDE_CLI);
-                let label = if suggested { lang.text("Use claude -p (suggested)") } else { lang.text("Use claude -p") };
-                if ui.add_enabled(status.usable(), egui::Button::new(label)).clicked() {
-                    app.prefs.ai.settings.provider.provider_id = Some(settings::CLAUDE_CLI.to_string());
-                }
-            }
-            if ui.button(lang.text("Check again")).clicked() {
-                super::probe(app);
-            }
-        });
-        ui.add_space(6.0);
-        egui::Grid::new("ai-settings-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-            let p = &mut app.prefs.ai.settings.provider;
-            ui.label(lang.text("Model"));
-            let mut model = p.model.clone().unwrap_or_default();
-            if ui.add(egui::TextEdit::singleline(&mut model).hint_text(lang.text("default")).desired_width(220.0)).changed() {
-                p.model = (!model.is_empty()).then_some(model.clone());
-            }
-            ui.end_row();
-            if !settings::valid_model(&model) {
-                ui.label("");
-                ui.label(RichText::new(lang.text("This model name is not accepted.")).color(t.warn));
-                ui.end_row();
-            }
-            ui.label(lang.text("Endpoint"));
-            let mut endpoint = p.endpoint.clone().unwrap_or_default();
-            if ui.add(egui::TextEdit::singleline(&mut endpoint).hint_text(lang.text("for HTTP providers (not built yet)")).desired_width(220.0)).changed() {
-                p.endpoint = (!endpoint.is_empty()).then_some(endpoint);
-            }
-            ui.end_row();
-            ui.label(lang.text("Path of claude"));
-            ui.add(egui::TextEdit::singleline(&mut app.prefs.ai.claude_path).hint_text(lang.text("on the PATH")).desired_width(220.0));
-            ui.end_row();
-            ui.label(lang.text("Time limit (seconds)"));
-            ui.add(egui::DragValue::new(&mut app.prefs.ai.timeout_secs).range(10..=600));
-            ui.end_row();
-        });
-        ui.add_space(6.0);
-        ui.label(RichText::new(lang.text("Audit journal: the exact text sent")).strong());
-        let ai = &mut app.prefs.ai;
-        ui.radio_value(&mut ai.retention, Retention::Keep, lang.text("Keep it as long as the project exists"));
-        ui.horizontal(|ui| {
-            ui.radio_value(&mut ai.retention, Retention::PurgeOlder, lang.text("Erase it when older than"));
-            ui.add(egui::DragValue::new(&mut ai.retention_days).range(1..=3650).suffix(format!(" {}", lang.text("days"))));
-        });
-        ui.radio_value(&mut ai.retention, Retention::ManifestOnly, lang.text("Keep only the manifest (never the text)"));
-        ui.horizontal(|ui| {
-            purge = ui.button(lang.text("Erase the exact texts now")).clicked();
-            erase = ui.button(lang.text("Erase the whole journal")).clicked();
-        });
-        ui.add_space(6.0);
-        ui.label(RichText::new(lang.text("Consents for this project")).strong());
-        if granted.is_empty() {
-            ui.label(RichText::new(lang.text("None given.")).color(t.text_soft));
-        }
-        for (key, scopes) in &granted {
+    egui::Window::new(lang.text("AI Settings"))
+        .id(Id::new("ai-settings"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(500.0)
+        .show(ctx, |ui| {
+            ui.label(RichText::new(lang.text("Provider")).strong());
+            let chosen = app.prefs.ai.settings.provider.provider_id.as_deref() == Some(settings::CLAUDE_CLI);
+            ui.label(lang.text("Claude Code (claude -p)"));
+            ui.label(RichText::new(status_text(lang, &status)).size(12.0).color(t.text_soft));
+            ui.label(RichText::new(lang.text("Personal use only: this backend is not in distributed builds.")).size(11.0).color(t.text_soft));
             ui.horizontal(|ui| {
-                let names: Vec<&str> = scopes.iter().map(|s| scope_short(lang, *s)).collect();
-                ui.label(format!("{} · {} — {}", key.provider_id, key.model, names.join(", ")));
-                if ui.small_button(lang.text("Revoke")).clicked() {
-                    revoke = Some(key.clone());
+                if chosen {
+                    ui.label(RichText::new(lang.text("In use.")).color(t.accent));
+                    if ui.button(lang.text("Stop using")).clicked() {
+                        app.prefs.ai.settings.provider.provider_id = None;
+                    }
+                } else {
+                    let suggested = settings::suggested(&status, &app.prefs.ai) == Some(settings::CLAUDE_CLI);
+                    let label = if suggested { lang.text("Use claude -p (suggested)") } else { lang.text("Use claude -p") };
+                    if ui.add_enabled(status.usable(), egui::Button::new(label)).clicked() {
+                        app.prefs.ai.settings.provider.provider_id = Some(settings::CLAUDE_CLI.to_string());
+                    }
+                }
+                if ui.button(lang.text("Check again")).clicked() {
+                    super::probe(app);
                 }
             });
-        }
-        ui.add_space(4.0);
-        ui.label(RichText::new(lang.text("The project's own mode (off, local only, allowed) is set in Tools › AI › Project AI Mode.")).size(11.0).color(t.text_soft));
-    });
+            ui.add_space(6.0);
+            egui::Grid::new("ai-settings-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                let p = &mut app.prefs.ai.settings.provider;
+                ui.label(lang.text("Model"));
+                let mut model = p.model.clone().unwrap_or_default();
+                if ui.add(egui::TextEdit::singleline(&mut model).hint_text(lang.text("default")).desired_width(220.0)).changed() {
+                    p.model = (!model.is_empty()).then_some(model.clone());
+                }
+                ui.end_row();
+                if !settings::valid_model(&model) {
+                    ui.label("");
+                    ui.label(RichText::new(lang.text("This model name is not accepted.")).color(t.warn));
+                    ui.end_row();
+                }
+                ui.label(lang.text("Endpoint"));
+                let mut endpoint = p.endpoint.clone().unwrap_or_default();
+                if ui
+                    .add(egui::TextEdit::singleline(&mut endpoint).hint_text(lang.text("for HTTP providers (not built yet)")).desired_width(220.0))
+                    .changed()
+                {
+                    p.endpoint = (!endpoint.is_empty()).then_some(endpoint);
+                }
+                ui.end_row();
+                ui.label(lang.text("Path of claude"));
+                ui.add(egui::TextEdit::singleline(&mut app.prefs.ai.claude_path).hint_text(lang.text("on the PATH")).desired_width(220.0));
+                ui.end_row();
+                ui.label(lang.text("Time limit (seconds)"));
+                ui.add(egui::DragValue::new(&mut app.prefs.ai.timeout_secs).range(10..=600));
+                ui.end_row();
+            });
+            ui.add_space(6.0);
+            ui.label(RichText::new(lang.text("Audit journal: the exact text sent")).strong());
+            let ai = &mut app.prefs.ai;
+            ui.radio_value(&mut ai.retention, Retention::Keep, lang.text("Keep it as long as the project exists"));
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut ai.retention, Retention::PurgeOlder, lang.text("Erase it when older than"));
+                ui.add(egui::DragValue::new(&mut ai.retention_days).range(1..=3650).suffix(format!(" {}", lang.text("days"))));
+            });
+            ui.radio_value(&mut ai.retention, Retention::ManifestOnly, lang.text("Keep only the manifest (never the text)"));
+            ui.horizontal(|ui| {
+                purge = ui.button(lang.text("Erase the exact texts now")).clicked();
+                erase = ui.button(lang.text("Erase the whole journal")).clicked();
+            });
+            ui.add_space(6.0);
+            ui.label(RichText::new(lang.text("Consents for this project")).strong());
+            if granted.is_empty() {
+                ui.label(RichText::new(lang.text("None given.")).color(t.text_soft));
+            }
+            for (key, scopes) in &granted {
+                ui.horizontal(|ui| {
+                    let names: Vec<&str> = scopes.iter().map(|s| scope_short(lang, *s)).collect();
+                    ui.label(format!("{} · {} — {}", key.provider_id, key.model, names.join(", ")));
+                    if ui.small_button(lang.text("Revoke")).clicked() {
+                        revoke = Some(key.clone());
+                    }
+                });
+            }
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(lang.text("The project's own mode (off, local only, allowed) is set in Tools › AI › Project AI Mode."))
+                    .size(11.0)
+                    .color(t.text_soft),
+            );
+        });
     if let Some(key) = revoke {
         runtime::revoke(app, &key);
     }
@@ -303,5 +369,11 @@ fn grants_list(grants: &Grants) -> Vec<(ProviderKey, Vec<Scope>)> {
         key: ProviderKey,
         scopes: Vec<Scope>,
     }
-    serde_json::to_value(grants).ok().and_then(|v| serde_json::from_value::<Vec<Record>>(v).ok()).unwrap_or_default().into_iter().map(|r| (r.key, r.scopes)).collect()
+    serde_json::to_value(grants)
+        .ok()
+        .and_then(|v| serde_json::from_value::<Vec<Record>>(v).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| (r.key, r.scopes))
+        .collect()
 }

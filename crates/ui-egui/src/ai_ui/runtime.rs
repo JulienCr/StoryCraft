@@ -303,7 +303,8 @@ fn finished(app: &mut ScriptApp, flight: InFlight, result: Result<Outcome, Gatew
         }
         Ok(outcome) => {
             let rows = proposals::rows_of(&outcome.report.accepted, &flight.pack, &flight.instruction, now_secs());
-            let payload: Vec<serde_json::Value> = rows.iter().filter_map(|(id, row)| serde_json::to_value(row).ok().map(|v| json!({"id": id, "value": v}))).collect();
+            let payload: Vec<serde_json::Value> =
+                rows.iter().filter_map(|(id, row)| serde_json::to_value(row).ok().map(|v| json!({"id": id, "value": v}))).collect();
             if !payload.is_empty() {
                 if let Err(e) = app.session.run("ai.proposal.record", &json!({"rows": payload})) {
                     app.set_status(e.to_string());
@@ -315,7 +316,10 @@ fn finished(app: &mut ScriptApp, flight: InFlight, result: Result<Outcome, Gatew
             let (n, rejected) = (rows.len(), outcome.report.rejected.len());
             let mut line = match (n, rejected) {
                 (0, 0) => lang.text("The assistant had nothing to propose.").to_string(),
-                (0, r) => lang.format("No usable proposal: {r} rejected ({why}).", &[("r", r.to_string()), ("why", outcome.report.rejected.first().map(|x| x.reason.to_string()).unwrap_or_default())]),
+                (0, r) => lang.format(
+                    "No usable proposal: {r} rejected ({why}).",
+                    &[("r", r.to_string()), ("why", outcome.report.rejected.first().map(|x| x.reason.to_string()).unwrap_or_default())],
+                ),
                 (n, 0) => lang.count(n, "{n} proposal ready for review.", "{n} proposals ready for review."),
                 (n, r) => lang.format("{n} proposals ready for review, {r} rejected.", &[("n", n.to_string()), ("r", r.to_string())]),
             };
@@ -339,7 +343,9 @@ pub fn poll(app: &mut ScriptApp) {
         match f.rx.try_recv() {
             Ok(r) => done.push((i, r)),
             Err(TryRecvError::Empty) => {}
-            Err(TryRecvError::Disconnected) => done.push((i, Err(GatewayError::Provider(ProviderError::Io("the request ended unexpectedly".into()))))),
+            Err(TryRecvError::Disconnected) => {
+                done.push((i, Err(GatewayError::Provider(ProviderError::Io("the request ended unexpectedly".into())))))
+            }
         }
     }
     for (i, r) in done.into_iter().rev() {

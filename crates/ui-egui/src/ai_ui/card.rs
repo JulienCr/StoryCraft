@@ -15,11 +15,19 @@ use crate::theme::Tokens;
 const CONTEXT: usize = 36;
 
 fn removed_colours(t: &Tokens) -> (Color32, Color32) {
-    if t.dark { (Color32::from_rgb(0x5a, 0x24, 0x2a), Color32::from_rgb(0xff, 0xb4, 0xb4)) } else { (Color32::from_rgb(0xfb, 0xdd, 0xdd), Color32::from_rgb(0xa8, 0x1e, 0x1e)) }
+    if t.dark {
+        (Color32::from_rgb(0x5a, 0x24, 0x2a), Color32::from_rgb(0xff, 0xb4, 0xb4))
+    } else {
+        (Color32::from_rgb(0xfb, 0xdd, 0xdd), Color32::from_rgb(0xa8, 0x1e, 0x1e))
+    }
 }
 
 fn added_colours(t: &Tokens) -> (Color32, Color32) {
-    if t.dark { (Color32::from_rgb(0x1f, 0x4a, 0x31), Color32::from_rgb(0xa8, 0xf0, 0xc0)) } else { (Color32::from_rgb(0xd7, 0xf3, 0xdf), Color32::from_rgb(0x17, 0x6b, 0x3a)) }
+    if t.dark {
+        (Color32::from_rgb(0x1f, 0x4a, 0x31), Color32::from_rgb(0xa8, 0xf0, 0xc0))
+    } else {
+        (Color32::from_rgb(0xd7, 0xf3, 0xdf), Color32::from_rgb(0x17, 0x6b, 0x3a))
+    }
 }
 
 fn tail(s: &str, n: usize) -> String {
@@ -40,7 +48,11 @@ pub fn diff_job(t: &Tokens, before: &str, removed: &str, added: &str, after: &st
     let mut job = LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;
     job.append(&tail(before, CONTEXT), 0.0, plain.clone());
-    job.append(removed, 0.0, TextFormat { font_id: font.clone(), color: rfg, background: rbg, strikethrough: Stroke::new(1.2, rfg), ..Default::default() });
+    job.append(
+        removed,
+        0.0,
+        TextFormat { font_id: font.clone(), color: rfg, background: rbg, strikethrough: Stroke::new(1.2, rfg), ..Default::default() },
+    );
     job.append(added, 0.0, TextFormat { font_id: font, color: afg, background: abg, ..Default::default() });
     job.append(&head(after, CONTEXT), 0.0, plain);
     job
@@ -60,7 +72,8 @@ pub fn diff_of(ui: &Ui, t: &Tokens, e: &Entry, script: &scriptcraft_doc::Script)
 pub fn buttons(ui: &mut Ui, t: &Tokens, lang: Language, id: &str, group: &str, siblings: usize, rebased: bool) -> Option<Act> {
     let mut act = None;
     ui.horizontal_wrapped(|ui| {
-        let accept = egui::Button::new(RichText::new(lang.text(if rebased { "Accept rebased" } else { "Accept" })).color(Color32::WHITE)).fill(t.accent_fill);
+        let accept =
+            egui::Button::new(RichText::new(lang.text(if rebased { "Accept rebased" } else { "Accept" })).color(Color32::WHITE)).fill(t.accent_fill);
         if ui.add(accept).clicked() {
             act = Some(Act::Accept(id.to_string()));
         }
@@ -121,7 +134,15 @@ pub fn paint_cards(app: &mut ScriptApp, ui: &mut Ui, layout: &Layout, rects: &[R
         let (rank, e) = shown(app, &group, &members);
         let Ok(block) = e.proposal.row.block_id.parse::<scriptcraft_doc::BlockId>() else { continue };
         let Some(para) = app.session.resolve(block).map(|p| p.para) else { continue };
-        let Some((page, y)) = layout.pages.iter().enumerate().flat_map(|(i, p)| p.lines.iter().map(move |l| (i, l))).filter(|(_, l)| l.para == Some(para)).map(|(i, l)| (i, l.y + scriptcraft_geom::LINE_H)).last() else {
+        let Some((page, y)) = layout
+            .pages
+            .iter()
+            .enumerate()
+            .flat_map(|(i, p)| p.lines.iter().map(move |l| (i, l)))
+            .filter(|(_, l)| l.para == Some(para))
+            .map(|(i, l)| (i, l.y + scriptcraft_geom::LINE_H))
+            .last()
+        else {
             continue;
         };
         let Some(pr) = rects.get(page) else { continue };

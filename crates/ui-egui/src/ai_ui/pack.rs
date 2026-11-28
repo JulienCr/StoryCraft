@@ -43,14 +43,21 @@ impl Refusal {
             Refusal::NoTarget => lang.text("Select a passage, or put the caret in a line of dialogue or action.").into(),
             Refusal::NoScene => lang.text("The selection is before the first scene heading.").into(),
             Refusal::SeveralScenes => lang.text("The selection spans several scenes: select inside one scene.").into(),
-            Refusal::TooManyTargets(n) => lang.format("{n} paragraphs selected, the limit is {max}: narrow the selection.", &[("n", n.to_string()), ("max", MAX_TARGETS.to_string())]),
-            Refusal::Pack(PackError::TooLarge { bytes, max }) => {
-                lang.format("The context is too large ({bytes} bytes, limit {max}): narrow the selection.", &[("bytes", bytes.to_string()), ("max", max.to_string())])
+            Refusal::TooManyTargets(n) => lang.format(
+                "{n} paragraphs selected, the limit is {max}: narrow the selection.",
+                &[("n", n.to_string()), ("max", MAX_TARGETS.to_string())],
+            ),
+            Refusal::Pack(PackError::TooLarge { bytes, max }) => lang.format(
+                "The context is too large ({bytes} bytes, limit {max}): narrow the selection.",
+                &[("bytes", bytes.to_string()), ("max", max.to_string())],
+            ),
+            Refusal::Pack(PackError::TooManySpans { count, max }) => lang.format(
+                "The context has too many passages ({count}, limit {max}): narrow the selection.",
+                &[("count", count.to_string()), ("max", max.to_string())],
+            ),
+            Refusal::Pack(PackError::UnknownBlock(_)) => {
+                lang.text("A selected paragraph has no identity yet: save the project and try again.").into()
             }
-            Refusal::Pack(PackError::TooManySpans { count, max }) => {
-                lang.format("The context has too many passages ({count}, limit {max}): narrow the selection.", &[("count", count.to_string()), ("max", max.to_string())])
-            }
-            Refusal::Pack(PackError::UnknownBlock(_)) => lang.text("A selected paragraph has no identity yet: save the project and try again.").into(),
         }
     }
 }
@@ -89,7 +96,11 @@ fn block_of(session: &Session, para: usize, scene_id: &str) -> Option<Block> {
 pub fn build(session: &Session, sel: &Selection, document_id: &str, bible: Option<&Bible>) -> Result<ContextPack, Refusal> {
     let scene = session.script.scenes().into_iter().nth(sel.scene_index).ok_or(Refusal::NoScene)?;
     let blocks = |range: std::ops::Range<usize>| -> Vec<Block> {
-        range.filter(|i| !sel.targets.contains(i)).filter(|&i| session.script.paras.get(i).is_some_and(|p| !p.text.trim().is_empty())).filter_map(|i| block_of(session, i, &sel.scene_id)).collect()
+        range
+            .filter(|i| !sel.targets.contains(i))
+            .filter(|&i| session.script.paras.get(i).is_some_and(|p| !p.text.trim().is_empty()))
+            .filter_map(|i| block_of(session, i, &sel.scene_id))
+            .collect()
     };
     let doc_of = |neighbours: Vec<Block>| {
         let mut all: Vec<Block> = sel.targets.iter().filter_map(|&i| block_of(session, i, &sel.scene_id)).collect();
@@ -101,7 +112,9 @@ pub fn build(session: &Session, sel: &Selection, document_id: &str, bible: Optio
     let around = blocks(first.saturating_sub(WINDOW).max(scene.para)..(last + WINDOW + 1).min(scene.end));
     let whole = blocks(scene.para..scene.end);
     match assemble(session, sel, &doc_of(whole), bible, &sel.targets, scene.para..scene.end) {
-        Err(Refusal::Pack(PackError::TooLarge { .. } | PackError::TooManySpans { .. })) => assemble(session, sel, &doc_of(around), bible, &sel.targets, scene.para..scene.end),
+        Err(Refusal::Pack(PackError::TooLarge { .. } | PackError::TooManySpans { .. })) => {
+            assemble(session, sel, &doc_of(around), bible, &sel.targets, scene.para..scene.end)
+        }
         other => other,
     }
 }
@@ -119,7 +132,9 @@ fn assemble(
         let id = session.script.block_id(i).map(|b| b.to_string()).unwrap_or_default();
         builder = builder.target(&id).map_err(Refusal::Pack)?;
     }
-    for block in doc.blocks.iter().filter(|b| !targets.iter().any(|&i| session.script.block_id(i).map(|id| id.to_string()).as_deref() == Some(&b.block_id))) {
+    for block in
+        doc.blocks.iter().filter(|b| !targets.iter().any(|&i| session.script.block_id(i).map(|id| id.to_string()).as_deref() == Some(&b.block_id)))
+    {
         builder = builder.neighbour(&block.block_id).map_err(Refusal::Pack)?;
     }
     if let Some(bible) = bible {
