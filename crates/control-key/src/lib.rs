@@ -150,8 +150,12 @@ fn copy_into_place(old: &Path, new: &Path, copier: &dyn Fn(&Path, &Path) -> std:
     let name = new.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let temp = new.with_file_name(format!("{name}.migrating"));
     // Only ever our own leftover from an interrupted run.
-    if temp.exists() {
-        std::fs::remove_dir_all(&temp)?;
+    if let Ok(meta) = std::fs::symlink_metadata(&temp) {
+        if meta.is_dir() {
+            std::fs::remove_dir_all(&temp)?;
+        } else {
+            std::fs::remove_file(&temp)?;
+        }
     }
     if let Some(parent) = new.parent() {
         std::fs::create_dir_all(parent)?;
@@ -409,6 +413,20 @@ mod tests {
         assert_eq!(tree(&new_cfg), before.0);
         assert_eq!(tree(&new_data), before.1);
         assert_eq!((tree(&old_cfg), tree(&old_data)), before);
+        assert!(!new_cfg.with_file_name("storycraft.migrating").exists());
+    }
+
+    #[test]
+    fn a_stale_migrating_file_is_removed_and_the_copy_proceeds() {
+        let sb = Sandbox::new("stale-file");
+        sb.seed_old();
+        let f = sb.folders();
+        let new_cfg = f.config.clone().unwrap();
+        std::fs::create_dir_all(new_cfg.parent().unwrap()).unwrap();
+        std::fs::write(new_cfg.with_file_name("storycraft.migrating"), b"stale").unwrap();
+        let got = adopt_previous(f);
+        assert_eq!(got.migration, Migration::Copied);
+        assert!(new_cfg.is_dir());
         assert!(!new_cfg.with_file_name("storycraft.migrating").exists());
     }
 

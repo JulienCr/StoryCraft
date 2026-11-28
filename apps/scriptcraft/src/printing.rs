@@ -6,7 +6,7 @@
 //!   is the PDF's registered print action (`Start-Process -Verb Print`, or `PrintTo` for a chosen
 //!   printer), once per copy. This needs a PDF app that registers those actions.
 //!
-//! The PDF goes in `<temp>/scriptcraft-print/<pid>-<n>-<name>.pdf`. A job's file is removed once
+//! The PDF goes in `<temp>/storycraft-print/<pid>-<n>-<name>.pdf`. A job's file is removed once
 //! `lp` has handed it to CUPS; files opened in the viewer are removed when the app exits; files a
 //! previous run left behind (older than an hour) are removed at start.
 //!
@@ -100,7 +100,7 @@ pub fn detect() -> Option<SystemPrint> {
     } else {
         return None;
     };
-    let dir = std::env::temp_dir().join("scriptcraft-print");
+    let dir = std::env::temp_dir().join("storycraft-print");
     remove_stale(&dir);
     Some(SystemPrint { backend, dry_run: choice.trim() == "dry-run", dir, n: 0, cached: None, done: Arc::default(), running: Arc::default() })
 }
@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn temp_files_are_cleaned_up() {
-        let dir = std::env::temp_dir().join(format!("scriptcraft-print-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("storycraft-print-test-{}", std::process::id()));
         let mut h = SystemPrint {
             backend: Backend::Cups,
             dry_run: true,

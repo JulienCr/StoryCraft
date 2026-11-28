@@ -121,7 +121,7 @@ impl Server {
                 Ok(json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {}, "resources": {}},
-                    "serverInfo": {"name": "scriptcraft", "title": "ScriptCraft", "version": env!("CARGO_PKG_VERSION")},
+                    "serverInfo": {"name": "scriptcraft", "title": "StoryCraft", "version": env!("CARGO_PKG_VERSION")},
                     "instructions": format!("{INSTRUCTIONS} Backend: {}.", self.backend.describe()),
                 }))
             }
