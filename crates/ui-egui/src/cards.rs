@@ -19,6 +19,7 @@ pub fn card_rgb(c: CardColor) -> Color32 {
 pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
     let lang = app.prefs.appearance.language;
     let t = app.tokens();
+    crate::scene_sheet::sync(app);
     let scenes = app.session.script.scenes();
     let l = app.session.layout();
     let reports = scriptcraft_engine::reports::scenes(&app.session.script, &l);
@@ -110,8 +111,21 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
                     if !cast.is_empty() {
                         p.text(r.left_bottom() + vec2(12.0, -10.0), Align2::LEFT_BOTTOM, elide(&cast, 34), FontId::proportional(11.0), t.text_soft);
                     }
+                    // The objective of the scene sheet takes one line above the summary editor.
+                    let objective = crate::scene_sheet::objective_of(app, sc.para);
+                    if let Some(o) = &objective {
+                        let label = lang.format("{label}:", &[("label", lang.text("Objective").to_string())]);
+                        p.text(
+                            r.left_top() + vec2(12.0, 62.0),
+                            Align2::LEFT_TOP,
+                            elide(&format!("{label} {o}"), 38),
+                            FontId::proportional(11.0),
+                            t.accent,
+                        );
+                    }
                     // Summary editor.
-                    let body = Rect::from_min_max(r.min + vec2(10.0, 62.0), egui::pos2(r.right() - 10.0, y - 4.0));
+                    let body_top = if objective.is_some() { 80.0 } else { 62.0 };
+                    let body = Rect::from_min_max(r.min + vec2(10.0, body_top), egui::pos2(r.right() - 10.0, y - 4.0));
                     let mut text = sc.summary.clone();
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
                     let edit = child.add(

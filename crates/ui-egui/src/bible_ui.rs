@@ -61,7 +61,7 @@ mod native {
     fn wanted(app: &ScriptApp) -> bool {
         crate::shell::mode(app) == Mode::Bible
             || (app.navigator && app.nav_tab == crate::chrome::NAV_CHARACTERS)
-            || (app.inspector && app.inspector_tab == crate::shell::INSPECTOR_CHARACTER)
+            || (app.inspector && matches!(app.inspector_tab, crate::shell::INSPECTOR_SCENE | crate::shell::INSPECTOR_CHARACTER))
     }
 
     /// Per frame: read the bible again when the project's rows moved and a screen needs it.

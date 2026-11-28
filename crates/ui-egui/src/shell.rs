@@ -13,6 +13,8 @@ use crate::{ScriptApp, View};
 
 /// Inspector tabs, in order.
 pub const INSPECTOR_TABS: [&str; 4] = ["Scene", "Character", "Notes", "AI"];
+/// Index of the Scene tab, which hosts the scene sheet and reads the bible for it.
+pub const INSPECTOR_SCENE: usize = 0;
 /// Index of the Notes tab, which hosts the links review.
 pub const INSPECTOR_NOTES: usize = 2;
 /// Index of the Character tab, which hosts the bible sheet summary.
@@ -336,7 +338,7 @@ pub fn placeholder(app: &mut ScriptApp, ui: &mut Ui, m: Mode) {
     ui.scope_builder(UiBuilder::new().max_rect(card), |ui| soon(ui, &t, lang.text(title), lang.text(line)));
 }
 
-fn section(ui: &mut Ui, text: &str) {
+pub(crate) fn section(ui: &mut Ui, text: &str) {
     ui.add_space(8.0);
     ui.label(RichText::new(text).size(12.0).strong());
     ui.add_space(2.0);
@@ -393,17 +395,25 @@ fn scene_tab(app: &mut ScriptApp, ui: &mut Ui) {
     if field.lost_focus() {
         app.flush_summary_draft();
     }
-    section(ui, lang.text("Colour"));
-    if let Some(choice) = crate::cards::colour_picker(ui, lang, sc.color) {
-        app.run("scene.setColor", json!({"index": sc.index, "color": choice.map(|c| c.id())}));
-    }
-    if let Some(cast) = report.map(|r| &r.characters).filter(|c| !c.is_empty()) {
+    let project = app.session.has_project();
+    if project {
+        crate::scene_sheet::fields(app, ui, sc.index, sc.para);
+    } else if let Some(cast) = report.map(|r| &r.characters).filter(|c| !c.is_empty()) {
         section(ui, lang.text("Characters present"));
         chips(ui, &t, cast);
     }
     if !sc.tags.is_empty() {
         section(ui, lang.text("Tags"));
         chips(ui, &t, &sc.tags);
+    }
+    section(ui, lang.text("Colour"));
+    if let Some(choice) = crate::cards::colour_picker(ui, lang, sc.color) {
+        app.run("scene.setColor", json!({"index": sc.index, "color": choice.map(|c| c.id())}));
+    }
+    if project {
+        crate::scene_sheet::bible_links(app, ui, sc.para);
+    } else {
+        crate::scene_sheet::needs_project(app, ui);
     }
 }
 
@@ -449,7 +459,7 @@ pub fn inspector(app: &mut ScriptApp, ui: &mut Ui) {
             }
             ui.add_space(6.0);
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match app.inspector_tab {
-                0 => scene_tab(app, ui),
+                INSPECTOR_SCENE => scene_tab(app, ui),
                 INSPECTOR_CHARACTER => crate::bible_ui::inspector_tab(app, ui),
                 INSPECTOR_NOTES => notes_tab(app, ui),
                 _ => soon(ui, &t, lang.text("AI assistant"), lang.text("Soon: proposals reviewed as a diff, never applied without your agreement.")),

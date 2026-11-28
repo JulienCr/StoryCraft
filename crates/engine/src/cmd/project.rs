@@ -36,6 +36,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"patches": [{"table": "bible_*", "id": string, "expect": json|null, "value": json|null}], "action": "edit"|"rename", "edits": [{"para": n, "start": n, "end": n, "expected": string, "replacement": string}] (rename only)} (one undo step for the rows and the text; refused when a row would be canonical without a confirmation)"#)
             .pure()
             .human_only(),
+        CommandSpec::new("scene.setSheet", "Edit Scene Sheet", "Edit", pf::set_scene_sheet)
+            .params(r#"{"scene": "<scene id>", "objective": string, "conflict": string, "stakes": string, "turning_point": string, "timeline": n|null (story day), "extra_characters": ["<bible character id>"]} (only the fields given change; one undo step; needs a project)"#)
+            .pure()
+            .human_only(),
         CommandSpec::new("project.identityReview", "Links to Check", "File", |s, _| pf::identity_review(s))
             .params(r#"{} returns {"pending": [{"old", "oldText", "candidates", "links"}], "others": n, "dangling": [...], "resolved": [...], "counts": {...}}"#)
             .pure(),

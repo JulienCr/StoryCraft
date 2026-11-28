@@ -193,7 +193,7 @@ mod tests {
     fn the_control_channel_does_not_run_or_list_the_commands_only_a_person_may_run() {
         let mut app = crate::ScriptApp::new(scriptcraft_engine::Session::new(Default::default()));
         let ctx = egui::Context::default();
-        for command in ["bible.apply", "project.applyPatches"] {
+        for command in ["bible.apply", "project.applyPatches", "scene.setSheet"] {
             let (req, _) = ControlRequest::new("engine.execute", json!({"command": command, "params": {"patches": []}}));
             let r = handle(&mut app, &ctx, &req);
             assert_eq!(r["ok"], false);
@@ -202,7 +202,8 @@ mod tests {
         let (req, _) = ControlRequest::new("engine.commands", json!({}));
         let r = handle(&mut app, &ctx, &req);
         let ids: Vec<&str> = r["result"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str()).collect();
-        assert!(ids.contains(&"text.insert") && !ids.contains(&"bible.apply") && !ids.contains(&"project.applyPatches"), "{ids:?}");
+        let hidden = ["bible.apply", "project.applyPatches", "scene.setSheet"];
+        assert!(ids.contains(&"text.insert") && hidden.iter().all(|h| !ids.contains(h)), "{ids:?}");
     }
 
     #[test]
