@@ -27,6 +27,7 @@ pub mod printing;
 pub mod production;
 pub mod project_ui;
 mod reports;
+pub mod scene_sheet;
 pub mod shell;
 pub mod speech;
 pub mod split;
@@ -257,6 +258,8 @@ pub struct ScriptApp {
     pub links_ui: links_ui::State,
     /// The story bible screens (SC-013b).
     pub bible_ui: bible_ui::State,
+    /// The scene sheet of the Inspector (SC-014).
+    pub(crate) scene_sheet: scene_sheet::State,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,
     /// Status-bar message and when it was set (seconds since start).
@@ -340,6 +343,7 @@ impl ScriptApp {
             run_log: None,
             links_ui: links_ui::State::default(),
             bible_ui: bible_ui::State::default(),
+            scene_sheet: scene_sheet::State::default(),
             dialog_buttons: Vec::new(),
             host: None,
             inbox: Inbox::default(),
@@ -621,6 +625,7 @@ impl ScriptApp {
     pub(crate) fn flush_drafts(&mut self) {
         self.flush_summary_draft();
         bible_ui::flush_drafts(self);
+        scene_sheet::flush(self);
     }
 
     /// Write the synopsis being typed in the Inspector into the script, as one undo step.
@@ -638,6 +643,9 @@ impl ScriptApp {
         let waiting_before = self.fountain.waiting.is_some();
         if id != "bible.apply" {
             bible_ui::flush_drafts(self);
+        }
+        if id != "scene.setSheet" {
+            scene_sheet::flush(self);
         }
         // Replacing a script with unsaved changes asks first (interactive windows only).
         if self.dialogs
@@ -704,6 +712,7 @@ impl ScriptApp {
                     links_ui::after_open(self);
                 }
                 bible_ui::after_command(self, id);
+                scene_sheet::after_command(self, id);
             }
             Err(_) if asked => {}
             Err(e) => self.set_status(e.to_string()),
