@@ -1,6 +1,6 @@
 # Reprise de l'orchestration StoryCraft
 
-> État au 2026-11-28 (exécution de nuit, session `main-orchestrator`). À lire avec [ROADMAP.md](../../ROADMAP.md), qui reste la source de vérité des statuts. Ce document décrit **comment** le travail est mené et **ce qui est en vol** au moment de la passation.
+> État au 2026-11-29 (session `main-orchestrator`). À lire avec [ROADMAP.md](../../ROADMAP.md), qui reste la source de vérité des statuts. Ce document décrit **comment** le travail est mené et **ce qui est en vol** au moment de la passation.
 
 ## 1. Protocole utilisé (fleet)
 
@@ -24,7 +24,7 @@
 
 ## 3. Décisions humaines déjà prises (ne pas re-litiger)
 
-Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abord ; sauts de ligne durs → SC-012 ; `/*`/`[[` non fermé : avertir + préserver ; captures WordCraft retirées ; correcteur FR avec SC-011. Décisions orchestrateur : repli lossy = avertir et confirmer ; écriture atomique `std::fs::rename` sans `unsafe` ; bible durable au checkpoint ; patch des groupes d'undo = 1re PR de SC-009. D-017 (notes : deux sortes, historique des notes, PNG/JPEG + liens, écrans hors maquettes fusionnés avec captures ; ★1 validé, ★2 reste à l'humain).
+Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abord ; sauts de ligne durs → SC-012 ; `/*`/`[[` non fermé : avertir + préserver ; captures WordCraft retirées ; correcteur FR avec SC-011. Décisions orchestrateur : repli lossy = avertir et confirmer ; écriture atomique `std::fs::rename` sans `unsafe` ; bible durable au checkpoint ; patch des groupes d'undo = 1re PR de SC-009. D-017 (notes : deux sortes, historique des notes, PNG/JPEG + liens, écrans hors maquettes fusionnés avec captures ; ★1 validé, ★2 reste à l'humain). D-018 (2026-11-29 : validations en attente tenues pour acceptées sans dérouler la recette ; ★1 cadré à l'usage personnel ; décisions SC-016 réversibles).
 
 ## 3b. Autorisations humaines pour l'exécution autonome (2026-11-27 au soir)
 
@@ -35,20 +35,23 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 - **Blocage** : passer la tâche en `BLOCKED` dans la roadmap avec la cause, préparer une feuille de décision, passer à la tâche suivante. Ne jamais improviser une décision structurante.
 - Toujours interdit sans l'humain : dépense payante (fal, API), publication, changement de licence du code, migration destructive.
 
-## 4. En vol (mise à jour 2026-11-28, soir)
+## 4. En vol (mise à jour 2026-11-29)
+
+Fusionnées : [#102](https://github.com/JulienCr/StoryCraft/pull/102), [#107](https://github.com/JulienCr/StoryCraft/pull/107), [#110](https://github.com/JulienCr/StoryCraft/pull/110), [#114](https://github.com/JulienCr/StoryCraft/pull/114), [#117](https://github.com/JulienCr/StoryCraft/pull/117), [#120](https://github.com/JulienCr/StoryCraft/pull/120).
 
 | Travail | PR | Prochaine étape |
 | --- | --- | --- |
-| SC-015c médias et suggestions d'ancrage | `feat/sc-015c-notes-media` | PR brouillon puis revue interne |
+| SC-016a déplacements gardés (`scene.moveUp/Down`, rapport des blocs libres) | — | PR brouillon puis revue interne |
+| SC-034 versions du script | plan | Décision sur la conservation des anciens textes (amendement d'ADR-003) |
 | SC-033 base de connaissance | `sc-033/craft-kb` (session `storycraft-98`) | PR par cette session |
 
 ## 5. Prochaines tâches
 
-1. ~~SC-012c~~ fusionnée ([#102](https://github.com/JulienCr/StoryCraft/pull/102)).
-2. **SC-015** : a ([#107](https://github.com/JulienCr/StoryCraft/pull/107)) et b ([#110](https://github.com/JulienCr/StoryCraft/pull/110)) fusionnées ; c (médias, suggestions) en cours ; puis SC-034 (versions du script, amendement ADR-003 à soumettre à l'humain).
-3. **SC-015**, **SC-016** (recherche du Navigateur, synchronisation navigateur/cartes/inspecteur), **SC-017** (formats, imports/exports), puis **gate S1** (SC-018).
-4. Issues : #75, #76, #87, #90, #92, #96, #104, #108, #109, #111, #112, #113, #115, #116 (et celle du réimport PDF théâtre).
-5. Humain : gate S0 (`docs/qa/S0-GATE.md`, Windows), validation visuelle SC-011/013/014, ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`).
+1. **SC-016** : a en vol ; b (sélection simple, glisser-déposer du Navigator, recherche) ; c (tableau du plan par acte, statut de scène).
+2. **SC-034** : versions du script ; décision sur la conservation des anciens textes, amendement d'ADR-003 à soumettre à l'humain.
+3. **SC-017** (formats, imports/exports) et **SC-018** (gate S1).
+4. Issues : #75, #76, #87, #90, #92, #96, #104, #108, #109, #111, #112, #113, #115, #116, #118, #119 (et celle du réimport PDF théâtre).
+5. Humain : ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`). Les validations de S0 et les validations visuelles sont accordées (D-018) ; la recette `docs/qa/S0-GATE.md` reste disponible.
 
 ## 6. Comment reprendre
 
