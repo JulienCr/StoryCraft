@@ -193,6 +193,14 @@ fn secrets_in_the_real_process_environment_never_reach_the_child() {
 }
 
 #[test]
+fn the_probe_refuses_to_drive_a_real_claude_binary() {
+    for program in ["claude", "claude.exe", "claude.cmd"] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_provider-probe")).args([program, "none", "none"]).output().expect("probe starts");
+        assert_eq!(out.status.code(), Some(3), "{program}");
+    }
+}
+
+#[test]
 fn a_model_name_is_validated_before_it_reaches_argv() {
     assert!(valid_model_name("sonnet") && valid_model_name("claude-sonnet-4-5") && valid_model_name("opus[1m]"));
     for bad in ["", "a b", "x;rm -rf", "--tools", "-p", "a\"b", "é", &"a".repeat(65)] {
