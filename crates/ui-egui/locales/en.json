@@ -714,6 +714,7 @@
   "Use claude -p (suggested)": "Use claude -p (suggested)",
   "What would be sent": "What would be sent",
   "Write what you want, or pick one of the requests.": "Write what you want, or pick one of the requests.",
+  "The request is too long: keep it under {n} characters.": "The request is too long: keep it under {n} characters.",
   "Your script notes (sent as the author's own notes, labelled as such, never as manuscript text)": "Your script notes (sent as the author's own notes, labelled as such, never as manuscript text)",
   "bible": "bible",
   "bytes": "bytes",

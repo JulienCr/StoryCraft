@@ -24,6 +24,8 @@ use crate::persist::Retention;
 
 /// Requests that may be in flight at once, on different scenes (ADR-005 star 12; the gateway refuses the same scene).
 pub const MAX_IN_FLIGHT: usize = 3;
+/// Longest free instruction: it is copied into every proposal row, which the project caps at 64 KiB.
+pub const MAX_INSTRUCTION_CHARS: usize = 2_000;
 
 /// The assistant of the open project.
 pub struct Runtime {
@@ -289,6 +291,9 @@ pub fn prepare(app: &mut ScriptApp, task: TaskKind, instruction: &str) -> Result
     }
     if instruction.trim().is_empty() {
         return Err(lang.text("Write what you want, or pick one of the requests.").into());
+    }
+    if instruction.trim().chars().count() > MAX_INSTRUCTION_CHARS {
+        return Err(lang.format("The request is too long: keep it under {n} characters.", &[("n", MAX_INSTRUCTION_CHARS.to_string())]));
     }
     let sel = pack::selection(&app.session).map_err(|r| r.message(lang))?;
     let bible = app.session.bible().and_then(Result::ok);

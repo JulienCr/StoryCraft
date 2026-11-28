@@ -1067,3 +1067,16 @@ fn next_variant_moves_the_inspector_to_the_variant_the_page_shows() {
     click(&mut h, "Next variant");
     assert_eq!(h.state().ai.focused(), Some(ids[1].as_str()), "and follows the page to the second one");
 }
+
+#[test]
+fn an_instruction_too_long_to_be_stored_with_its_proposals_is_refused_before_sending() {
+    use egui::accesskit::Role;
+    let (mut h, p) = ready("long-instruction", true);
+    h.state_mut().execute("ui.ai.ask", json!({})).unwrap();
+    step(&mut h, 3);
+    h.get_all_by_role(Role::MultilineTextInput).last().expect("the request field").type_text(&"x".repeat(2_001));
+    step(&mut h, 3);
+    click(&mut h, "Send");
+    assert_eq!(p.calls(), 0, "nothing was sent");
+    h.get_by_label_contains("The request is too long");
+}

@@ -714,6 +714,7 @@
   "Use claude -p (suggested)": "Использовать claude -p (рекомендуется)",
   "What would be sent": "Что будет отправлено",
   "Write what you want, or pick one of the requests.": "Напишите запрос или выберите один из готовых.",
+  "The request is too long: keep it under {n} characters.": "Запрос слишком длинный: не более {n} символов.",
   "Your script notes (sent as the author's own notes, labelled as such, never as manuscript text)": "Ваши заметки к сценарию (отправляются как заметки автора, с пометкой, а не как текст рукописи)",
   "bible": "библия",
   "bytes": "байт",
