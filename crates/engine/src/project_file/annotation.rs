@@ -92,9 +92,10 @@ fn block_param(v: &Value, key: &str) -> Result<BlockId, CmdError> {
     p::req_str(v, key)?.parse().map_err(|_| CmdError::Params(format!("`{key}` is not a block id")))
 }
 
-/// The live notes of the open project, each with its standing.
+/// The live notes of the open document, each with its standing: the table is project-wide, a note names its document.
 fn views(script: &Script, link: &ProjectLink) -> Result<Vec<AnnotationView>, String> {
     let rows = link.live_rows(T_ANNOTATION)?;
+    let doc = link.doc_id();
     let ambiguous: HashSet<String> = {
         let g = link.lock();
         g.review.open_ids(script, &|item| g.decision(item))
@@ -104,6 +105,7 @@ fn views(script: &Script, link: &ProjectLink) -> Result<Vec<AnnotationView>, Str
     let mut out: Vec<AnnotationView> = rows
         .iter()
         .filter_map(|(_, row)| Annotation::from_row(row))
+        .filter(|note| note.anchor.doc_id == doc)
         .map(|note| {
             let target = match note.anchor.kind {
                 AnchorKind::Document => None,

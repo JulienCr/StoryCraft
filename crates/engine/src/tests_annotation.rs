@@ -563,6 +563,35 @@ fn raw_rows(s: &mut Session, rows: &[(&str, Value)]) {
     run(s, "project.applyPatches", json!({"patches": patches}));
 }
 
+/// Notes live in one project-wide table: those of another document are neither listed against this script
+/// (a block of that document would read as orphaned) nor transported by what is typed here.
+#[test]
+fn the_notes_of_another_document_are_not_listed_against_this_script() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = project_with(dir.path(), NIGHT);
+    let mine = create_on(&mut s, 1, "Check the coffee");
+    let elsewhere = |id: &str, anchor: storycraft_annotation::Anchor| {
+        let new = storycraft_annotation::NewAnnotation {
+            anchor,
+            text: "in the other document".into(),
+            category: None,
+            private: Some(false),
+            author: String::new(),
+            origin: storycraft_annotation::Origin::Human,
+        };
+        (id.to_string(), storycraft_annotation::Annotation::create(id, new, 1).unwrap().to_row())
+    };
+    let rows = [
+        elsewhere("n-block", storycraft_annotation::Anchor::block("doc-b", &block(&s, 2))),
+        elsewhere("n-doc", storycraft_annotation::Anchor::document("doc-b")),
+    ];
+    raw_rows(&mut s, &rows.iter().map(|(id, v)| (id.as_str(), v.clone())).collect::<Vec<_>>());
+    assert!(row(&s, "n-block").is_some() && row(&s, "n-doc").is_some(), "both are stored");
+
+    let listed: Vec<String> = notes(&s).into_iter().map(|v| v.note.id).collect();
+    assert_eq!(listed, [mine], "only this document's notes are listed");
+}
+
 /// A row from a newer version is shown when it can be, counted always (private, since an export must assume
 /// the worst), and no command of this version rewrites what it cannot read.
 #[test]
