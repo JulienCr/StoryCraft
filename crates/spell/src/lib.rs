@@ -129,7 +129,23 @@ impl Speller {
 
     /// Misspelled words of `text` (byte ranges), skipping those `known` accepts.
     pub fn misspelled(&self, text: &str, known: &dyn Fn(&str) -> bool) -> Vec<(usize, usize)> {
-        words(text).into_iter().filter(|&(a, b)| text.get(a..b).is_some_and(|w| !self.check(w) && !known(&key(w)))).collect()
+        let toks = words(text);
+        let mut ok = vec![false; toks.len()];
+        for (i, &(a, _)) in toks.iter().enumerate() {
+            let mut end = i;
+            while end + 1 < toks.len() && text.get(toks[end].1..toks[end + 1].0) == Some("-") {
+                end += 1;
+            }
+            // A dictionary-listed compound (`week-end`) is valid whole, even if its parts are not.
+            if end > i && text.get(a..toks[end].1).is_some_and(|c| self.words.contains(&key(c))) {
+                ok[i..=end].iter_mut().for_each(|o| *o = true);
+            }
+        }
+        toks.into_iter()
+            .zip(ok)
+            .filter(|&((a, b), o)| !o && text.get(a..b).is_some_and(|w| !self.check(w) && !known(&key(w))))
+            .map(|(t, _)| t)
+            .collect()
     }
 
     /// Up to `n` suggestions for `word`, closest first, in the word's capitalisation.
@@ -275,7 +291,20 @@ mod tests {
     #[test]
     fn french_elision_hyphens_and_unicode_forms() {
         let sp = french();
-        for w in ["l'homme", "L’HOMME", "d’abord", "aujourd'hui", "jusqu'à", "peut-être", "c'est-à-dire", "a-t-il", "arc-en-ciel"] {
+        for w in [
+            "l'homme",
+            "L’HOMME",
+            "d’abord",
+            "aujourd'hui",
+            "jusqu'à",
+            "peut-être",
+            "c'est-à-dire",
+            "a-t-il",
+            "arc-en-ciel",
+            "week-end",
+            "week-ends",
+            "socio-économique",
+        ] {
             assert!(bad_words(sp, w).is_empty(), "{w}");
         }
         assert_eq!(bad_words(sp, "l'hommme"), ["l'hommme"]);
