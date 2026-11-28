@@ -20,8 +20,11 @@ use storycraft_project::{
 };
 
 mod review;
+mod scene_sheet;
 use review::{Decision, Plan as ReviewPlan, Retire, Review};
 pub use review::{T_CORRESPONDENCE, T_REVIEW};
+pub(crate) use scene_sheet::set_sheet as set_scene_sheet;
+pub use scene_sheet::{SceneSheet, T_SCENE_SHEET};
 
 use crate::fountain_file::{Mode, Pending, Plan, SaveOpts, Source, Stop, failed, open_error, pend, plan_from_source, plan_new_file};
 use crate::fountain_file::{open_result, refresh_source, requested_encoding, same_path, warnings_status};
@@ -809,7 +812,12 @@ pub(crate) fn declare_identity_tables(project: &mut Project, notes: &mut Vec<Str
     if project.is_read_only() {
         return;
     }
-    for (table, class) in [(T_CORRESPONDENCE, SideClass::Author), (T_REVIEW, SideClass::Machine), (T_DOC_SETTINGS, SideClass::Author)] {
+    for (table, class) in [
+        (T_CORRESPONDENCE, SideClass::Author),
+        (T_REVIEW, SideClass::Machine),
+        (T_DOC_SETTINGS, SideClass::Author),
+        (T_SCENE_SHEET, SideClass::Author),
+    ] {
         if let Err(e) = project.declare_side_table(table, class) {
             notes.push(format!("The table {table} could not be declared: {e}"));
         }
