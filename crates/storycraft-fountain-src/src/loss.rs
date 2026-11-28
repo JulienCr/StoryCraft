@@ -27,10 +27,13 @@ pub struct NativeFields {
     /// Bookmarks and beat links on empty paragraphs: a file holds no empty paragraph to anchor
     /// them to, so a write and a re-read lose them (issue #22).
     pub board_on_empty_paragraphs: usize,
-    /// Script settings differ from the defaults (the spelling language is counted apart).
+    /// Script settings differ from the defaults of their profile (the spelling language and the
+    /// theatre profile are counted apart).
     pub settings_customized: bool,
     /// The script sets its own spelling language, which a `.fountain` file cannot hold.
     pub spell_lang: bool,
+    /// The script is a theatre document: its profile (A4, speech layout) has no form in a `.fountain` file.
+    pub theatre: bool,
 }
 
 impl NativeFields {
@@ -42,10 +45,12 @@ impl NativeFields {
 /// The native data `script` holds. A `.fountain` save never writes it silently: the caller must
 /// offer FDX or the enriched project instead.
 pub fn native_fields(script: &Script) -> NativeFields {
-    let settings = Settings { spell_lang: String::new(), ..script.settings.clone() };
+    let settings = Settings { spell_lang: String::new(), theatre: None, ..script.settings.clone() };
+    let baseline = Settings { theatre: None, ..script.settings.theatre.map_or_else(Settings::default, Settings::for_theatre) };
     let mut n = NativeFields {
-        settings_customized: settings != Settings::default(),
+        settings_customized: settings != baseline,
         spell_lang: !script.settings.spell_lang.is_empty(),
+        theatre: script.settings.theatre.is_some(),
         ..NativeFields::default()
     };
     for p in &script.paras {

@@ -80,7 +80,8 @@ pub(crate) fn export(app: &mut ScriptApp, path: String) -> Result<Value, CmdErro
 
 /// A `native_summary` with the spelling language named in the window's language.
 pub(crate) fn native_list(lang: crate::i18n::Language, summary: String) -> String {
-    summary.replace(scriptcraft_engine::fountain_file::SPELL_LANG_LOSS, lang.text(scriptcraft_engine::fountain_file::SPELL_LANG_LOSS))
+    use scriptcraft_engine::fountain_file::{SPELL_LANG_LOSS, THEATRE_LOSS};
+    summary.replace(SPELL_LANG_LOSS, lang.text(SPELL_LANG_LOSS)).replace(THEATRE_LOSS, lang.text(THEATRE_LOSS))
 }
 
 fn native_is_empty(n: &Value) -> bool {
@@ -339,6 +340,9 @@ fn export_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
             }
             if native["spellLang"] == true {
                 left_out.push(lang.text(scriptcraft_engine::fountain_file::SPELL_LANG_LOSS).to_string());
+            }
+            if native["theatre"] == true {
+                left_out.push(lang.text(scriptcraft_engine::fountain_file::THEATRE_LOSS).to_string());
             }
             if !left_out.is_empty() {
                 ui.label(lang.format("Not included: {list}", &[("list", left_out.join(", "))]));

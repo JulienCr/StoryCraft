@@ -199,6 +199,8 @@ mod tests_project;
 mod tests_project_verse;
 #[cfg(test)]
 mod tests_structure;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_theatre;
 #[cfg(test)]
 mod tests_typing;
 #[cfg(test)]

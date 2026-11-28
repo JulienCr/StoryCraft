@@ -297,6 +297,9 @@ fn prepared_window(path: &str) -> Window {
     if path.ends_with("Remove Bookmark") {
         run("bookmark.add", json!({}));
     }
+    if path.contains("Speech Layout") {
+        run("template.apply", json!({"template": "theatre-fr"}));
+    }
     if path.ends_with("Restore Omitted Scene") {
         run("scene.omit", json!({}));
     }

@@ -316,6 +316,13 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                     ui.separator();
                     check(app, ui, "Follow the Default", own.is_empty(), "spell.setLanguage", json!({"lang": "default"}));
                 });
+                if let Some(current) = st.theatre {
+                    ui.menu_button(lang.text("Speech Layout"), |ui| {
+                        for style in scriptcraft_doc::TheatreStyle::ALL {
+                            check(app, ui, style.name(), current == style, "theatre.setStyle", json!({"style": style.id()}));
+                        }
+                    });
+                }
             });
             ui.menu_button(lang.text("Production"), |ui| production_menu(app, ui));
             ui.menu_button(lang.text("Tools"), |ui| {

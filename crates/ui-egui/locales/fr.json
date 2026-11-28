@@ -755,5 +755,15 @@
   "Erase the whole audit journal ({n} entries)? Your text and your canon are not touched.": "Effacer tout le journal d’audit ({n} entrées) ? Votre texte et votre canon ne sont pas touchés.",
   "Confirm erasure": "Confirmer l’effacement",
   "Erase": "Effacer",
-  "Wait for the running requests to finish.": "Attendez la fin des demandes en cours."
+  "Wait for the running requests to finish.": "Attendez la fin des demandes en cours.",
+  "Speech Layout": "Mise en page des répliques",
+  "Centred Name": "Nom centré",
+  "Inline Name": "Nom en ligne",
+  "Bold Name on Its Own Line": "Nom en gras, réplique à la ligne",
+  "French Theatre (A4)": "Théâtre français (A4)",
+  "French play on A4: three speech layouts, acts and scenes, italic stage directions, cast list.": "Pièce française en A4 : trois mises en page des répliques, actes et scènes, didascalies en italique, distribution.",
+  "Include the cast page": "Inclure la page de distribution",
+  "Highlight a role (actor's script)": "Surligner un rôle (texte comédien)",
+  "No highlight": "Aucun surlignage",
+  "a theatre layout": "une mise en page de théâtre"
 }

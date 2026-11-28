@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use egui_kittest::kittest::NodeT;
 use scriptcraft_engine::Session;
 use scriptcraft_engine::fountain_file::Pending;
 use scriptcraft_ui_egui::{ScriptApp, fountain_dialogs, persist};
@@ -203,4 +204,49 @@ fn exporting_over_the_open_file_names_where_the_original_goes_and_guards_externa
     assert!(matches!(h.state().fountain.waiting.as_ref().map(|w| &w.pending), Some(Pending::ExternalChange { .. })));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed elsewhere\n");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn shows(h: &egui_kittest::Harness<'static, ScriptApp>, needle: &str) -> bool {
+    h.root().children_recursive().any(|n| {
+        let a = n.accesskit_node();
+        a.label().is_some_and(|l| l.contains(needle)) || a.value().is_some_and(|v| v.contains(needle))
+    })
+}
+
+/// A play opened from `.fountain`, in `language`, with `command` (a Fountain save or export) asked.
+fn play_asking(name: &str, language: scriptcraft_ui_egui::i18n::Language, command: &str) -> (egui_kittest::Harness<'static, ScriptApp>, PathBuf) {
+    let dir = scratch(name);
+    let file = dir.join("play.fountain");
+    std::fs::write(&file, NIGHT).unwrap();
+    let mut app = app_in(&dir);
+    app.prefs.appearance.language = language;
+    let mut h = harness(app);
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    h.state_mut().execute("template.apply", json!({"template": "theatre-fr"})).unwrap();
+    let out = if command == "ui.exportFountain" { dir.join("export.fountain") } else { file };
+    let _ = h.state_mut().execute(command, json!({"path": out.to_str().unwrap()}));
+    step(&mut h, 3);
+    (h, dir)
+}
+
+#[test]
+fn the_export_dialog_lists_the_theatre_layout_as_left_out_in_the_window_language() {
+    use scriptcraft_ui_egui::i18n::Language;
+    let (h, dir) = play_asking("theatre-export-en", Language::English, "ui.exportFountain");
+    assert!(shows(&h, "a theatre layout"), "the English dialog names the loss");
+    let (h, dir_fr) = play_asking("theatre-export-fr", Language::French, "ui.exportFountain");
+    assert!(shows(&h, "une mise en page de th\u{e9}\u{e2}tre"), "and the French one says it in French");
+    assert!(!shows(&h, "a theatre layout"));
+    let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(dir_fr));
+}
+
+#[test]
+fn a_fountain_save_asks_before_dropping_the_theatre_layout_in_the_window_language() {
+    use scriptcraft_ui_egui::i18n::Language;
+    let (h, dir) = play_asking("theatre-save-en", Language::English, "file.save");
+    assert!(shows(&h, "a theatre layout"));
+    let (h, dir_fr) = play_asking("theatre-save-fr", Language::French, "file.save");
+    assert!(shows(&h, "une mise en page de th\u{e9}\u{e2}tre"));
+    let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(dir_fr));
 }

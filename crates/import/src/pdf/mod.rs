@@ -72,7 +72,11 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
     for (i, p) in refs.iter().enumerate() {
         let t = text::page_text(&f, p);
         sizes.extend(t.glyphs.iter().filter(|g| !g.text.trim().is_empty()).map(|g| g.size as f32));
-        pages.push(lines_of(i, t));
+        let mut page = lines_of(i, t);
+        if is_cast_page(&page) {
+            page.lines.clear();
+        }
+        pages.push(page);
     }
     if pages.iter().all(|p| p.lines.is_empty()) {
         return Err("no text found in the PDF (a scan or an image-only PDF can't be imported)".into());
@@ -80,6 +84,13 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
     sizes.sort_by(f32::total_cmp);
     let size_pt = sizes.get(sizes.len() / 2).copied().unwrap_or(12.0).clamp(4.0, 72.0);
     Ok(assemble(pages, size_pt / 72.0))
+}
+
+/// A cast page of a play exported by StoryCraft: a bold `DISTRIBUTION` heading, not script text.
+fn is_cast_page(page: &Page) -> bool {
+    page.lines.first().is_some_and(|l| {
+        matches!(l.text().as_str(), "DISTRIBUTION" | "DISTRIBUTION (SUITE)") && l.segs.iter().all(|s| s.text.0.iter().all(|(_, st)| st.bold))
+    })
 }
 
 /// Group a page's glyphs into lines of segments.

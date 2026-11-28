@@ -10,10 +10,10 @@ use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("print.pages", "Pages to Print", "File › Print", pages)
-            .params(r#"{"from": page or label ("12A"), "to": page or label, "titlePage": bool (default true), "revisedOnly": bool} → {"pages": ["title", "1", "2", …]}"#)
+            .params(r#"{"from": page or label ("12A"), "to": page or label, "titlePage": bool (default true), "revisedOnly": bool, "castPage": bool (theatre: print the cast page, default true)} → {"pages": ["title", "cast", "1", "2", …]}"#)
             .pure(),
         CommandSpec::new("print.render", "Print", "File › Print", render)
-            .params(r#"{"from": page or label ("12A"), "to": page or label, "titlePage": bool (default true), "revisedOnly": bool} → {"name", "data": base64 PDF, "pages", "bytes"}"#)
+            .params(r#"{"from": page or label ("12A"), "to": page or label, "titlePage": bool (default true), "revisedOnly": bool, "castPage": bool (theatre: print the cast page, default true), "role": a character name (actor's script: highlight that role's speeches)} → {"name", "data": base64 PDF, "pages", "bytes"}"#)
             .pure(),
         CommandSpec::new("print.printers", "Printers", "File › Print", needs_app)
             .params(r#"{"refresh": bool (ask the system again)} → {"printers": [{"name", "default"}], "default", "engine", "choosesInDialog": bool (the browser picks the printer in its own print window)}"#)
@@ -46,15 +46,17 @@ pub(crate) fn selection(v: &Value) -> Result<Selection, CmdError> {
     Ok(Selection { from, to, title_page: p::bool(v, "titlePage").unwrap_or(true), revised_only: p::bool(v, "revisedOnly").unwrap_or(false) })
 }
 
-/// Indices of the selected pages; an error when none.
-fn chosen(s: &mut Session, v: &Value) -> Result<(std::sync::Arc<scriptcraft_layout::Layout>, Vec<usize>), CmdError> {
+/// Indices of the selected pages and whether the cast pages go with them; an error when none.
+fn chosen(s: &mut Session, v: &Value) -> Result<(std::sync::Arc<scriptcraft_layout::Layout>, Vec<usize>, bool), CmdError> {
     let l = s.layout();
     let sel = selection(&with_labels_resolved(v, &l)?)?;
     let which = sel.pages(&l);
     if which.is_empty() {
         return Err(CmdError::Failed(format!("no pages to print (the script has {} pages)", l.script_pages())));
     }
-    Ok((l, which))
+    // The cast page belongs to the start of a play, so a range that starts later leaves it out.
+    let cast = s.script.settings.theatre.is_some() && p::bool(v, "castPage").unwrap_or(true) && sel.from.is_none_or(|f| f <= 1);
+    Ok((l, which, cast))
 }
 
 /// `from`/`to` given as printed labels (`"12A"`, locked pages) become page numbers.
@@ -75,36 +77,41 @@ fn with_labels_resolved(v: &Value, l: &scriptcraft_layout::Layout) -> Result<Val
     Ok(v)
 }
 
-/// What each chosen page prints as: `title`, `12`, or `12A` when pages are locked.
-fn labels(l: &scriptcraft_layout::Layout, which: &[usize]) -> Vec<String> {
-    which
-        .iter()
-        .filter_map(|i| l.pages.get(*i))
-        .map(|p| {
-            if p.title_page {
-                "title".to_string()
-            } else if p.label.is_empty() {
-                p.number.unwrap_or(0).to_string()
-            } else {
-                p.label.clone()
-            }
+/// What each chosen page prints as: `title`, `cast`, `12`, or `12A` when pages are locked.
+fn labels(l: &scriptcraft_layout::Layout, which: &[usize], cast: usize) -> Vec<String> {
+    scriptcraft_pdf::sheet_order(l, which, cast)
+        .into_iter()
+        .map(|sheet| match sheet {
+            scriptcraft_pdf::Sheet::Cast(_) => "cast".to_string(),
+            scriptcraft_pdf::Sheet::Page(i) => match l.pages.get(i) {
+                Some(p) if p.title_page => "title".to_string(),
+                Some(p) if p.label.is_empty() => p.number.unwrap_or(0).to_string(),
+                Some(p) => p.label.clone(),
+                None => String::new(),
+            },
         })
         .collect()
 }
 
 fn pages(s: &mut Session, v: &Value) -> CmdResult {
-    let (l, which) = chosen(s, v)?;
-    Ok(json!({"pages": labels(&l, &which), "count": which.len()}))
+    let (l, which, cast) = chosen(s, v)?;
+    let extras = super::theatre::extras(s, cast, None);
+    let pages = labels(&l, &which, extras.cast.len());
+    Ok(json!({"count": pages.len(), "pages": pages}))
 }
 
 fn render(s: &mut Session, v: &Value) -> CmdResult {
-    let (l, which) = chosen(s, v)?;
-    let bytes = scriptcraft_pdf::export_pages(&s.script, &l, &which).map_err(|e| CmdError::Failed(e.to_string()))?;
+    let (l, which, cast) = chosen(s, v)?;
+    let role = p::str(v, "role").map(str::trim).filter(|r| !r.is_empty());
+    let extras = super::theatre::extras(s, cast, role);
+    let bytes = scriptcraft_pdf::export_pages_with(&s.script, &l, &which, &extras).map_err(|e| CmdError::Failed(e.to_string()))?;
     let stem = s.path.as_ref().and_then(|p| p.file_stem()).and_then(|x| x.to_str()).map(str::to_string).unwrap_or_else(|| {
         let t = s.script.title.title.lines().next().unwrap_or("").trim();
         if t.is_empty() { "Untitled".to_string() } else { t.to_string() }
     });
-    Ok(json!({"name": format!("{stem}.pdf"), "data": crate::b64::encode(&bytes), "bytes": bytes.len(), "pages": labels(&l, &which)}))
+    Ok(
+        json!({"name": format!("{stem}.pdf"), "data": crate::b64::encode(&bytes), "bytes": bytes.len(), "pages": labels(&l, &which, extras.cast.len())}),
+    )
 }
 
 #[cfg(test)]

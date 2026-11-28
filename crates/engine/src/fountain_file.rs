@@ -179,7 +179,7 @@ pub fn native_json(n: &NativeFields) -> Value {
         "productionTags": n.production_tags, "alternates": n.alternates, "revisionMarks": n.revision_marks,
         "pendingChanges": n.pending_changes, "lockedPages": n.locked_pages, "omittedScenes": n.omitted_scenes,
         "boardOnEmptyParagraphs": n.board_on_empty_paragraphs, "settingsCustomized": n.settings_customized,
-        "spellLang": n.spell_lang,
+        "spellLang": n.spell_lang, "theatre": n.theatre,
     })
 }
 
@@ -277,6 +277,9 @@ pub fn loss_summary(l: &LossReport) -> String {
 /// How the summary names the spelling language; the window translates it.
 pub const SPELL_LANG_LOSS: &str = "a custom spelling language";
 
+/// How the summary names the theatre profile; the window translates it.
+pub const THEATRE_LOSS: &str = "a theatre layout";
+
 /// The native data a plain `.fountain` save of the open script would drop: a spelling language equal to the application's is no loss.
 fn file_native(s: &Session) -> NativeFields {
     let mut n = native_fields(&s.script);
@@ -305,6 +308,9 @@ pub fn native_summary(n: &NativeFields) -> String {
     }
     if n.spell_lang {
         parts.push(SPELL_LANG_LOSS.into());
+    }
+    if n.theatre {
+        parts.push(THEATRE_LOSS.into());
     }
     parts.join(", ")
 }
@@ -690,9 +696,9 @@ fn choose_mode(s: &mut Session, target: &Path, v: &Value) -> Result<Mode, CmdErr
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn plan_new_file(s: &mut Session, target: &Path, original: &Path, v: &Value) -> Result<(Vec<u8>, Encoding), CmdError> {
     let opts = SaveOpts::from(v)?;
-    // The new file belongs to a project, which keeps the spelling language in its own store.
+    // The new file belongs to a project, which keeps the spelling language and the theatre profile in its own store.
     let mut native = native_fields(&s.script);
-    native.spell_lang = false;
+    (native.spell_lang, native.theatre) = (false, false);
     if !native.is_empty() && !opts.allow_native {
         return Err(pend(s, Pending::NativeFields { path: target.to_path_buf(), native }));
     }

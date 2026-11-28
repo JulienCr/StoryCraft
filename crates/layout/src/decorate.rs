@@ -44,7 +44,9 @@ pub(crate) fn revisions(script: &Script, pages: &mut [Page], paper: Paper) -> Ve
             let lvl = p.revs.iter().filter(|m| m.start < l.end.max(l.start + 1) && m.end > l.start).map(|m| m.level).max();
             if let Some(lvl) = lvl {
                 top = top.max(Some(lvl));
-                if r.show_marks {
+                // An inline speech row holds several lines: one mark per row.
+                let shared = script.settings.theatre.is_some() && marks.iter().any(|m: &crate::Line| m.y == l.y);
+                if r.show_marks && !shared {
                     let mark = r.set(lvl).map_or("*", |s| s.mark.as_str());
                     marks.push(deco(LineKind::RevisionMark, x, l.y, mark));
                 }

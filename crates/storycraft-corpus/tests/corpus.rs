@@ -178,3 +178,35 @@ fn pdf_export_smoke() {
         assert!(pdf.len() > 1500, "{name}: PDF suspiciously small ({} bytes)", pdf.len());
     }
 }
+
+/// FNV-1a, 64 bits: a digest that stays the same across Rust versions.
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// Film and TV documents (no theatre profile) must lay out and print exactly as before the
+/// theatre profile existed: every line's position, text and style, and the PDF bytes.
+#[test]
+fn film_layout_and_pdf_stay_byte_identical() {
+    let mut scripts: Vec<(String, Script)> = FOUNTAIN_FIXTURES.iter().map(|(n, s)| (n.to_string(), parse(s))).collect();
+    for (name, src) in FDX_FIXTURES {
+        scripts.push((format!("{name}.fdx"), scriptcraft_fdx::parse(src).expect("fixture FDX parses")));
+    }
+    scripts.push(("long".into(), parse(&long_doc::fountain(LONG_SCENES))));
+    let mut a4 = parse(FOUNTAIN_FIXTURES[0].1);
+    a4.settings.page.paper = scriptcraft_doc::Paper::A4;
+    scripts.push(("film-en-a4".into(), a4));
+    let mut report = String::new();
+    for (name, script) in scripts {
+        let json = |mode| serde_json::to_string(&scriptcraft_layout::layout_with(&script, mode)).expect("layout serialises");
+        let pdf = scriptcraft_pdf::export(&script).expect("PDF export");
+        report.push_str(&format!(
+            "{name}: pages={:016x} speed={:016x} pdf={:016x} pdf_bytes={}\n",
+            fnv(json(scriptcraft_layout::Mode::Pages).as_bytes()),
+            fnv(json(scriptcraft_layout::Mode::Speed).as_bytes()),
+            fnv(&pdf),
+            pdf.len()
+        ));
+    }
+    check("layout/film-stability.txt", &report);
+}

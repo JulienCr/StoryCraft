@@ -94,7 +94,7 @@ impl Builder<'_> {
     /// `force` (at the top of a page) always finds one, so a block taller than a page still
     /// makes progress.
     fn dual_split(&self, sides: &[(&[Item], Rows); 2], from: usize, room: usize, force: bool) -> Option<usize> {
-        let more = usize::from(self.script.settings.more_contd);
+        let more = usize::from(self.more_contd());
         let remain = sides.iter().map(|(_, r)| r.len().saturating_sub(from)).max().unwrap_or(0);
         let max = room.saturating_sub(more).min(remain.saturating_sub(1));
         if max == 0 {
@@ -141,7 +141,7 @@ impl Builder<'_> {
                     self.emit(it, k, false);
                 }
             }
-            if more && self.script.settings.more_contd && rows.len() > to {
+            if more && self.more_contd() && rows.len() > to {
                 let y = self.y();
                 self.cur.push(deco(LineKind::More, cue_x(items), y, "(MORE)"));
                 self.row += 1;
@@ -155,7 +155,7 @@ impl Builder<'_> {
     /// column that continues.
     fn dual_break(&mut self, sides: &[(&[Item], Rows); 2], at: usize) {
         self.new_page();
-        if !self.script.settings.more_contd {
+        if !self.more_contd() {
             return;
         }
         let y = self.y();

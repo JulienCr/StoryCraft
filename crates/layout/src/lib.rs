@@ -31,7 +31,9 @@ use scriptcraft_geom::{BASELINE, CHAR_W, LINE_H, TOP, chars_between, inch};
 
 mod decorate;
 pub use decorate::{body_rows, slots};
+mod theatre;
 use serde::Serialize;
+pub use theatre::{CAST_TITLE, CastEntry, cast_pages};
 
 pub use scriptcraft_doc::Align;
 
@@ -89,6 +91,8 @@ pub enum LineKind {
     SceneNumber,
     /// A title-page line.
     Title,
+    /// An act heading (theatre profile): printed from an Act structure point.
+    Act,
 }
 
 /// One line on a page.
@@ -182,6 +186,10 @@ pub struct Layout {
     pub paper: Paper,
     /// For each page, the highest revision set with marks on it (`None`: unrevised).
     pub page_rev: Vec<Option<u8>>,
+    /// Several lines can share one row (an inline speaker's name and speech), so moving up and
+    /// down goes by row.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub shared_rows: bool,
 }
 
 impl Layout {
@@ -268,8 +276,26 @@ impl Layout {
     /// The position one line up (`dir < 0`) or down from `pos`, keeping the goal x (points).
     /// Returns the new position and the goal x to keep.
     pub fn vertical(&self, pos: Pos, dir: i32, goal_x: Option<f32>) -> Option<(Pos, f32)> {
-        let (k, _, l) = self.line_of(pos)?;
+        let (k, pi, l) = self.line_of(pos)?;
         let gx = goal_x.unwrap_or(l.x + col_of(l, pos.off) as f32 * CHAR_W);
+        if self.shared_rows {
+            let rows: Vec<(usize, &Line)> = self.body().collect();
+            let same = |(p, o): &(usize, &Line)| *p == pi && o.y == l.y;
+            let near = |(_, o): &(usize, &Line)| {
+                let w = (o.chars() as f32 + 1.0) * CHAR_W;
+                if gx < o.x {
+                    o.x - gx
+                } else if gx > o.x + w {
+                    gx - (o.x + w)
+                } else {
+                    0.0
+                }
+            };
+            let other = if dir < 0 { rows.get(..k)?.iter().rposition(|r| !same(r))? } else { k + rows.get(k..)?.iter().position(|r| !same(r))? };
+            let (tp, ty) = rows.get(other).map(|(p, o)| (*p, o.y))?;
+            let t = rows.iter().filter(|(p, o)| *p == tp && o.y == ty).min_by(|a, b| near(a).total_cmp(&near(b)))?.1;
+            return Some((pos_at_x(t, gx), gx));
+        }
         let target = if dir < 0 { k.checked_sub(1)? } else { k + 1 };
         let (_, t) = self.body().nth(target)?;
         Some((pos_at_x(t, gx), gx))
@@ -382,9 +408,13 @@ struct Item {
     suffix: String,
     /// Geometry override (dual dialogue columns): (left pt, right pt).
     cols: Option<(f32, f32)>,
+    /// Inline speaker's name (and stage direction) set on this speech's first row.
+    lead: Option<theatre::Lead>,
 }
 
 enum Unit {
+    /// An act heading (theatre profile).
+    Act(String),
     Single(Item),
     Dialogue(Vec<Item>),
     Dual(Vec<Item>, Vec<Item>),
@@ -394,12 +424,14 @@ impl Unit {
     /// The paragraph the unit starts with.
     fn first_para(&self) -> Option<usize> {
         match self {
+            Unit::Act(_) => None,
             Unit::Single(i) => Some(i.para),
             Unit::Dialogue(v) | Unit::Dual(v, _) => v.first().map(|i| i.para),
         }
     }
     fn first_el(&self) -> Element {
         match self {
+            Unit::Act(_) => Element::General,
             Unit::Single(i) => i.el,
             Unit::Dialogue(v) | Unit::Dual(v, _) => v.first().map_or(Element::Character, |i| i.el),
         }
@@ -407,6 +439,7 @@ impl Unit {
     /// Lines that must come along with a preceding scene heading.
     fn min_lines(&self) -> usize {
         match self {
+            Unit::Act(_) => 1,
             Unit::Single(i) => i.lines.len().min(2),
             Unit::Dialogue(v) => v.iter().map(|i| i.lines.len()).sum::<usize>().min(2),
             Unit::Dual(a, b) => dual_height(a, b).min(3),
@@ -430,17 +463,27 @@ fn dual_item(script: &Script, para: usize, col: (f32, f32)) -> Option<Item> {
         Element::Parenthetical => (l + inch(0.4), r - inch(0.3)),
         _ => (l, r),
     };
-    Some(Item { para, el: p.element, lines: wrap_breaks(&p.text, chars_between(l, r)), suffix: String::new(), cols: Some((l, r)) })
+    Some(Item { para, el: p.element, lines: wrap_breaks(&p.text, chars_between(l, r)), suffix: String::new(), cols: Some((l, r)), lead: None })
 }
 
 fn item(script: &Script, para: usize) -> Option<Item> {
     let p = script.paras.get(para)?;
     let spacing = usize::from(script.settings.elements.get(p.element).spacing).max(1);
-    Some(Item { para, el: p.element, lines: spaced(wrap_breaks(&p.text, width_in(script, p.element)), spacing), suffix: String::new(), cols: None })
+    Some(Item {
+        para,
+        el: p.element,
+        lines: spaced(wrap_breaks(&p.text, width_in(script, p.element)), spacing),
+        suffix: String::new(),
+        cols: None,
+        lead: None,
+    })
 }
 
 /// A blank row between the lines of a double-spaced paragraph (no text, no caret).
 const BLANK: (usize, usize) = (usize::MAX, usize::MAX);
+
+/// A row of an inline speech's lead that has rows of its own (see [`theatre::Lead`]).
+const LEAD: (usize, usize) = (usize::MAX - 1, usize::MAX - 1);
 
 /// Lines with `spacing - 1` blank rows between them.
 fn spaced(lines: Vec<(usize, usize)>, spacing: usize) -> Vec<(usize, usize)> {
@@ -471,8 +514,12 @@ fn units(script: &Script) -> Vec<Unit> {
     let mut i = 0;
     let n = script.paras.len();
     let mut last_speaker: Option<String> = None;
+    let theatre = script.settings.theatre;
     while i < n {
         let Some(p) = script.paras.get(i) else { break };
+        if theatre.is_some() && p.element == Element::SceneHeading {
+            out.extend(theatre::acts_before(script, i).into_iter().map(Unit::Act));
+        }
         match p.element {
             Element::Character => {
                 let end = block_end(script, i);
@@ -487,8 +534,12 @@ fn units(script: &Script) -> Vec<Unit> {
                     continue;
                 }
                 let mut v: Vec<Item> = (i..end).filter_map(|k| item(script, k)).collect();
+                if theatre == Some(scriptcraft_doc::TheatreStyle::Inline) {
+                    inline_block(script, i, end, &mut v);
+                }
                 let name = character_name(&p.text);
                 if script.settings.auto_contd
+                    && theatre.is_none()
                     && !name.is_empty()
                     && last_speaker.as_deref() == Some(name.as_str())
                     && !p.text.contains("CONT'D")
@@ -509,7 +560,14 @@ fn units(script: &Script) -> Vec<Unit> {
             Element::SceneHeading if p.omitted => {
                 // Prints as its number and OMITTED; the scene's text is kept but not shown.
                 last_speaker = None;
-                out.push(Unit::Single(Item { para: i, el: Element::SceneHeading, lines: vec![(0, 0)], suffix: locked::OMITTED.into(), cols: None }));
+                out.push(Unit::Single(Item {
+                    para: i,
+                    el: Element::SceneHeading,
+                    lines: vec![(0, 0)],
+                    suffix: locked::OMITTED.into(),
+                    cols: None,
+                    lead: None,
+                }));
                 i += 1;
                 while script.paras.get(i).is_some_and(|q| q.element != Element::SceneHeading) {
                     i += 1;
@@ -526,7 +584,27 @@ fn units(script: &Script) -> Vec<Unit> {
             }
         }
     }
+    if theatre.is_some() {
+        out.extend(script.structure_tail.iter().filter(|pt| pt.kind == scriptcraft_doc::StructureKind::Act).map(|pt| Unit::Act(pt.title.clone())));
+    }
     out
+}
+
+/// Turn the block `first..end` into an inline speech: its cue and cue-side stage directions
+/// give up their rows and open the first row of the speech.
+fn inline_block(script: &Script, first: usize, end: usize, items: &mut [Item]) {
+    let width = width_in(script, Element::Dialogue);
+    let Some((lead, at)) = theatre::lead_of(script, first, end, width) else { return };
+    let Some(speech) = script.paras.get(at) else { return };
+    let rest = width.saturating_sub(lead.cols).max(1);
+    for it in items.iter_mut().take(at - first) {
+        it.lines = Vec::new();
+    }
+    if let Some(it) = items.get_mut(at - first) {
+        let own = vec![LEAD; lead.rows.len()];
+        it.lines = own.into_iter().chain(theatre::wrap_breaks_lead(&speech.text, rest, width)).collect();
+        it.lead = Some(lead);
+    }
 }
 
 fn sentence_end(text: &str) -> bool {
@@ -553,6 +631,11 @@ impl Builder<'_> {
         self.row = 0;
     }
 
+    /// (MORE) and (CONT'D) are screenplay conventions: French plays do not repeat the cue.
+    fn more_contd(&self) -> bool {
+        self.script.settings.more_contd && self.script.settings.theatre.is_none()
+    }
+
     fn left(&self) -> usize {
         self.rows.saturating_sub(self.row)
     }
@@ -563,27 +646,32 @@ impl Builder<'_> {
             self.row += 1;
             return;
         }
+        if (start, end) == LEAD {
+            if let Some(lead) = it.lead.as_ref() {
+                let left = inch(spec_in(self.script, it.el).left);
+                self.emit_lead_row(lead, k, left);
+            }
+            self.row += 1;
+            return;
+        }
         let para = self.script.paras.get(it.para);
         let text = para.and_then(|p| p.text.get(start..end)).unwrap_or("").to_string();
-        let spans: Vec<Span> = para
-            .map(|p| {
-                p.spans
-                    .iter()
-                    .filter(|sp| sp.end > start && sp.start < end)
-                    .map(|sp| Span { start: sp.start.max(start) - start, end: sp.end.min(end) - start, style: sp.style })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let spans: Vec<Span> = para.map(|p| clip_spans(&p.spans, start, end)).unwrap_or_default();
+        let spans = self.themed(it.el, spans, text.len());
         let sfx = if suffix && k + 1 == it.lines.len() { it.suffix.clone() } else { String::new() };
         let s = spec_in(self.script, it.el);
         let (l, r) = it.cols.unwrap_or((inch(s.left), inch(s.right)));
         let n = text.chars().count() + sfx.chars().count();
-        let x = match s.align {
+        let mut x = match s.align {
             Align::Right if it.cols.is_none() => (r - n as f32 * CHAR_W).max(l),
             Align::Center if it.cols.is_none() => ((l + r - n as f32 * CHAR_W) / 2.0).max(l),
             _ => l,
         };
         let y = self.y();
+        if let Some(lead) = it.lead.as_ref().filter(|l| k == 0 && l.rows.is_empty()) {
+            x = l + lead.cols as f32 * CHAR_W;
+            self.emit_lead(lead, l, y);
+        }
         if k == 0
             && it.el == Element::SceneHeading
             && self.script.settings.show_scene_numbers
@@ -595,6 +683,68 @@ impl Builder<'_> {
         }
         self.cur.push(Line { kind: LineKind::Body, element: Some(it.el), x, y, text, suffix: sfx, spans, para: Some(it.para), start, end });
         self.row += 1;
+    }
+
+    /// Display styling of theatre text (stage directions in italic, a stacked name in bold).
+    fn themed(&self, el: Element, spans: Vec<Span>, len: usize) -> Vec<Span> {
+        match self.script.settings.theatre {
+            Some(style) => theatre::overlay(style, el, spans, len),
+            None => spans,
+        }
+    }
+
+    /// The name and stage direction that open an inline speech, side by side from `left`.
+    fn emit_lead(&mut self, lead: &theatre::Lead, left: f32, y: f32) {
+        let mut x = left;
+        for piece in &lead.pieces {
+            let Some(p) = self.script.paras.get(piece.para) else { continue };
+            let spans = self.themed(piece.el, clip_spans(&p.spans, 0, p.text.len()), p.text.len());
+            let line = Line {
+                kind: LineKind::Body,
+                element: Some(piece.el),
+                x,
+                y,
+                text: p.text.clone(),
+                suffix: piece.suffix.to_string(),
+                spans,
+                para: Some(piece.para),
+                start: 0,
+                end: p.text.len(),
+            };
+            x += (p.text.chars().count() + piece.suffix.chars().count()) as f32 * CHAR_W;
+            self.cur.push(line);
+        }
+    }
+
+    /// Row `k` of a lead that has rows of its own: its pieces side by side from `left`.
+    fn emit_lead_row(&mut self, lead: &theatre::Lead, k: usize, left: f32) {
+        let y = self.y();
+        for seg in lead.rows.get(k).into_iter().flatten() {
+            let Some((piece, p)) = lead.pieces.get(seg.piece).and_then(|pc| self.script.paras.get(pc.para).map(|p| (pc, p))) else { continue };
+            let text = p.text.get(seg.start..seg.end).unwrap_or("").to_string();
+            let spans = self.themed(piece.el, clip_spans(&p.spans, seg.start, seg.end), text.len());
+            let suffix = if seg.suffix { piece.suffix.to_string() } else { String::new() };
+            let (x, para) = (left + seg.col as f32 * CHAR_W, Some(piece.para));
+            self.cur.push(Line { kind: LineKind::Body, element: Some(piece.el), x, y, text, suffix, spans, para, start: seg.start, end: seg.end });
+        }
+    }
+
+    /// An act heading: centred on the page, a few rows down from the top.
+    fn act(&mut self, title: &str) {
+        let page_w = self.script.settings.page.paper.width_pt();
+        let width = chars_between(inch(scriptcraft_doc::BLOCK_LEFT), page_w - inch(scriptcraft_doc::BLOCK_LEFT));
+        let text = title.trim().to_uppercase();
+        self.row += 4;
+        for (a, b) in wrap(&text, width) {
+            if self.row >= self.rows {
+                self.new_page();
+            }
+            let t = text.get(a..b).unwrap_or("");
+            let x = ((page_w - t.chars().count() as f32 * CHAR_W) / 2.0).max(inch(scriptcraft_doc::BLOCK_LEFT));
+            let spans = vec![Span { start: 0, end: t.len(), style: scriptcraft_doc::Style::PLAIN.with(scriptcraft_doc::Flag::Bold, true) }];
+            self.cur.push(Line { spans, ..deco(LineKind::Act, x, self.y(), t) });
+            self.row += 1;
+        }
     }
 
     fn gap(&mut self, before: usize) {
@@ -668,7 +818,7 @@ impl Builder<'_> {
     fn dialogue(&mut self, items: &[Item]) {
         let before = items.first().map_or(0, |i| spec_in(self.script, i.el).before);
         let rows: Vec<(usize, usize)> = items.iter().enumerate().flat_map(|(a, it)| (0..it.lines.len()).map(move |k| (a, k))).collect();
-        let has_cue = items.first().is_some_and(|i| i.el == Element::Character);
+        let has_cue = items.first().is_some_and(|i| i.el == Element::Character && !i.lines.is_empty());
         let total = rows.len();
         if self.row > 0 && self.row + before + total > self.rows {
             // Split here if a good break exists, else start a new page.
@@ -676,11 +826,11 @@ impl Builder<'_> {
             if let Some(k) = self.split_point(items, &rows, room, has_cue) {
                 self.gap(before);
                 self.place_rows(items, rows.get(..k).unwrap_or(&[]));
-                if self.script.settings.more_contd && has_cue {
+                if self.more_contd() && has_cue {
                     self.more();
                 }
                 self.new_page();
-                if self.script.settings.more_contd
+                if self.more_contd()
                     && has_cue
                     && let Some(cue) = items.first()
                 {
@@ -707,11 +857,11 @@ impl Builder<'_> {
             }
             let k = room.saturating_sub(1).max(1).min(rows.len());
             self.place_rows(items, rows.get(..k).unwrap_or(&[]));
-            if self.script.settings.more_contd && has_cue && self.row < self.rows {
+            if self.more_contd() && has_cue && self.row < self.rows {
                 self.more();
             }
             self.new_page();
-            if self.script.settings.more_contd
+            if self.more_contd()
                 && has_cue
                 && let Some(cue) = items.first()
             {
@@ -732,8 +882,9 @@ impl Builder<'_> {
     /// How many rows of a dialogue block go on this page (room includes the (MORE) line).
     fn split_point(&self, items: &[Item], rows: &[(usize, usize)], room: usize, has_cue: bool) -> Option<usize> {
         let total = rows.len();
-        let more = usize::from(has_cue && self.script.settings.more_contd);
-        let cue = usize::from(has_cue);
+        let more = usize::from(has_cue && self.more_contd());
+        // A lead with rows of its own is kept with the speech's first rows, as a cue is.
+        let cue = usize::from(has_cue) + items.iter().filter_map(|i| i.lead.as_ref()).map(|l| l.rows.len()).sum::<usize>();
         let max = room.checked_sub(more)?.min(total.saturating_sub(1));
         let el = |i: usize| rows.get(i).and_then(|&(a, _)| items.get(a)).map(|it| it.el);
         let text = |i: usize| {
@@ -891,15 +1042,18 @@ pub fn layout_with(script: &Script, mode: Mode) -> Layout {
     let mut segments: Vec<(usize, Vec<String>)> = Vec::new();
     for (i, u) in us.iter().enumerate() {
         if let Some(labels) = anchor(u) {
-            if !b.cur.is_empty() {
+            // A scene right after its act heading shares the heading's page.
+            let under_act = i > 0 && matches!(us.get(i - 1), Some(Unit::Act(_)));
+            if !b.cur.is_empty() && !under_act {
                 b.new_page();
             }
             segments.push((b.pages.len(), labels));
-        } else if !speed && !b.cur.is_empty() && script.settings.elements.get(u.first_el()).new_page {
+        } else if !speed && !b.cur.is_empty() && (matches!(u, Unit::Act(_)) || script.settings.elements.get(u.first_el()).new_page) {
             // Elements set to start a new page (multi-camera scenes, act breaks).
             b.new_page();
         }
         match u {
+            Unit::Act(title) => b.act(title),
             Unit::Single(it) => {
                 let keep = if matches!(it.el, Element::SceneHeading | Element::Shot) {
                     // Nothing to keep with when the next unit starts a locked page anyway.
@@ -948,7 +1102,8 @@ pub fn layout_with(script: &Script, mode: Mode) -> Layout {
         }
         last = *s;
     }
-    Layout { pages, para_page, paper, page_rev }
+    let shared_rows = script.settings.theatre == Some(scriptcraft_doc::TheatreStyle::Inline);
+    Layout { pages, para_page, paper, page_rev, shared_rows }
 }
 
 /// Which paragraphs start a unit that can begin a locked page (the first paragraph of a scene
@@ -969,6 +1124,8 @@ pub mod locked;
 mod tests;
 #[cfg(test)]
 mod tests_page;
+#[cfg(test)]
+mod tests_theatre;
 #[cfg(test)]
 mod tests_title;
 #[cfg(test)]
