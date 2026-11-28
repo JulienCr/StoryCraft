@@ -51,6 +51,8 @@ struct Inner {
     ceiling: AiCeiling,
     grants: Grants,
     budget: Option<Budget>,
+    /// Highest budget epoch ever handed out, so a removed and re-created budget never reuses one.
+    epoch_floor: u64,
     audit: AuditLog,
     audit_policy: AuditPolicy,
     retry_delay: Duration,
@@ -117,6 +119,7 @@ impl Gateway {
             ceiling,
             grants: Grants::default(),
             budget: None,
+            epoch_floor: 0,
             audit: AuditLog::default(),
             audit_policy: AuditPolicy::default(),
             retry_delay: DEFAULT_RETRY_DELAY,
@@ -152,9 +155,10 @@ impl Gateway {
 
     pub fn set_budget(&self, budget: Option<Budget>) {
         let mut inner = self.lock();
-        let previous = inner.budget.as_ref().map_or(0, Budget::epoch);
+        let next = inner.budget.as_ref().map_or(0, Budget::epoch).max(inner.epoch_floor) + 1;
+        inner.epoch_floor = next;
         inner.budget = budget.map(|mut b| {
-            b.set_epoch(previous + 1);
+            b.set_epoch(next);
             b
         });
     }

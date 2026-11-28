@@ -238,6 +238,31 @@ impl AiProvider for RollingDay<'_> {
     }
 }
 
+/// Replaces the budget with none, then with a fresh one, while its own request is in flight.
+struct ReplacingBudget<'a>(&'a Gateway, Usage);
+
+impl AiProvider for ReplacingBudget<'_> {
+    fn info(&self) -> ProviderInfo {
+        info(Locality::Remote)
+    }
+
+    fn complete(&self, _: &AiRequest, _: &CancelToken) -> Result<ProviderOutput, ProviderError> {
+        self.0.set_budget(None);
+        self.0.set_budget(Some(Budget::new(10_000, 10, 100_000)));
+        Ok(ProviderOutput { response: WireResponse::parse(GOOD)?, usage: Some(self.1.clone()), diagnostics: vec![], denied_tool_requests: 0 })
+    }
+}
+
+#[test]
+fn a_request_settling_after_the_budget_was_removed_and_recreated_leaves_the_new_budget_alone() {
+    let g = gateway_with_consent();
+    g.set_budget(Some(Budget::new(10_000, 10, 100_000)));
+    let usage = Usage { input_tokens: Some(7), output_tokens: Some(3) };
+    run(&g, &ReplacingBudget(&g, usage), &request(&doc(), TaskKind::Rewrite)).expect("answered");
+    let after = g.budget_snapshot().expect("budget");
+    assert_eq!((after.used_requests(), after.used_tokens()), (0, 0));
+}
+
 #[test]
 fn a_request_settling_after_a_day_rollover_leaves_the_new_days_counters_alone() {
     let g = gateway_with_consent();
