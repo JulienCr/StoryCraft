@@ -524,6 +524,19 @@ fn a_decomposed_two_part_vowel_name_is_renamed_in_identical_prose() {
 }
 
 #[test]
+fn a_match_ending_inside_a_normalization_expansion_is_another_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = new_project(dir.path());
+    let mut bible = Bible::empty();
+    let patches = bible.create_character(character("c-viv", "\u{0935}\u{093f}\u{0935}\u{0947}\u{0915}")).unwrap();
+    commit(&mut p, &mut bible, patches);
+    let s = script(&[(Element::SceneHeading, "INT. CAFE - JOUR"), (Element::Action, "\u{0935}\u{093f}\u{0935}\u{0947}\u{0958} sourit.")]);
+
+    let plan = bible.plan_rename("c-viv", &s, &RenameRequest { new_name: "Lea".into(), ..Default::default() }).unwrap();
+    assert!(plan.preview.occurrences.is_empty());
+}
+
+#[test]
 fn an_episode_sheet_that_inherited_the_name_follows_the_rename_and_keeps_its_own_values() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = new_project(dir.path());

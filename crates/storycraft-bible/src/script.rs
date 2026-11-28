@@ -80,7 +80,9 @@ pub(crate) fn find_words(text: &str, needle: &str) -> Vec<(usize, usize)> {
     while i < chars.len() {
         let end_ix = i + wanted.len();
         let same = !wanted.is_empty() && end_ix <= chars.len() && chars[i..end_ix].iter().zip(&wanted).all(|((c, ..), w)| lower(*c) == *w);
-        let bounded = same && !(i > 0 && is_word(chars[i - 1].0)) && !chars.get(end_ix).is_some_and(|(c, ..)| is_word(*c));
+        let whole_clusters = i == 0 || chars[i - 1].1 != chars[i].1;
+        let whole_clusters = whole_clusters && chars.get(end_ix).is_none_or(|next| next.1 != chars[end_ix - 1].1);
+        let bounded = same && whole_clusters && !(i > 0 && is_word(chars[i - 1].0)) && !chars.get(end_ix).is_some_and(|(c, ..)| is_word(*c));
         if bounded {
             hits.push((chars[i].1, chars[end_ix - 1].2));
             i = end_ix;
