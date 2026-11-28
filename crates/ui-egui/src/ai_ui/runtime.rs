@@ -128,16 +128,6 @@ fn new_runtime(app: &ScriptApp) -> Option<Runtime> {
     })
 }
 
-/// Forgets what was started on the screen that has just gone: running requests, a consent waiting, rebases.
-fn drop_pending(app: &mut ScriptApp) {
-    for f in &app.ai.inflight {
-        f.cancel.cancel();
-    }
-    app.ai.inflight.clear();
-    app.ai.consent = None;
-    app.ai.rebased.clear();
-}
-
 /// An erasure asked about the previous project is never answered on another one; a retention dragged in for it goes back.
 fn drop_erasure(app: &mut ScriptApp) {
     if let Some(EraseAsk::Older { previous, .. }) = app.ai.confirm_erase.take() {
@@ -149,20 +139,17 @@ fn drop_erasure(app: &mut ScriptApp) {
 pub fn ensure(app: &mut ScriptApp) {
     let root = app.session.project_root();
     if app.ai.runtime.as_ref().map(|r| &r.root) == root.as_ref() {
-        let doc = app.session.project.as_ref().map(|l| l.doc_id());
-        let switched = match (&mut app.ai.runtime, doc) {
-            (Some(rt), Some(doc)) if rt.document_id != doc => {
-                rt.document_id = doc;
-                true
-            }
-            _ => false,
-        };
-        if switched {
-            drop_pending(app);
+        if let (Some(rt), Some(link)) = (&mut app.ai.runtime, &app.session.project) {
+            rt.document_id = link.doc_id();
         }
         return;
     }
-    drop_pending(app);
+    for f in &app.ai.inflight {
+        f.cancel.cancel();
+    }
+    app.ai.inflight.clear();
+    app.ai.consent = None;
+    app.ai.rebased.clear();
     drop_erasure(app);
     app.ai.runtime = root.and_then(|_| new_runtime(app));
     if app.ai.runtime.is_some() {

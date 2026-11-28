@@ -257,7 +257,7 @@ fn settings_window(app: &mut ScriptApp, ctx: &egui::Context) {
     let mut draft_out = draft_in;
     let mut revoke: Option<ProviderKey> = None;
     let status = app.ai.provider_status.clone();
-    let grants: Grants = app.ai.runtime.as_ref().map(|r| app.prefs.ai.settings.grants_for(&r.project_key)).unwrap_or_default();
+    let grants: Grants = app.ai.runtime.as_ref().map(|r| r.grants.clone()).unwrap_or_default();
     let granted: Vec<(ProviderKey, Vec<Scope>)> = grants_list(&grants);
     egui::Window::new(lang.text("AI Settings"))
         .id(Id::new("ai-settings"))

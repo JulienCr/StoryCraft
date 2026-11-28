@@ -1009,3 +1009,20 @@ fn the_daily_budget_starts_again_on_the_next_day_without_reopening_the_project()
     settle(&mut h);
     assert_eq!(answered(&h), 2, "a new day, the same open project: the counters are back to zero");
 }
+
+#[test]
+fn a_consent_given_for_this_session_only_is_listed_and_can_be_revoked() {
+    let (mut h, p) = ready("session-grant", false);
+    ask(&mut h, "Tighten");
+    click(&mut h, "Remember this choice for this project on this machine");
+    click(&mut h, "Allow and send");
+    settle(&mut h);
+    assert_eq!(p.calls(), 1);
+    h.state_mut().execute("ui.ai.settings", json!({})).unwrap();
+    step(&mut h, 4);
+    assert!(h.query_by_label("None given.").is_none(), "the consent in force is shown");
+    click(&mut h, "Revoke");
+    select_line(&mut h, "Il fait chaud.");
+    ask(&mut h, "Tighten");
+    assert!(h.state().ai.consent_pending(), "revoked: the author is asked again");
+}
