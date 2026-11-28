@@ -241,20 +241,22 @@ fn the_characters_present_are_the_cues_plus_the_ones_added_by_hand() {
     for (id, name) in [("c-rose", "Rose"), ("c-clara", "Clara"), ("c-zoe", "Zoé")] {
         apply(&mut h, |b| b.create_character(Character::new(id, name)));
     }
-    h.get_by_label("Rose");
+    h.get_by_label("Open the sheet of Rose");
     h.get_by_label("MARC");
-    assert!(h.query_by_label("Clara").is_none(), "Clara has no cue and was not added");
+    assert!(h.query_by_label("Open the sheet of Clara").is_none(), "Clara has no cue and was not added");
 
     h.get_by_label("+ Add").click();
     step(&mut h, 3);
-    assert!(h.query_by_label("Rose").is_some() && h.query_by_label("Zoé").is_some());
+    assert!(h.query_by_label("Clara").is_some() && h.query_by_label("Zoé").is_some(), "the menu lists the characters not there yet");
+    assert!(h.query_by_label("Rose").is_none(), "and not the one the cues already bring");
     h.get_by_label("Clara").click();
     step(&mut h, 3);
     assert_eq!(sheet_of(&h, 0).extra_characters, ["c-clara"]);
+    h.get_by_label("Open the sheet of Clara");
     h.get_by_label("Remove Clara");
 
     goto_scene(&mut h, 1);
-    assert!(h.query_by_label("Clara").is_none(), "the sheet of the first scene is not the second's");
+    assert!(h.query_by_label("Open the sheet of Clara").is_none(), "the sheet of the first scene is not the second's");
     goto_scene(&mut h, 0);
     undo(&mut h);
     assert!(h.query_by_label("Remove Clara").is_none(), "one undo took the addition away");
@@ -273,7 +275,7 @@ fn a_character_chip_opens_its_bible_sheet() {
     let dir = scratch("chip");
     let (mut h, _) = project_window(&dir);
     apply(&mut h, |b| b.create_character(Character::new("c-rose", "Rose")));
-    h.get_by_label("Rose").click();
+    h.get_by_label("Open the sheet of Rose").click();
     step(&mut h, 3);
     assert_eq!(scriptcraft_ui_egui::shell::mode(h.state()), Mode::Bible);
     assert_eq!(scriptcraft_ui_egui::bible_ui::selected_sheet(h.state()), Some(&EntityRef::character("c-rose")));

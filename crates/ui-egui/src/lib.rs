@@ -259,6 +259,7 @@ pub struct ScriptApp {
     /// The story bible screens (SC-013b).
     pub bible_ui: bible_ui::State,
     /// The scene sheet of the Inspector (SC-014).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) scene_sheet: scene_sheet::State,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,

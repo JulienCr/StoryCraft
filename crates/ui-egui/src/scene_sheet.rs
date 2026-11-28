@@ -23,6 +23,7 @@ mod native {
     use crate::ScriptApp;
     use crate::bible_ui::{hinted, loaded, open_sheet, status_badge};
     use crate::i18n::Language;
+    use crate::shell::Mode;
     use crate::theme::Tokens;
 
     /// The text fields of the sheet, in the order they are drawn.
@@ -231,7 +232,8 @@ mod native {
         let (t, lang) = (app.tokens(), app.prefs.appearance.language);
         crate::shell::section(ui, lang.text("Characters present"));
         let Some(bible) = loaded(app) else {
-            ui.label(RichText::new(lang.text("Reading the bible…")).color(t.text_soft));
+            let why = app.bible_ui.load_error.clone().unwrap_or_else(|| lang.text("Reading the bible…").to_string());
+            ui.label(RichText::new(why).color(t.text_soft));
             return;
         };
         let chips = cast(app, &bible, index, sheet);
@@ -243,9 +245,10 @@ mod native {
                 match &chip.id {
                     Some(id) => {
                         let hint = if chip.by_hand { "Added by hand" } else { "From the cues of this scene" };
-                        let response =
-                            ui.add(chip_button(&t, &chip.name)).on_hover_text(format!("{} · {}", lang.text(hint), lang.text("Open in the Bible")));
-                        if response.clicked() {
+                        let label = lang.format("Open the sheet of {name}", &[("name", chip.name.clone())]);
+                        let response = ui.add(chip_button(&t, &chip.name));
+                        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
+                        if response.on_hover_text(format!("{} · {}", lang.text(hint), lang.text("Open in the Bible"))).clicked() {
                             open = Some(id.clone());
                         }
                         if chip.by_hand {
@@ -365,9 +368,12 @@ mod native {
             .size(12.0)
             .color(t.text_soft),
         );
-        ui.add_space(6.0);
-        if ui.button(lang.text("Create Enriched Project…")).clicked() {
-            app.run("ui.createProject", json!({}));
+        // The Bible screen already carries this button in its centre.
+        if crate::shell::mode(app) != Mode::Bible {
+            ui.add_space(6.0);
+            if ui.button(lang.text("Create Enriched Project…")).clicked() {
+                app.run("ui.createProject", json!({}));
+            }
         }
     }
 }
