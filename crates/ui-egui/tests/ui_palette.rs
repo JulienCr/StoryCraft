@@ -173,6 +173,21 @@ fn down_moves_the_selection_and_a_click_runs_an_entry() {
 }
 
 #[test]
+fn clicking_a_result_keeps_the_focused_split_pane() {
+    let (mut h, file) = dirty_window("split");
+    h.state_mut().execute("ui.split", json!({"mode": "stacked"})).unwrap();
+    step(&mut h, 3);
+    h.state_mut().split.focus = 1;
+    open_palette(&mut h);
+    type_text(&mut h, "enreg");
+    h.get_by_label("Enregistrer").click();
+    step(&mut h, 3);
+    assert!(!h.state().session.dirty, "the click ran File > Save");
+    assert_eq!(h.state().split.focus, 1, "the press under the palette did not retarget the pane");
+    cleanup(&file);
+}
+
+#[test]
 fn an_accent_free_query_finds_an_accented_label() {
     let (mut h, file) = dirty_window("accent");
     open_palette(&mut h);
