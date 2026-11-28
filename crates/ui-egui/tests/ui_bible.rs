@@ -128,6 +128,7 @@ fn a_plain_script_is_told_the_bible_needs_a_project() {
 fn a_character_made_with_an_alias_is_one_undo_step_and_an_alias_alone_is_another() {
     let dir = scratch("create");
     let (mut h, _) = project_window(&dir, Language::English);
+    h.state_mut().nav_tab = 1;
     open_bible(&mut h);
     click(&mut h, "New character");
     type_into(&mut h, "Name", "Camille");
@@ -152,9 +153,33 @@ fn a_character_made_with_an_alias_is_one_undo_step_and_an_alias_alone_is_another
     let bible = h.state().session.bible().unwrap().unwrap();
     assert!(bible.resolve_name("Camille").is_none() && bible.resolve_name("Cam").is_none(), "the second undo takes the character and its alias");
     assert!(names(&h).is_empty());
+    assert!(h.query_by_label("Camille").is_none() && h.query_by_label("la Rouquine").is_none(), "the screen follows the undo");
     h.state_mut().execute("edit.redo", json!({})).unwrap();
     step(&mut h, 3);
     assert_eq!(names(&h), ["Camille"], "redo brings the sheet back");
+    assert!(h.query_by_label("Camille").is_some(), "the Navigator lists it again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_alias_is_removed_with_the_cross_of_its_chip_and_one_undo_brings_it_back() {
+    let dir = scratch("alias-cross");
+    let (mut h, _) = project_window(&dir, Language::English);
+    new_character(&mut h, "Camille");
+    type_into(&mut h, "Add an alias…", "Cam");
+    click(&mut h, "Add alias");
+    type_into(&mut h, "Add an alias…", "Mimi");
+    click(&mut h, "Add alias");
+    assert_eq!(live_bible(&h).resolve_name("Camille").unwrap().aliases, ["Cam", "Mimi"]);
+
+    h.get_all_by_label("×").next().expect("a cross on the first chip").click();
+    step(&mut h, 3);
+    let bible = live_bible(&h);
+    assert_eq!(bible.resolve_name("Camille").unwrap().aliases, ["Mimi"]);
+    assert!(bible.resolve_name("Cam").is_none(), "the name is free again");
+    assert!(h.query_by_label("Cam").is_none(), "and the chip is gone");
+    undo(&mut h);
+    assert_eq!(live_bible(&h).resolve_name("Camille").unwrap().aliases, ["Cam", "Mimi"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -582,5 +607,14 @@ fn renders_the_bible_screenshots() {
     h.state_mut().execute("ui.theme.dark", json!({})).unwrap();
     scriptcraft_ui_egui::bible_ui::open_sheet(h.state_mut(), EntityRef::character("c-comtesse"));
     shot(&mut h, "bible-04-fiche-sombre.png");
+
+    // The smallest window the shell is checked at.
+    let dir_small = scratch("render-small");
+    let mut small = comtesse_window(&dir_small, egui::vec2(1280.0, 720.0));
+    small.state_mut().nav_tab = 1;
+    small.state_mut().inspector_tab = 1;
+    scriptcraft_ui_egui::bible_ui::open_sheet(small.state_mut(), EntityRef::character("c-comtesse"));
+    shot(&mut small, "bible-05-1280x720.png");
+    let _ = std::fs::remove_dir_all(&dir_small);
     let _ = std::fs::remove_dir_all(&dir);
 }
