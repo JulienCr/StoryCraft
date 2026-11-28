@@ -211,7 +211,7 @@ fn keeping_the_file_on_disk_after_a_diverged_save_reloads_it_and_lets_the_next_s
     std::fs::write(&script, "Written by someone else.\n").unwrap();
     assert!(h.state_mut().execute("ui.save", json!({})).is_err());
     step(&mut h, 3);
-    assert_eq!(buttons(&h), ["Keep the file on disk", "Cancel"]);
+    assert_eq!(buttons(&h), ["Keep the file on disk", "Restore the text of the interrupted save", "Cancel"]);
     h.get_by_label("Keep the file on disk").click();
     step(&mut h, 3);
     assert!(buttons(&h).is_empty(), "the dialog is gone: the choice took effect");
@@ -222,6 +222,31 @@ fn keeping_the_file_on_disk_after_a_diverged_save_reloads_it_and_lets_the_next_s
     type_end(h.state_mut(), " Then us.");
     h.state_mut().execute("ui.save", json!({})).unwrap();
     assert!(std::fs::read_to_string(&script).unwrap().contains("Then us."));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(windows)]
+#[test]
+fn the_diverged_dialog_offers_to_restore_the_text_of_the_interrupted_save() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = scratch("diverged-restore");
+    let (mut h, root) = project_window(&dir);
+    type_end(h.state_mut(), " OURS");
+    let script = root.join("scripts/night.fountain");
+    let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&script).unwrap();
+    assert!(h.state_mut().execute("ui.save", json!({})).is_err());
+    drop(held);
+    std::fs::write(&script, "Written by someone else.\n").unwrap();
+    assert!(h.state_mut().execute("ui.save", json!({})).is_err());
+    step(&mut h, 3);
+    assert_eq!(buttons(&h), ["Keep the file on disk", "Restore the text of the interrupted save", "Cancel"]);
+    h.get_by_label("Restore the text of the interrupted save").click();
+    step(&mut h, 3);
+    assert!(buttons(&h).is_empty(), "the dialog is gone: the choice took effect");
+    assert!(std::fs::read_to_string(&script).unwrap().contains("OURS"));
+    assert!(!h.state().session.dirty);
+    let status = h.state().status_message().unwrap_or("").to_string();
+    assert!(status.contains("backups") && status.contains("Restored"), "{status:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

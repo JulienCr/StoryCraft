@@ -545,6 +545,69 @@ fn keeping_the_file_on_disk_resolves_a_diverged_save_inside_the_same_session() {
     assert!(link(&again).take_notes().is_empty());
 }
 
+/// A session whose save was interrupted after the journal committed, then found the file replaced by `theirs`.
+fn diverged_session(d: &Path, theirs: &str) -> (Session, PathBuf, PathBuf) {
+    let file = write_story(d);
+    let (mut s, root) = project_from(d, &file);
+    let script_path = root.join("scripts/story.fountain");
+    type_at(&mut s, 1, " OURS");
+    link(&s).with_project(|p| p.inject_fault(Some(Fault { at: Step::JournalCommitted, mode: FaultMode::Error })));
+    assert!(s.run("file.save", &json!({})).is_err());
+    std::fs::write(&script_path, theirs).unwrap();
+    assert!(s.run("file.save", &json!({})).is_err());
+    assert!(matches!(pending(&s), Pending::ProjectDiverged { .. }));
+    (s, root, script_path)
+}
+
+fn diverged_copies(root: &Path, doc: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = std::fs::read_dir(root.join("backups/diverged").join(doc))
+        .map(|d| d.flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(e.path()).unwrap_or_default())).collect())
+        .unwrap_or_default();
+    out.sort();
+    out
+}
+
+#[test]
+fn restoring_the_journaled_text_over_a_diverged_file_keeps_the_disk_version_as_a_copy() {
+    let d = dir();
+    let theirs = "Written by someone else.
+
+And a second block.
+";
+    let (mut s, root, script_path) = diverged_session(d.path(), theirs);
+    let (doc, want_ids) = (link(&s).doc_id(), ids(&s.script));
+
+    let done = run(&mut s, "file.save", json!({"restoreJournaledText": true}));
+    let disk = std::fs::read_to_string(&script_path).unwrap();
+    assert!(disk.contains("OURS") && !disk.contains("someone else"), "the journaled text is on disk: {disk:?}");
+    let copy = PathBuf::from(done["diskCopy"].as_str().expect("the copy of the replaced file is reported"));
+    assert!(copy.starts_with(root.join("backups/diverged")) && std::fs::read_to_string(&copy).unwrap() == theirs);
+    assert!(s.status.contains(copy.to_str().unwrap()), "{}", s.status);
+    assert_eq!(ids(&s.script), want_ids, "the blocks keep their ids");
+    assert!(s.script.paras.iter().any(|p| p.text.contains("OURS")));
+    assert!(!s.dirty && s.pending.is_none());
+    assert!(store(&root).pending_save(&doc).unwrap().is_none(), "the journal is released");
+    assert!(diverged_copies(&root, &doc).iter().any(|(_, t)| t.contains("OURS")), "the journaled text stays in backups too");
+
+    type_at(&mut s, 0, " More.");
+    assert_eq!(run(&mut s, "file.save", json!({}))["written"], true, "the next save goes through");
+}
+
+#[test]
+fn a_failed_write_while_restoring_the_journaled_text_leaves_the_disk_file_and_its_copy() {
+    let d = dir();
+    let theirs = "Written by someone else.
+";
+    let (mut s, root, script_path) = diverged_session(d.path(), theirs);
+    let doc = link(&s).doc_id();
+
+    let crash = storycraft_fs::fault::crash_after_on(storycraft_fs::Stage::TempSynced, "story.fountain");
+    assert!(s.run("file.save", &json!({"restoreJournaledText": true})).is_err());
+    drop(crash);
+    assert_eq!(std::fs::read_to_string(&script_path).unwrap(), theirs, "the disk file is intact");
+    assert!(diverged_copies(&root, &doc).iter().any(|(_, t)| t == theirs), "its copy is kept");
+}
+
 #[test]
 fn native_only_edits_made_after_a_diverged_save_are_kept_whole_before_the_disk_file_is_reloaded() {
     let d = dir();

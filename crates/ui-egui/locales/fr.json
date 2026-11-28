@@ -145,6 +145,8 @@
   "Keep the file on disk": "Conserver le fichier sur le disque",
   "Keep the old identifier: the links follow this paragraph": "Garder l’ancien identifiant : les liens suivent ce paragraphe",
   "Keeping the file as it is on disk first puts the text of the interrupted save in the project's backups folder.": "Conserver le fichier tel qu’il est sur le disque place d’abord le texte de l’enregistrement interrompu dans le dossier de sauvegardes du projet.",
+  "Restore the text of the interrupted save": "Restaurer le texte de l’enregistrement interrompu",
+  "Restoring the text of the interrupted save writes it over the file; the file as it is on disk is copied to the same folder first.": "Restaurer le texte de l’enregistrement interrompu l’écrit par-dessus le fichier ; le fichier tel qu’il est sur le disque est d’abord copié dans le même dossier.",
   "Kept the identity of the block": "Identité du bloc conservée",
   "Linked to it": "Liés à lui",
   "Links left without a block": "Liens restés sans bloc",

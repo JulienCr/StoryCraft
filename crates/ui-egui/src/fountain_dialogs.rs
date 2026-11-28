@@ -120,6 +120,7 @@ pub fn answer(app: &mut ScriptApp, choice: usize) {
         }
         (Pending::ProjectBusy { .. }, 0) => retry(app, "retry", json!(true)),
         (Pending::ProjectDiverged { .. }, 0) => retry(app, "keepDiskFile", json!(true)),
+        (Pending::ProjectDiverged { .. }, 1) if !is_open(&w.id) => retry(app, "restoreJournaledText", json!(true)),
         (Pending::ProjectExternal { .. }, 0) => retry(app, "acceptExternal", json!(true)),
         (Pending::ExternalChange { .. }, 1) => retry(app, "overwriteExternal", json!(true)),
         (Pending::NativeFields { path, .. }, 0) => {
@@ -133,8 +134,13 @@ pub fn answer(app: &mut ScriptApp, choice: usize) {
     }
 }
 
-/// The buttons of a state, in answer order; the last one always cancels.
-pub fn buttons(p: &Pending) -> Vec<&'static str> {
+/// An open has no window text to restore: its journal rows are gone with the process that wrote them.
+fn is_open(id: &str) -> bool {
+    id.ends_with("open")
+}
+
+/// The buttons of a state, in answer order; the last one always cancels. `command` is the one that stopped.
+pub fn buttons(p: &Pending, command: &str) -> Vec<&'static str> {
     match p {
         Pending::Encoding { .. } => vec!["Latin-1 (ISO 8859-1)", "Windows-1252", "Cancel"],
         Pending::Fallback { .. } => vec!["Save anyway", "Cancel"],
@@ -142,7 +148,8 @@ pub fn buttons(p: &Pending) -> Vec<&'static str> {
         Pending::ExternalChange { .. } => vec!["Reload from disk", "Overwrite, keeping their version", "Cancel"],
         Pending::NativeFields { .. } => vec!["Save as FDX…", "Save .fountain without them", "Cancel"],
         Pending::ProjectBusy { .. } => vec!["Try again", "Cancel"],
-        Pending::ProjectDiverged { .. } => vec!["Keep the file on disk", "Cancel"],
+        Pending::ProjectDiverged { .. } if is_open(command) => vec!["Keep the file on disk", "Cancel"],
+        Pending::ProjectDiverged { .. } => vec!["Keep the file on disk", "Restore the text of the interrupted save", "Cancel"],
         Pending::ProjectExternal { .. } => vec!["Open the file as it is", "Cancel"],
     }
 }
@@ -205,8 +212,8 @@ fn loss_lines(lang: crate::i18n::Language, losses: &Value) -> Vec<String> {
 fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
     let lang = app.prefs.appearance.language;
     let Some(w) = app.fountain.waiting.as_ref() else { return };
-    let labels: Vec<String> = buttons(&w.pending).into_iter().map(|b| lang.text(b).to_string()).collect();
-    let pending = w.pending.clone();
+    let labels: Vec<String> = buttons(&w.pending, &w.id).into_iter().map(|b| lang.text(b).to_string()).collect();
+    let (pending, command) = (w.pending.clone(), w.id.clone());
     let body = |ui: &mut egui::Ui| match &pending {
         Pending::Encoding { line, byte, utf16_bom, .. } => {
             ui.label(lang.format(
@@ -262,6 +269,9 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
             );
             ui.label(lang.text("Keeping the file as it is on disk first puts the text of the interrupted save in the project's backups folder."));
             ui.label(lang.text("The window then shows the file as it is on disk. The edits you made since are kept in the same folder."));
+            if !is_open(&command) {
+                ui.label(lang.text("Restoring the text of the interrupted save writes it over the file; the file as it is on disk is copied to the same folder first."));
+            }
         }
         Pending::ProjectExternal { path, previous_copy } => {
             ui.label(lang.format("{name} was changed by another program since the project last saved it.", &[("name", file_name(path))]));

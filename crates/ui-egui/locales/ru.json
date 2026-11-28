@@ -145,6 +145,8 @@
   "Keep the file on disk": "Keep the file on disk",
   "Keep the old identifier: the links follow this paragraph": "Сохранить прежний идентификатор: ссылки перейдут на этот абзац",
   "Keeping the file as it is on disk first puts the text of the interrupted save in the project's backups folder.": "Keeping the file as it is on disk first puts the text of the interrupted save in the project's backups folder.",
+  "Restore the text of the interrupted save": "Восстановить текст прерванного сохранения",
+  "Restoring the text of the interrupted save writes it over the file; the file as it is on disk is copied to the same folder first.": "Восстановление записывает текст прерванного сохранения поверх файла; файл в его текущем виде сначала копируется в ту же папку.",
   "Kept the identity of the block": "Идентификатор блока сохранён",
   "Linked to it": "Связано с ним",
   "Links left without a block": "Ссылки без блока",
