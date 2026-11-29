@@ -552,6 +552,11 @@ fn every_status_the_board_offers_is_one_the_engine_accepts() {
         .unwrap();
     step(&mut h, 3);
     assert_eq!(cards_showing(&h, "Status: archived"), [0]);
+    // One that is not even text is shown as it is written, and the Inspector still reads the row.
+    h.state_mut().execute("project.applyPatches", json!({"patches": [{"table": "scene_sheet", "id": scene, "expect": {"status": "archived"}, "value": {"status": 3, "objective": "Still here"}}]})).unwrap();
+    step(&mut h, 3);
+    assert_eq!(cards_showing(&h, "Status: 3"), [0]);
+    assert_eq!(h.state().session.scene_sheets().unwrap().unwrap().get(&scene).map(|sh| sh.objective.clone()).as_deref(), Some("Still here"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -593,6 +598,37 @@ fn the_status_filter_hides_other_cards_and_disables_drag() {
         drag_grip_to(&mut h, 2, to);
     }
     assert_eq!(depth(&h), before + 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn leaving_a_project_for_a_plain_file_hides_the_status_chip_and_filter() {
+    let dir = scratch("to-plain");
+    let (mut h, _) = project_plan(&dir, SCRIPT, true);
+    let id = scene_ids(&h)[0].clone();
+    h.state_mut().execute("scene.setSheet", json!({"scene": id, "status": "written"})).unwrap();
+    h.state_mut().inspector_tab = INSPECTOR_NOTES;
+    step(&mut h, 3);
+    assert_eq!(cards_showing(&h, "Status: Written"), [0], "the chip is there with a project");
+    combo(&h, "All statuses").click();
+    step(&mut h, 3);
+    h.get_by_label("Written").click();
+    step(&mut h, 3);
+    assert_eq!(shown_scenes(&h), [0], "and so is the filter, and it is on");
+
+    h.state_mut().execute("project.close", json!({})).unwrap();
+    let plain = dir.join("plain.fountain");
+    std::fs::write(&plain, SCRIPT).unwrap();
+    h.state_mut().execute("file.open", json!({"path": plain.to_str().unwrap()})).unwrap();
+    h.state_mut().execute("ui.mode", json!({"mode": "plan"})).unwrap();
+    step(&mut h, 4);
+    assert!(h.state().session.project_root().is_none());
+    assert!(h.query_all_by_label_contains("Status: ").next().is_none(), "no chip");
+    let combos: Vec<String> =
+        h.query_all_by_role(egui::accesskit::Role::ComboBox).filter_map(|n| n.accesskit_node().value().map(|v| v.to_string())).collect();
+    assert!(combos.iter().all(|c| c != "All statuses" && c != "Written"), "no status filter, and the old choice is gone: {combos:?}");
+    assert_eq!(shown_scenes(&h).len(), 4, "every scene is drawn again");
+    assert_eq!(h.state().board_filter.status, None);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
