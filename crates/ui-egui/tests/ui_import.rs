@@ -100,7 +100,7 @@ fn import_of_a_hostile_fdx_shows_the_conversion_window() {
 }
 
 #[test]
-fn cancelling_the_notice_after_dont_save_keeps_the_unsaved_changes_flagged() {
+fn the_notice_after_dont_save_keeps_the_edits_flagged_on_cancel_and_opens_on_continue() {
     let dir = scratch("dirty");
     let mut h = window(&dir, Language::English);
     h.state_mut().execute("title.set", json!({"field": "title", "value": "Edited"})).unwrap();
@@ -112,6 +112,13 @@ fn cancelling_the_notice_after_dont_save_keeps_the_unsaved_changes_flagged() {
     assert!(h.state().import_ui.is_open(), "the notice follows the unsaved-changes prompt");
     press(&mut h, "Cancel");
     assert!(h.state().session.dirty, "the edits are still unsaved, so closing still asks");
+
+    h.state_mut().execute("ui.open", json!({"path": hostile().to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    h.get_by_label("Don't Save").click();
+    step(&mut h, 3);
+    press(&mut h, "Continue");
+    assert!(h.state().session.path.as_ref().is_some_and(|p| p.ends_with("hostile-fd.fdx")), "Continue opens without asking a second time");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

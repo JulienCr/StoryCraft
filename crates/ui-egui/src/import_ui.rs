@@ -120,6 +120,8 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
     if let Some(ask) = app.import_ui.ask.take()
         && choice == 0
     {
+        // Reaching the notice with unsaved edits means "Don't Save" was answered already.
+        app.session.dirty = false;
         let _ = app.execute(ask.command, ask.params);
     }
 }
