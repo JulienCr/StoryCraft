@@ -2,7 +2,6 @@
 
 use egui::{RichText, Ui};
 use scriptcraft_engine::reports;
-use serde_json::json;
 
 use crate::ScriptApp;
 
@@ -87,8 +86,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
         });
     });
     if let Some(i) = goto {
-        app.run("scene.goto", json!({"index": i}));
-        crate::split::show_page(app);
+        crate::focus::select_scene(app, i, crate::focus::Reveal::Page);
     }
 }
 

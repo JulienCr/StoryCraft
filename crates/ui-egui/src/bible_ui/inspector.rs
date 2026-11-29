@@ -173,8 +173,7 @@ fn character(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, lang: Language, c: &C
                 .fill(t.accent.gamma_multiply(if t.dark { 0.25 } else { 0.12 }))
                 .corner_radius(10.0);
             if ui.add(chip).on_hover_text(lang.format("{n} cues in this scene", &[("n", a.cues.to_string())])).clicked() {
-                app.run("scene.goto", json!({"index": a.scene_index}));
-                crate::split::show_page(app);
+                crate::focus::select_scene(app, a.scene_index, crate::focus::Reveal::Page);
             }
         }
     });

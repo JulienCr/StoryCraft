@@ -890,5 +890,9 @@
   "this version cannot attach that kind of media": "эта версия не умеет прикреплять такой тип вложений",
   "Comments or notes moved in the file: {n}": "Комментариев или заметок перемещено в файле: {n}",
   "Move Scene Up": "Переместить сцену вверх",
-  "Move Scene Down": "Переместить сцену вниз"
+  "Move Scene Down": "Переместить сцену вниз",
+  "No scene matches this search.": "Ни одна сцена не подходит под этот поиск.",
+  "Clear the search to rearrange scenes.": "Чтобы переставлять сцены, очистите поиск.",
+  "The scene is no longer where you picked it up: nothing was moved.": "Сцена уже не на том месте, откуда вы её взяли: ничего не перемещено.",
+  "Identities and notes are kept": "Идентификаторы и заметки сохраняются"
 }

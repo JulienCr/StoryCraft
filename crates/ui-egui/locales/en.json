@@ -890,5 +890,9 @@
   "this version cannot attach that kind of media": "this version cannot attach that kind of media",
   "Comments or notes moved in the file: {n}": "Comments or notes moved in the file: {n}",
   "Move Scene Up": "Move Scene Up",
-  "Move Scene Down": "Move Scene Down"
+  "Move Scene Down": "Move Scene Down",
+  "No scene matches this search.": "No scene matches this search.",
+  "Clear the search to rearrange scenes.": "Clear the search to rearrange scenes.",
+  "The scene is no longer where you picked it up: nothing was moved.": "The scene is no longer where you picked it up: nothing was moved.",
+  "Identities and notes are kept": "Identities and notes are kept"
 }

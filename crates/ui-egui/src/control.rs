@@ -6,7 +6,7 @@
 //! - `document.inspect`: script structure; `ui.inspect`: view state and geometry
 //! - `ui.key {key, shift?, alt?, cmd?}`, `ui.text {text}`: keyboard input through egui
 //! - `ui.click {x, y, count?, shift?, button?: "right"}`: pointer input in window points
-//! - `ui.drag {x, y, toX, toY}`: press, move in steps and release
+//! - `ui.drag {x, y, toX, toY, release?}`: press, move in steps and release (`release: false` holds the button)
 //! - `ui.screenshot {path?}`: PNG of the window (base64 `png` without a path)
 
 use std::sync::mpsc::Sender;
@@ -154,7 +154,9 @@ pub fn handle(app: &mut ScriptApp, ctx: &egui::Context, req: &ControlRequest) ->
                 app.synthetic.push(egui::Event::PointerMoved(egui::pos2(x + (tx - x) * q, y + (ty - y) * q)));
             }
             app.synthetic.push(sep());
-            app.synthetic.push(egui::Event::PointerButton { pos: egui::pos2(tx, ty), button, pressed: false, modifiers: m });
+            if p.get("release").and_then(Value::as_bool).unwrap_or(true) {
+                app.synthetic.push(egui::Event::PointerButton { pos: egui::pos2(tx, ty), button, pressed: false, modifiers: m });
+            }
             ok(json!({}))
         }
         other => err(format!("unknown method `{other}`")),
@@ -204,6 +206,20 @@ mod tests {
         let ids: Vec<&str> = r["result"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str()).collect();
         let hidden = ["bible.apply", "project.applyPatches", "scene.setSheet"];
         assert!(ids.contains(&"text.insert") && hidden.iter().all(|h| !ids.contains(h)), "{ids:?}");
+    }
+
+    #[test]
+    fn a_drag_can_hold_the_button_down_for_a_screenshot() {
+        let ends_released = |params: serde_json::Value| {
+            let mut app = crate::ScriptApp::new(scriptcraft_engine::Session::new(Default::default()));
+            let (req, _) = ControlRequest::new("ui.drag", params);
+            assert_eq!(handle(&mut app, &egui::Context::default(), &req)["ok"], true);
+            matches!(app.synthetic.last(), Some(egui::Event::PointerButton { pressed: false, .. }))
+        };
+        let (x, y, to_x, to_y) = (10, 10, 40, 60);
+        assert!(ends_released(json!({"x": x, "y": y, "toX": to_x, "toY": to_y})));
+        assert!(ends_released(json!({"x": x, "y": y, "toX": to_x, "toY": to_y, "release": true})));
+        assert!(!ends_released(json!({"x": x, "y": y, "toX": to_x, "toY": to_y, "release": false})));
     }
 
     #[test]
