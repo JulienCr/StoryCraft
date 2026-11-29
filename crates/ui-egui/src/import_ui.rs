@@ -124,9 +124,12 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
         && choice == 0
     {
         // Reaching the notice with unsaved edits means "Don't Save" was answered, unless edits came since.
+        let was_dirty = app.session.dirty;
         if app.session.revision() == ask.revision {
             app.session.dirty = false;
         }
-        let _ = app.execute(ask.command, ask.params);
+        if app.execute(ask.command, ask.params).is_err() {
+            app.session.dirty = was_dirty;
+        }
     }
 }

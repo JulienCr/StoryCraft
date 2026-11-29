@@ -137,6 +137,23 @@ fn an_edit_made_while_the_notice_is_open_is_still_asked_about() {
 }
 
 #[test]
+fn a_continue_that_fails_leaves_the_unsaved_edits_flagged() {
+    let dir = scratch("continue-fails");
+    let mut h = window(&dir, Language::English);
+    let copy = dir.join("gone.fdx");
+    std::fs::copy(hostile(), &copy).unwrap();
+    h.state_mut().execute("title.set", json!({"field": "title", "value": "Edited"})).unwrap();
+    h.state_mut().execute("ui.open", json!({"path": copy.to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    h.get_by_label("Don't Save").click();
+    step(&mut h, 3);
+    std::fs::remove_file(&copy).unwrap();
+    press(&mut h, "Continue");
+    assert!(h.state().session.dirty, "the script was not replaced, so its edits are still unsaved");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_file_the_reader_changes_nothing_in_opens_without_a_notice() {
     let dir = scratch("clean");
     let mut h = window(&dir, Language::English);
