@@ -189,10 +189,9 @@ pub(crate) fn scene_tag(v: &TheatreViews, s: &StageScene) -> String {
     }
 }
 
-/// Go to a scene and show the page there, as the Navigator does.
+/// Select a scene, as the Navigator does: the view on screen stays.
 pub(crate) fn jump_to_scene(app: &mut ScriptApp, index: usize) {
-    app.run("scene.goto", json!({"index": index}));
-    crate::split::show_page(app);
+    crate::focus::select_scene(app, index, crate::focus::Reveal::None);
 }
 
 /// The views around the page area, then the page area in what is left.

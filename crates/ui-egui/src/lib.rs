@@ -19,6 +19,7 @@ mod chrome;
 pub mod collab_ui;
 pub mod control;
 pub mod drafts;
+pub mod focus;
 pub mod fountain_dialogs;
 mod fuzzy;
 pub mod i18n;
@@ -30,6 +31,7 @@ pub mod persist;
 pub mod printing;
 pub mod production;
 pub mod project_ui;
+pub mod reorder;
 mod reports;
 pub mod save_report;
 pub mod scene_sheet;
@@ -177,8 +179,10 @@ pub struct ScriptApp {
     pub inspector: bool,
     /// Which inspector tab: 0 scene, 1 character, 2 notes, 3 AI.
     pub inspector_tab: usize,
-    /// The Inspector's synopsis being typed: (scene, text). One `scene.setSummary` runs when editing ends.
-    pub(crate) summary_draft: Option<(usize, String)>,
+    /// What the Navigator's search box holds; it narrows the Scenes tab and switches its drag off.
+    pub nav_search: String,
+    /// The Inspector's synopsis being typed: (scene id, text). One `scene.setSummary` runs when editing ends.
+    pub(crate) summary_draft: Option<(String, String)>,
     /// Bible or Rehearsal: a placeholder screen replaces the views until another view is chosen.
     pub placeholder: Option<shell::Mode>,
     /// Split screen: the second pane and which pane has focus.
@@ -320,6 +324,7 @@ impl ScriptApp {
             nav_tab: 0,
             inspector: true,
             inspector_tab: 0,
+            nav_search: String::new(),
             summary_draft: None,
             placeholder: None,
             split: split::Split::default(),
@@ -657,7 +662,9 @@ impl ScriptApp {
 
     /// Write the synopsis being typed in the Inspector into the script, as one undo step.
     pub(crate) fn flush_summary_draft(&mut self) {
-        if let Some((index, summary)) = self.summary_draft.take() {
+        if let Some((scene, summary)) = self.summary_draft.take()
+            && let Some(index) = focus::index_of(self, &scene)
+        {
             let _ = self.execute("scene.setSummary", json!({"index": index, "summary": summary}));
         }
     }

@@ -890,5 +890,9 @@
   "this version cannot attach that kind of media": "cette version ne sait pas joindre ce type de média",
   "Comments or notes moved in the file: {n}": "Commentaires ou notes déplacés dans le fichier : {n}",
   "Move Scene Up": "Monter la scène",
-  "Move Scene Down": "Descendre la scène"
+  "Move Scene Down": "Descendre la scène",
+  "No scene matches this search.": "Aucune scène ne correspond à cette recherche.",
+  "Clear the search to rearrange scenes.": "Videz la recherche pour réorganiser les scènes.",
+  "The scene is no longer where you picked it up: nothing was moved.": "La scène n’est plus là où vous l’avez prise : rien n’a été déplacé.",
+  "Identities and notes are kept": "Identités et notes conservées"
 }

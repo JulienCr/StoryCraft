@@ -2,7 +2,6 @@
 
 use egui::{Align, Align2, FontId, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use scriptcraft_engine::theatre_views::TheatreViews;
-use serde_json::json;
 
 use super::{abbreviation, jump_to_scene, role_color, scene_tag};
 use crate::ScriptApp;
@@ -143,10 +142,7 @@ pub(super) fn panel(app: &mut ScriptApp, ui: &mut Ui, v: &TheatreViews) {
     app.theatre_ui.followed = cur;
     match go {
         Some(Go::Scene(i)) => jump_to_scene(app, i),
-        Some(Go::Act(n)) => {
-            app.run("structure.goto", json!({"index": n}));
-            crate::split::show_page(app);
-        }
+        Some(Go::Act(n)) => crate::focus::select_point(app, n, crate::focus::Reveal::None),
         None => {}
     }
 }

@@ -366,7 +366,7 @@ fn scene_tab(app: &mut ScriptApp, ui: &mut Ui) {
         ui.label(RichText::new(lang.text("No scenes yet. Start a paragraph with INT. or EXT.")).color(t.text_soft));
         return;
     }
-    let Some(sc) = app.session.script.scene_of(app.session.sel.focus.para).and_then(|i| scenes.get(i)) else {
+    let Some((current, sc)) = crate::focus::current_scene(app).and_then(|c| scenes.get(c.index).map(|sc| (c, sc))) else {
         ui.label(RichText::new(lang.text("The caret is not in a scene.")).color(t.text_soft));
         return;
     };
@@ -382,7 +382,7 @@ fn scene_tab(app: &mut ScriptApp, ui: &mut Ui) {
     }
     section(ui, lang.text("Synopsis"));
     let mut summary = match &app.summary_draft {
-        Some((i, draft)) if *i == sc.index => draft.clone(),
+        Some((id, draft)) if *id == current.id => draft.clone(),
         _ => sc.summary.clone(),
     };
     let edit = egui::TextEdit::multiline(&mut summary)
@@ -392,7 +392,7 @@ fn scene_tab(app: &mut ScriptApp, ui: &mut Ui) {
         .desired_rows(4);
     let field = ui.add(edit);
     if field.changed() {
-        app.summary_draft = Some((sc.index, summary));
+        app.summary_draft = Some((current.id.clone(), summary));
     }
     if field.lost_focus() {
         app.flush_summary_draft();

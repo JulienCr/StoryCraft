@@ -3,8 +3,7 @@
 //! point re-groups the scenes after it. Titles and summaries are edited in place.
 //!
 //! [`show`] draws into any `Ui`, so the view can sit in a split-screen pane as well as the
-//! main area. The navigator's structure rows come from [`nav_points`]. The rows' screen
-//! rectangles of the last frame are in egui temp data under [`rows_id`].
+//! main area. The rows' screen rectangles of the last frame are in egui temp data under [`rows_id`].
 
 use egui::{Align2, Color32, FontId, Id, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use scriptcraft_doc::{CardColor, StructureKind, StructurePoint};
@@ -48,7 +47,8 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
     let dragging: Option<usize> = ui.ctx().data(|d| d.get_temp(drag_id()));
     let pointer = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()));
     let released = ui.input(|i| i.pointer.any_released());
-    let cur_scene = app.session.script.scene_of(app.session.sel.focus.para);
+    let cur_scene = crate::focus::current_scene(app).map(|c| c.index);
+    let mut open_scene: Option<usize> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("outline-scroll").show(ui, |ui| {
         ui.add_space(14.0);
         ui.horizontal(|ui| {
@@ -222,7 +222,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
                         t.text_soft,
                     );
                     if resp.clicked() {
-                        actions.push(("scene.goto", json!({"index": index})));
+                        open_scene = Some(index);
                     }
                 }
             });
@@ -232,17 +232,11 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
     });
     // Row rectangles, for demos and tests.
     ui.ctx().data_mut(|d| d.insert_temp(rows_id(), rows.clone()));
-    // Where a drop would land: the gap nearest the pointer (0 = before the first row).
-    let gap = |q: egui::Pos2| rows.iter().position(|r| q.y < r.center().y).unwrap_or(rows.len());
     if let (Some(from), Some(q)) = (dragging, pointer) {
-        let g = gap(q);
-        let y = rows.get(g).map_or_else(|| rows.last().map_or(0.0, |r| r.bottom() + 2.0), |r| r.top() - 2.0);
-        if let Some(first) = rows.first() {
-            ui.painter().line_segment([pos2(first.left(), y), pos2(first.right(), y)], Stroke::new(2.5, t.accent));
-        }
+        let g = crate::reorder::gap_at(&rows, q.y);
+        crate::reorder::paint_line(ui.painter(), &rows, g, None, t.accent);
         if released {
-            let to = if g > from { g - 1 } else { g };
-            if to != from {
+            if let Some(to) = crate::reorder::target(from, g) {
                 actions.push(("outline.move", json!({"from": from, "to": to})));
             }
             ui.ctx().data_mut(|d| d.remove::<usize>(drag_id()));
@@ -253,9 +247,9 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
     }
     for (id, p) in actions {
         app.run(id, p);
-        if id == "scene.goto" {
-            crate::split::show_page(app);
-        }
+    }
+    if let Some(index) = open_scene {
+        crate::focus::select_scene(app, index, crate::focus::Reveal::Page);
     }
 }
 
@@ -304,34 +298,6 @@ fn point_menu(ui: &mut Ui, index: usize, sp: &StructurePoint, actions: &mut Vec<
     if ui.button(format!("Delete {}", sp.kind.label())).clicked() {
         actions.push(("structure.delete", json!({"index": index})));
         ui.close();
-    }
-}
-
-/// Navigator rows for the structure points stored before a scene (`first` is the reading-order
-/// index of the first one). Clicking one goes there.
-pub fn nav_points(app: &mut ScriptApp, ui: &mut Ui, points: &[StructurePoint], first: usize) {
-    let t = app.tokens();
-    for (k, sp) in points.iter().enumerate() {
-        let depth = (sp.kind.level() - 1) as f32;
-        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
-        let col = point_color(sp, t.accent);
-        if resp.hovered() {
-            ui.painter().rect_filled(r, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
-        }
-        let x = r.left() + 4.0 + depth * 12.0;
-        ui.painter().rect_filled(Rect::from_min_size(pos2(x, r.top() + 5.0), vec2(3.0, 12.0)), 1.5, col);
-        let size = if sp.kind == StructureKind::Act { 12.5 } else { 11.5 };
-        ui.painter().text(
-            pos2(x + 8.0, r.center().y),
-            Align2::LEFT_CENTER,
-            elide(&sp.title.to_uppercase(), ((r.right() - x - 16.0) / 7.0) as usize),
-            FontId::proportional(size),
-            if sp.kind == StructureKind::Act { t.text } else { t.text_soft },
-        );
-        if resp.clicked() {
-            app.run("structure.goto", json!({"index": first + k}));
-            crate::split::show_page(app);
-        }
     }
 }
 

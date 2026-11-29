@@ -1,7 +1,7 @@
 //! Window chrome: menu bar, toolbar, find bar, status bar, navigator, dialogs, shortcuts.
 
 use egui::{Key, Modifiers, RichText, Ui, vec2};
-use scriptcraft_doc::{Element, TitlePage};
+use scriptcraft_doc::{Element, OutlineItem, StructureKind, StructurePoint, TitlePage};
 use serde_json::json;
 
 use crate::icons::{self, Icon};
@@ -649,83 +649,14 @@ pub fn navigator(app: &mut ScriptApp, ui: &mut Ui) {
                 app.nav_tab = i;
             }
             ui.add_space(6.0);
+            if app.nav_tab == 0 && !app.session.script.scenes().is_empty() {
+                search_field(app, ui);
+                ui.add_space(4.0);
+            }
             let l = app.session.layout();
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 if app.nav_tab == 0 {
-                    let cur = app.session.script.scene_of(app.session.sel.focus.para);
-                    let scenes = app.session.script.scenes();
-                    if scenes.is_empty() {
-                        ui.label(RichText::new(lang.text("No scenes yet. Start a paragraph with INT. or EXT.")).color(t.text_soft));
-                    }
-                    // Structure points before each scene: (heading paragraph → reading-order index of its first point).
-                    let mut first_point = std::collections::HashMap::new();
-                    for (n, (slot, _)) in app.session.script.structure_points().iter().enumerate() {
-                        first_point.entry(slot.para).or_insert(n);
-                    }
-                    for sc in scenes {
-                        if let Some(&n) = first_point.get(&Some(sc.para)) {
-                            let pts = app.session.script.para(sc.para).map(|p| p.structure.clone()).unwrap_or_default();
-                            crate::outline::nav_points(app, ui, &pts, n);
-                        }
-                        let on = cur == Some(sc.index);
-                        let num = sc.number.clone().unwrap_or_else(|| (sc.index + 1).to_string());
-                        let resp = ui
-                            .scope(|ui| {
-                                let (r, resp) = ui.allocate_exact_size(
-                                    vec2(ui.available_width(), if sc.summary.is_empty() { 26.0 } else { 42.0 }),
-                                    egui::Sense::click(),
-                                );
-                                let fill = if on {
-                                    t.accent.gamma_multiply(0.16)
-                                } else if resp.hovered() {
-                                    ui.visuals().widgets.hovered.weak_bg_fill
-                                } else {
-                                    egui::Color32::TRANSPARENT
-                                };
-                                ui.painter().rect_filled(r, 5.0, fill);
-                                if let Some(c) = sc.color {
-                                    let strip = egui::Rect::from_min_size(r.min + vec2(1.0, 4.0), vec2(3.0, r.height() - 8.0));
-                                    ui.painter().rect_filled(strip, 1.5, crate::cards::card_rgb(c));
-                                }
-                                let p = ui.painter();
-                                p.text(
-                                    r.left_top() + vec2(8.0, 6.0),
-                                    egui::Align2::LEFT_TOP,
-                                    num,
-                                    egui::FontId::monospace(12.0),
-                                    if on { t.accent } else { t.text_soft },
-                                );
-                                let width = r.width() - 70.0;
-                                let head = elide(&sc.heading, (width / 6.3) as usize);
-                                p.text(r.left_top() + vec2(32.0, 6.0), egui::Align2::LEFT_TOP, head, egui::FontId::proportional(12.5), t.text);
-                                p.text(
-                                    r.right_top() + vec2(-8.0, 6.0),
-                                    egui::Align2::RIGHT_TOP,
-                                    l.page_label_of(sc.para),
-                                    egui::FontId::proportional(11.0),
-                                    t.text_soft,
-                                );
-                                if !sc.summary.is_empty() {
-                                    p.text(
-                                        r.left_top() + vec2(32.0, 23.0),
-                                        egui::Align2::LEFT_TOP,
-                                        elide(&sc.summary, (width / 5.6) as usize),
-                                        egui::FontId::proportional(11.0),
-                                        t.text_soft,
-                                    );
-                                }
-                                resp
-                            })
-                            .inner;
-                        if resp.clicked() {
-                            app.run("scene.goto", json!({"index": sc.index}));
-                            crate::split::show_page(app);
-                        }
-                    }
-                    if let Some(&n) = first_point.get(&None) {
-                        let pts = app.session.script.structure_tail.clone();
-                        crate::outline::nav_points(app, ui, &pts, n);
-                    }
+                    scenes_tab(app, ui, &l);
                 } else if app.nav_tab == 2 {
                     crate::annotations::notes_tab(app, ui);
                 } else if app.nav_tab == 3 {
@@ -751,6 +682,265 @@ pub fn navigator(app: &mut ScriptApp, ui: &mut Ui) {
             });
         });
     crate::shell::remember_width(&mut app.prefs.layout.navigator_width, panel.response.rect.width());
+}
+
+/// The search box of the Scenes tab; Esc empties it.
+fn search_field(app: &mut ScriptApp, ui: &mut Ui) {
+    let lang = app.prefs.appearance.language;
+    let hint = lang.text("Search…");
+    let field = ui.add(egui::TextEdit::singleline(&mut app.nav_search).id_salt("navigator-search").hint_text(hint).desired_width(f32::INFINITY));
+    field.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, hint));
+    if (field.has_focus() || field.lost_focus()) && ui.input(|i| i.key_pressed(Key::Escape)) {
+        app.nav_search.clear();
+    }
+}
+
+/// Whether a scene answers a search: every word of the folded `query` is in one of its `fields`
+/// (number, heading, summary, tags, cue names), compared without case or accents.
+pub(crate) fn scene_matches(query: &str, fields: &[&str]) -> bool {
+    let haystack = crate::fuzzy::fold(&fields.join("\n"));
+    query.split_whitespace().all(|word| haystack.contains(word))
+}
+
+/// One row of the Scenes tab: an outline item and how deep it is drawn.
+struct NavRow {
+    /// Place of the item in the outline: what `outline.move` calls a position.
+    position: usize,
+    item: OutlineItem,
+    depth: usize,
+}
+
+/// The rows to draw, in outline order. Without a search that is every item; with one, the scenes
+/// `keep` accepts and the acts, sequences and sections above them.
+fn nav_rows(outline: &[OutlineItem], points: &[StructurePoint], searching: bool, keep: impl Fn(usize) -> bool) -> Vec<NavRow> {
+    let (mut rows, mut pending, mut scene_depth) = (Vec::new(), Vec::<NavRow>::new(), 0);
+    for (position, &item) in outline.iter().enumerate() {
+        match item {
+            OutlineItem::Point(n) => {
+                let level = points.get(n).map_or(1, |p| p.kind.level());
+                scene_depth = level;
+                let row = NavRow { position, item, depth: level - 1 };
+                if searching {
+                    pending.retain(|r| r.depth < row.depth);
+                    pending.push(row);
+                } else {
+                    rows.push(row);
+                }
+            }
+            OutlineItem::Scene(n) => {
+                if !searching {
+                    rows.push(NavRow { position, item, depth: scene_depth });
+                } else if keep(n) {
+                    rows.append(&mut pending);
+                    rows.push(NavRow { position, item, depth: scene_depth });
+                }
+            }
+        }
+    }
+    rows
+}
+
+const NAV_INDENT: f32 = 12.0;
+
+/// The scene being dragged in the Navigator, kept in egui temp data until the pointer is released.
+#[derive(Clone)]
+struct NavDrag {
+    scene: String,
+    /// Outline position the drag started from; the engine checks `scene` is still there.
+    from: usize,
+    label: String,
+    cancelled: bool,
+}
+
+fn nav_drag_id() -> egui::Id {
+    egui::Id::new("navigator-drag")
+}
+
+/// What a click on a row selects.
+enum Select {
+    Scene(usize),
+    Point(usize),
+}
+
+/// The Scenes tab: acts, sequences and sections with their scenes under them. A scene row drags
+/// to rearrange (`outline.move`, guarded by the scene id) unless a search narrows the list.
+fn scenes_tab(app: &mut ScriptApp, ui: &mut Ui, l: &scriptcraft_layout::Layout) {
+    let (lang, t) = (app.prefs.appearance.language, app.tokens());
+    let scenes = app.session.script.scenes();
+    if scenes.is_empty() {
+        ui.label(RichText::new(lang.text("No scenes yet. Start a paragraph with INT. or EXT.")).color(t.text_soft));
+        return;
+    }
+    let cur = crate::focus::current_scene(app).map(|c| c.index);
+    let query = crate::fuzzy::fold(app.nav_search.trim());
+    let searching = !query.is_empty();
+    let outline = app.session.script.outline();
+    let points: Vec<StructurePoint> = app.session.script.structure_points().into_iter().map(|(_, p)| p.clone()).collect();
+    let cues: Vec<Vec<String>> =
+        if searching { scriptcraft_engine::reports::scenes(&app.session.script, l).into_iter().map(|r| r.characters).collect() } else { Vec::new() };
+    let rows = nav_rows(&outline, &points, searching, |n| {
+        let Some(sc) = scenes.get(n) else { return false };
+        let number = sc.number.clone().unwrap_or_else(|| (n + 1).to_string());
+        let (tags, cast) = (sc.tags.join(" "), cues.get(n).map(|c| c.join(" ")).unwrap_or_default());
+        scene_matches(&query, &[&number, &sc.heading, &sc.summary, &tags, &cast])
+    });
+    if rows.is_empty() {
+        ui.label(RichText::new(lang.text("No scene matches this search.")).color(t.text_soft));
+    }
+    let drag: Option<NavDrag> = ui.ctx().data(|d| d.get_temp(nav_drag_id())).filter(|_| !searching);
+    let list = ui.clip_rect();
+    let (mut rects, mut started, mut select) = (Vec::<(usize, egui::Rect)>::new(), None, None);
+    for row in &rows {
+        let indent = row.depth as f32 * NAV_INDENT;
+        match row.item {
+            OutlineItem::Point(n) => {
+                let Some(sp) = points.get(n) else { continue };
+                let (full, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), egui::Sense::click());
+                rects.push((row.position, full));
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &sp.title));
+                if resp.hovered() {
+                    ui.painter().rect_filled(full, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
+                }
+                let (x, act) = (full.left() + 4.0 + indent, sp.kind == StructureKind::Act);
+                let tick = egui::Rect::from_min_size(egui::pos2(x, full.top() + 5.0), vec2(3.0, 12.0));
+                ui.painter().rect_filled(tick, 1.5, crate::outline::point_color(sp, t.accent));
+                ui.painter().text(
+                    egui::pos2(x + 8.0, full.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    elide(&sp.title.to_uppercase(), ((full.right() - x - 16.0) / 7.0) as usize),
+                    egui::FontId::proportional(if act { 12.5 } else { 11.5 }),
+                    if act { t.text } else { t.text_soft },
+                );
+                if resp.clicked() {
+                    select = Some(Select::Point(n));
+                }
+            }
+            OutlineItem::Scene(n) => {
+                let Some(sc) = scenes.get(n) else { continue };
+                let on = cur == Some(n);
+                let sense = if searching { egui::Sense::click() } else { egui::Sense::click_and_drag() };
+                let height = if sc.summary.is_empty() { 26.0 } else { 42.0 };
+                let (full, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), sense);
+                rects.push((row.position, full));
+                let r = egui::Rect::from_min_max(full.min + vec2(indent, 0.0), full.max);
+                let num = sc.number.clone().unwrap_or_else(|| (n + 1).to_string());
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, format!("{num} {}", sc.heading)));
+                if searching {
+                    resp.clone().on_hover_text(lang.text("Clear the search to rearrange scenes."));
+                } else if resp.drag_started()
+                    && let Some(id) = app.session.scene_id_of(sc.para)
+                {
+                    started = Some(NavDrag { scene: id.to_string(), from: row.position, label: format!("{num}  {}", sc.heading), cancelled: false });
+                }
+                let faded = drag.as_ref().is_some_and(|d| !d.cancelled && d.from == row.position);
+                let fill = if faded {
+                    t.card.gamma_multiply(0.5)
+                } else if on {
+                    t.accent.gamma_multiply(0.16)
+                } else if resp.hovered() {
+                    ui.visuals().widgets.hovered.weak_bg_fill
+                } else {
+                    egui::Color32::TRANSPARENT
+                };
+                ui.painter().rect_filled(r, 5.0, fill);
+                if let Some(c) = sc.color {
+                    let strip = egui::Rect::from_min_size(r.min + vec2(1.0, 4.0), vec2(3.0, r.height() - 8.0));
+                    ui.painter().rect_filled(strip, 1.5, crate::cards::card_rgb(c));
+                }
+                let p = ui.painter();
+                p.text(
+                    r.left_top() + vec2(8.0, 6.0),
+                    egui::Align2::LEFT_TOP,
+                    num,
+                    egui::FontId::monospace(12.0),
+                    if on { t.accent } else { t.text_soft },
+                );
+                let width = r.width() - 70.0;
+                let head = elide(&sc.heading, (width / 6.3) as usize);
+                p.text(r.left_top() + vec2(32.0, 6.0), egui::Align2::LEFT_TOP, head, egui::FontId::proportional(12.5), t.text);
+                p.text(
+                    r.right_top() + vec2(-8.0, 6.0),
+                    egui::Align2::RIGHT_TOP,
+                    l.page_label_of(sc.para),
+                    egui::FontId::proportional(11.0),
+                    t.text_soft,
+                );
+                if !sc.summary.is_empty() {
+                    let summary = elide(&sc.summary, (width / 5.6) as usize);
+                    p.text(r.left_top() + vec2(32.0, 23.0), egui::Align2::LEFT_TOP, summary, egui::FontId::proportional(11.0), t.text_soft);
+                }
+                if resp.clicked() {
+                    select = Some(Select::Scene(n));
+                }
+            }
+        }
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(crate::reorder::navigator_rows_id(), rects.clone()));
+    if let Some(d) = started.or(drag) {
+        drive_drag(app, ui, d, &rects, &rows, list);
+    }
+    match select {
+        Some(Select::Scene(n)) => crate::focus::select_scene(app, n, crate::focus::Reveal::None),
+        Some(Select::Point(n)) => crate::focus::select_point(app, n, crate::focus::Reveal::None),
+        None => {}
+    }
+}
+
+/// One frame of a Navigator drag: the insertion line under the pointer, the ghost, the scroll near
+/// the edges, and on release the guarded `outline.move`. Esc or a release outside the list cancels.
+fn drive_drag(app: &mut ScriptApp, ui: &mut Ui, mut d: NavDrag, rects: &[(usize, egui::Rect)], rows: &[NavRow], list: egui::Rect) {
+    let (lang, t) = (app.prefs.appearance.language, app.tokens());
+    let pointer = ui.input(|i| i.pointer.latest_pos());
+    d.cancelled |= ui.input(|i| i.key_pressed(Key::Escape));
+    let (released, down) = ui.input(|i| (i.pointer.any_released(), i.pointer.any_down()));
+    if !d.cancelled
+        && let Some(q) = pointer
+    {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        paint_ghost(ui, &t, lang, &d.label, q);
+        let scroll = crate::reorder::edge_scroll(list, q);
+        if scroll != 0.0 {
+            ui.scroll_with_delta(vec2(0.0, scroll));
+            ui.ctx().request_repaint();
+        }
+        if list.contains(q) {
+            let spans: Vec<egui::Rect> = rects.iter().map(|(_, r)| *r).collect();
+            let gap = crate::reorder::gap_at(&spans, q.y);
+            let left = spans.first().map(|r| r.left() + 4.0 + landing_depth(rows, d.from, gap) as f32 * NAV_INDENT);
+            crate::reorder::paint_line(ui.painter(), &spans, gap, left, t.accent);
+            if released && let Some(to) = crate::reorder::target(d.from, gap) {
+                let params = json!({"from": d.from, "to": to, "scene": d.scene});
+                if app.execute("outline.move", params).is_err() {
+                    app.set_status(lang.text("The scene is no longer where you picked it up: nothing was moved."));
+                }
+            }
+        }
+    }
+    if released || !down {
+        ui.ctx().data_mut(|data| data.remove::<NavDrag>(nav_drag_id()));
+    } else {
+        ui.ctx().data_mut(|data| data.insert_temp(nav_drag_id(), d));
+    }
+}
+
+/// How deep a scene dropped in `gap` would sit: as deep as the item above the gap (not counting the one being dragged).
+fn landing_depth(rows: &[NavRow], from: usize, gap: usize) -> usize {
+    let above = rows.iter().take(gap).rfind(|r| r.position != from);
+    above.map_or(0, |r| if matches!(r.item, OutlineItem::Point(_)) { r.depth + 1 } else { r.depth })
+}
+
+/// A small card that follows the pointer while a scene is dragged.
+fn paint_ghost(ui: &Ui, t: &crate::theme::Tokens, lang: crate::i18n::Language, label: &str, pointer: egui::Pos2) {
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("navigator-ghost")));
+    let title = painter.layout_no_wrap(elide(label, 34), egui::FontId::proportional(12.5), t.text);
+    let note = painter.layout_no_wrap(lang.text("Identities and notes are kept").to_string(), egui::FontId::proportional(10.5), t.text_soft);
+    let size = vec2(title.size().x.max(note.size().x) + 16.0, title.size().y + note.size().y + 12.0);
+    let card = egui::Rect::from_min_size(pointer + vec2(14.0, 10.0), size);
+    painter.rect_filled(card.translate(vec2(1.0, 2.0)), 6.0, egui::Color32::from_black_alpha(40));
+    painter.rect_filled(card, 6.0, t.card);
+    painter.rect_stroke(card, 6.0, egui::Stroke::new(1.5, t.accent), egui::StrokeKind::Inside);
+    painter.galley(card.min + vec2(8.0, 5.0), title.clone(), t.text);
+    painter.galley(card.min + vec2(8.0, 7.0 + title.size().y), note, t.text_soft);
 }
 
 /// Cut `s` to `n` characters with an ellipsis.
@@ -1068,5 +1258,51 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
                 });
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use scriptcraft_doc::{
+        OutlineItem::{Point, Scene},
+        StructureKind, StructurePoint,
+    };
+
+    use super::{nav_rows, scene_matches};
+    use crate::fuzzy::fold;
+
+    fn act() -> StructurePoint {
+        StructurePoint::new(StructureKind::Act, "Act", "", None)
+    }
+
+    fn sequence() -> StructurePoint {
+        StructurePoint::new(StructureKind::Sequence, "Sequence", "", None)
+    }
+
+    #[test]
+    fn a_search_word_may_sit_in_any_field_in_any_case_and_accent() {
+        let fields = ["12A", "INT. CAVE - ÉTÉ", "Le héros descend", "flashback", "LA COMTESSE ARMAND"];
+        for (query, found) in [("ete", true), ("ÉTÉ", true), ("heros descend", true), ("comtesse", true), ("12a", true), ("flash", true)] {
+            assert_eq!(scene_matches(&fold(query), &fields), found, "{query}");
+        }
+        assert!(!scene_matches(&fold("jardin"), &fields));
+        assert!(!scene_matches(&fold("cave jardin"), &fields), "every word must be found");
+        assert!(scene_matches("", &fields), "no word is no filter");
+    }
+
+    #[test]
+    fn a_search_keeps_the_acts_and_sequences_above_the_scenes_it_found() {
+        // Act, scene 0, sequence, scene 1, act, scene 2.
+        let outline = [Point(0), Scene(0), Point(1), Scene(1), Point(2), Scene(2)];
+        let points = [act(), sequence(), act()];
+        let positions = |keep: &[usize]| -> Vec<(usize, usize)> {
+            nav_rows(&outline, &points, true, |n| keep.contains(&n)).iter().map(|r| (r.position, r.depth)).collect()
+        };
+        assert_eq!(positions(&[1]), [(0, 0), (2, 1), (3, 2)], "act, sequence, scene 1: scene 0 is left out");
+        assert_eq!(positions(&[2]), [(4, 0), (5, 1)], "only the second act");
+        assert_eq!(positions(&[0, 2]), [(0, 0), (1, 1), (4, 0), (5, 1)]);
+        assert_eq!(positions(&[]), []);
+        let all: Vec<usize> = nav_rows(&outline, &points, false, |_| false).iter().map(|r| r.position).collect();
+        assert_eq!(all, [0, 1, 2, 3, 4, 5], "without a search every item is a row");
     }
 }

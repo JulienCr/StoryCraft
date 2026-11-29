@@ -533,8 +533,7 @@ fn row(app: &mut ScriptApp, ui: &mut Ui, t: &Tokens, kind: EntryKind, id: &str, 
                     match goto {
                         Some(index) => {
                             if ui.link(&src).clicked() {
-                                app.run("scene.goto", json!({"index": index}));
-                                crate::split::show_page(app);
+                                crate::focus::select_scene(app, index, crate::focus::Reveal::Page);
                             }
                         }
                         None => {
