@@ -211,12 +211,12 @@ pub struct ScriptApp {
     pub collab: collab_ui::CollabDialog,
     /// Track Changes and Compare Drafts windows.
     pub drafts: drafts::DraftsUi,
-    /// The index card being dragged.
-    pub card_drag: Option<usize>,
+    /// What the Plan board's filter holds; a narrowed board does not rearrange.
+    pub board_filter: cards::Filter,
     /// Screen rectangles of the index cards last drawn (for demos and agents).
     pub card_rects: Vec<egui::Rect>,
-    /// The tags field of an index card's menu: (scene, text).
-    pub tag_edit: Option<(usize, String)>,
+    /// The tags field of an index card's menu: (scene id, text).
+    pub tag_edit: Option<(String, String)>,
     pub about: bool,
     /// Native file dialogs are allowed (off in tests and headless screenshots).
     pub dialogs: bool,
@@ -342,7 +342,7 @@ impl ScriptApp {
             production: production::Dialogs::default(),
             collab: collab_ui::CollabDialog::default(),
             drafts: drafts::DraftsUi::default(),
-            card_drag: None,
+            board_filter: cards::Filter::default(),
             card_rects: Vec::new(),
             tag_edit: None,
             about: false,

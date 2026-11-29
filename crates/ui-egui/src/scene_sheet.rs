@@ -137,6 +137,18 @@ mod native {
         Some(sheet.objective.trim().to_string()).filter(|o| !o.is_empty())
     }
 
+    /// The status of the scene whose heading is paragraph `para`, as stored, for the cards.
+    pub fn status_of(app: &ScriptApp, para: usize) -> Option<String> {
+        app.scene_sheet.sheets.get(&scene_of(app, para)?)?.status_text()
+    }
+
+    /// The names of the characters the author added by hand to the scene at paragraph `para`.
+    pub fn extra_cast_names(app: &ScriptApp, para: usize) -> Vec<String> {
+        let (Some(scene), Some(bible)) = (scene_of(app, para), loaded(app)) else { return Vec::new() };
+        let Some(sheet) = app.scene_sheet.sheets.get(&scene) else { return Vec::new() };
+        sheet.extra_characters.iter().filter_map(|id| bible.character(id).map(|c| c.name.clone())).collect()
+    }
+
     /// Write the field being typed in as one `scene.setSheet`.
     pub fn flush(app: &mut ScriptApp) {
         if let Some(draft) = app.scene_sheet.draft.take() {
@@ -250,10 +262,34 @@ mod native {
         refused_notice(app, ui);
         let Some(scene) = scene_of(app, para) else { return };
         let sheet = app.scene_sheet.sheets.get(&scene).cloned().unwrap_or_default();
+        status_field(app, ui, &scene, &sheet);
         for field in Field::ALL {
             text_field(app, ui, &scene, field, &field.value(&sheet));
         }
         characters(app, ui, index, &scene, &sheet);
+    }
+
+    /// The status of the scene: one of the four writing states or none, one undo step per change.
+    fn status_field(app: &mut ScriptApp, ui: &mut Ui, scene: &str, sheet: &SceneSheet) {
+        let lang = app.prefs.appearance.language;
+        crate::shell::section(ui, lang.text("Status"));
+        let status = sheet.status_text();
+        let stored = status.as_deref();
+        let shown = stored.map_or_else(|| lang.text("No status").to_string(), |id| crate::cards::status_label(lang, id));
+        let mut chosen: Option<Option<&str>> = None;
+        egui::ComboBox::from_id_salt(("scene-status", scene)).selected_text(shown).show_ui(ui, |ui| {
+            if ui.selectable_label(stored.is_none(), lang.text("No status")).clicked() {
+                chosen = Some(None);
+            }
+            for (id, label) in crate::cards::STATUSES {
+                if ui.selectable_label(stored == Some(id), lang.text(label)).clicked() {
+                    chosen = Some(Some(id));
+                }
+            }
+        });
+        if let Some(next) = chosen.filter(|next| *next != stored) {
+            app.run("scene.setSheet", json!({"scene": scene, "status": next}));
+        }
     }
 
     /// One character of the scene's cast.
@@ -283,10 +319,6 @@ mod native {
         chips
     }
 
-    fn chip_button(t: &Tokens, name: &str) -> Button<'static> {
-        Button::new(RichText::new(name.to_string()).size(12.0)).fill(t.accent.gamma_multiply(if t.dark { 0.25 } else { 0.12 })).corner_radius(10.0)
-    }
-
     fn characters(app: &mut ScriptApp, ui: &mut Ui, index: usize, scene: &str, sheet: &SceneSheet) {
         let (t, lang) = (app.tokens(), app.prefs.appearance.language);
         crate::shell::section(ui, lang.text("Characters present"));
@@ -299,13 +331,13 @@ mod native {
         let mut open: Option<String> = None;
         let mut removed: Option<String> = None;
         let mut added: Option<String> = None;
-        ui.horizontal_wrapped(|ui| {
+        crate::cards::chip_row(ui, |ui| {
             for chip in &chips {
                 match &chip.id {
                     Some(id) => {
                         let hint = if chip.by_hand { "Added by hand" } else { "From the cues of this scene" };
                         let label = lang.format("Open the sheet of {name}", &[("name", chip.name.clone())]);
-                        let response = ui.add(chip_button(&t, &chip.name));
+                        let response = ui.add(crate::cards::chip(&t, &chip.name));
                         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
                         if response.on_hover_text(format!("{} · {}", lang.text(hint), lang.text("Open in the Bible"))).clicked() {
                             open = Some(id.clone());
@@ -332,7 +364,6 @@ mod native {
                 .collect();
             free.sort();
             ui.add_enabled_ui(!free.is_empty(), |ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 ui.menu_button(lang.text("+ Add"), |ui| {
                     for (name, id) in &free {
                         if ui.button(name).clicked() {
@@ -449,6 +480,12 @@ mod web {
     }
     pub fn objective_of(_app: &ScriptApp, _para: usize) -> Option<String> {
         None
+    }
+    pub fn status_of(_app: &ScriptApp, _para: usize) -> Option<String> {
+        None
+    }
+    pub fn extra_cast_names(_app: &ScriptApp, _para: usize) -> Vec<String> {
+        Vec::new()
     }
     pub fn fields(_app: &mut ScriptApp, _ui: &mut Ui, _index: usize, _para: usize) {}
     pub fn bible_links(_app: &mut ScriptApp, _ui: &mut Ui, _para: usize) {}

@@ -347,13 +347,9 @@ pub(crate) fn section(ui: &mut Ui, text: &str) {
 }
 
 fn chips(ui: &mut Ui, t: &Tokens, items: &[String]) {
-    ui.horizontal_wrapped(|ui| {
+    crate::cards::chip_row(ui, |ui| {
         for item in items {
-            egui::Frame::NONE
-                .fill(t.accent.gamma_multiply(if t.dark { 0.2 } else { 0.12 }))
-                .corner_radius(10.0)
-                .inner_margin(egui::Margin::symmetric(8, 2))
-                .show(ui, |ui| ui.label(RichText::new(item).size(12.0)));
+            ui.add(crate::cards::chip(t, item).sense(egui::Sense::hover()));
         }
     });
 }
