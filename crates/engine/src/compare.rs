@@ -387,9 +387,20 @@ fn group_by_scene(rep: &mut Report, new: &Script, stand: &dyn Fn(&Diff) -> usize
             }
         }
     }
-    let is_heading = |i: usize| new.paras.get(i).is_some_and(|p| p.element == Element::SceneHeading);
-    let heading_at = |p: usize| (0..=p.min(new.paras.len().saturating_sub(1))).rev().find(|&i| is_heading(i));
-    let touched: HashSet<usize> = rep.diffs.iter().filter_map(|d| heading_at(stand(d))).collect();
+    let mut last = None;
+    let heading_at: Vec<Option<usize>> = new
+        .paras
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            if p.element == Element::SceneHeading {
+                last = Some(i);
+            }
+            last
+        })
+        .collect();
+    let at = |p: usize| heading_at.get(p.min(new.paras.len().saturating_sub(1))).copied().flatten();
+    let touched: HashSet<usize> = rep.diffs.iter().filter_map(|d| at(stand(d))).collect();
     let scenes = new.paras.iter().filter(|p| p.element == Element::SceneHeading).count();
     rep.unchanged_scenes = scenes.saturating_sub(touched.len());
 }
@@ -621,6 +632,18 @@ mod tests {
         let r = compare(&old, &new);
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
         assert_eq!((r.changed, r.added, r.removed), (3000, 1, 0));
+    }
+
+    #[test]
+    fn many_added_paragraphs_without_a_scene_heading_are_grouped_in_linear_time() {
+        let old = s(&[(Element::Action, "the only paragraph")]);
+        let mut paras = vec![Para::new(Element::Action, "the only paragraph")];
+        paras.extend((0..100_000).map(|i| Para::new(Element::Action, format!("added line number {i}"))));
+        let new = Script::from_paras(paras).unwrap_or_default();
+        let started = std::time::Instant::now();
+        let r = compare(&old, &new);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "took {:?}", started.elapsed());
+        assert_eq!(r.added, 100_000);
     }
 
     #[test]

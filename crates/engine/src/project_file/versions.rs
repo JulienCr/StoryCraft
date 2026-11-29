@@ -167,7 +167,7 @@ pub(crate) fn compare(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// `version.save`: keep the saved text of the document as a named, pinned version. A draft with
-/// unsaved changes is saved first, through the ordinary save and its questions.
+/// unsaved changes is saved first, through the ordinary save, with the answers it was given.
 pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
     let link = link(s)?;
     let label = match v.get("label") {
@@ -176,7 +176,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
         Some(_) => return Err(CmdError::Params("`label` is a non-empty string".into())),
     };
     if s.dirty || !link.pending_patches().is_empty() {
-        super::save(s, &json!({}))?;
+        super::save(s, v)?;
     }
     let (doc, revision, path) = (link.doc_id(), link.revision(), link.script_path());
     let made = link

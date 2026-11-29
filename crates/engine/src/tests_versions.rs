@@ -263,3 +263,15 @@ fn a_stored_text_is_read_in_the_encoding_of_its_file() {
         "UTF-8 first"
     );
 }
+
+#[test]
+fn a_named_version_forwards_the_answer_to_the_save_it_needs() {
+    let d = dir();
+    let (mut s, _) = project(d.path());
+    run(&mut s, "track.toggle", json!({"on": true}));
+    type_at(&mut s, 1, " Steam rises.");
+    assert!(s.run("version.save", &json!({"label": "Kept"})).is_err(), "the save asks before dropping the tracked changes");
+    let made = run(&mut s, "version.save", json!({"label": "Kept", "allowNative": true}));
+    assert_eq!(made["version"]["label"], "Kept");
+    assert!(!s.dirty);
+}
