@@ -11,3 +11,4 @@
 == unclosed-region: semantic_equal=true
 == title-only: semantic_equal=true
 == verse-fr: semantic_equal=true
+== series-fr: semantic_equal=true

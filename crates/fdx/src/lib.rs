@@ -543,8 +543,9 @@ pub fn parse_noted(src: &str) -> Result<(Script, Report), FdxError> {
                             _ => None,
                         },
                     };
-                    if let Some(c) = c {
-                        push_text(o, &c);
+                    match c {
+                        Some(c) => push_text(o, &c),
+                        None => report.entities_dropped += 1,
                     }
                 }
             }

@@ -145,3 +145,236 @@ fn every_theatre_style_is_read_back_from_its_pdf() {
         assert!(acc >= 0.98, "{style:?}: {acc}");
     }
 }
+
+// ---- Import reports and the guard on saving over a foreign file (SC-017b) ----
+
+const HOSTILE_FD: &str = include_str!("../../storycraft-corpus/fixtures/hostile-fd.fdx");
+
+fn load_fdx(s: &mut Session, name: &str, xml: &str) -> Result<serde_json::Value, crate::CmdError> {
+    s.run("file.load", &json!({"name": name, "text": xml}))
+}
+
+fn items(report: &serde_json::Value) -> &Vec<serde_json::Value> {
+    report["items"].as_array().unwrap()
+}
+
+fn item<'a>(report: &'a serde_json::Value, kind: &str) -> Option<&'a serde_json::Value> {
+    items(report).iter().find(|i| i["kind"] == kind)
+}
+
+fn count(report: &serde_json::Value, kind: &str) -> u64 {
+    item(report, kind).map_or(0, |i| i["count"].as_u64().unwrap())
+}
+
+#[test]
+fn fdx_import_reports_dropped_tags_unanchored_notes_and_unknown_types() {
+    let mut s = Session::new(Script::new());
+    let v = load_fdx(&mut s, "hostile-fd.fdx", HOSTILE_FD).unwrap();
+    let r = &v["report"];
+    assert_eq!((r["direction"].as_str(), r["from"].as_str()), (Some("import"), Some("fdx")), "{v}");
+    assert_eq!(count(r, "fdxParagraphTypesMapped"), 4, "Cast List, New Act, Lyrics, Voice Over");
+    let mapped: Vec<&str> = item(r, "fdxParagraphTypesMapped").unwrap()["detail"].as_array().unwrap().iter().filter_map(|d| d.as_str()).collect();
+    assert_eq!(mapped, ["Cast List as Action (1)", "New Act as General (1)", "Lyrics as Action (1)", "Voice Over as General (1)"]);
+    assert_eq!(count(r, "fdxRunStylesIgnored"), 3, "AllCaps, SmallCaps, Strikeout");
+    assert_eq!((count(r, "fdxTagsDropped"), count(r, "fdxRevisionMarksDropped")), (1, 1));
+    assert_eq!(count(r, "fdxUnanchoredNotesDropped"), 2);
+    let notes = item(r, "fdxUnanchoredNotesDropped").unwrap()["detail"].as_array().unwrap();
+    assert_eq!(notes[0], "Note libre sur le rythme du deuxieme acte.", "the text of the note is in the report");
+    assert_eq!((count(r, "fdxWatermarkDropped"), count(r, "fdxDeletedTextDropped")), (1, 2));
+    assert_eq!(count(r, "fdxElementsIgnored"), 5, "{r}");
+    assert_eq!(item(r, "fdxSettingsIgnored").unwrap()["severity"], "info");
+    assert!(r["lost"].as_u64().unwrap() >= 12, "{r}");
+    assert!(!v["notes"].as_array().unwrap().is_empty(), "the plain sentences stay");
+    // The script itself reads as before.
+    assert_eq!(s.script.paras.len(), 13);
+}
+
+#[test]
+fn a_clean_fdx_reports_nothing() {
+    let mut s = Session::new(crate::sample::script());
+    let fdx = String::from_utf8(io::encode(&s.script, Format::Fdx).unwrap()).unwrap();
+    let v = load_fdx(&mut s, "own.fdx", &fdx).unwrap();
+    assert_eq!(items(&v["report"]).len(), 0, "{v}");
+    assert_eq!(v["report"]["lost"], 0);
+}
+
+/// How many times the element `name` opens in `xml`, by a plain scan for `<name` and a delimiter.
+fn tags(xml: &str, name: &str) -> u64 {
+    let open = format!("<{name}");
+    xml.match_indices(&open).filter(|(i, _)| xml[i + open.len()..].starts_with([' ', '>', '/', '\n'])).count() as u64
+}
+
+#[test]
+fn fdx_report_counts_equal_an_independent_element_census() {
+    let mut s = Session::new(Script::new());
+    let v = load_fdx(&mut s, "hostile-fd.fdx", HOSTILE_FD).unwrap();
+    let r = &v["report"];
+    let ignored: u64 = ["Annotation", "CustomAnnotations", "ScriptNoteDefinition", "ScriptNoteDefinitions"].iter().map(|n| tags(HOSTILE_FD, n)).sum();
+    assert_eq!(count(r, "fdxElementsIgnored"), ignored);
+    assert_eq!(count(r, "fdxWatermarkDropped"), tags(HOSTILE_FD, "Watermark"));
+    assert_eq!(count(r, "fdxDeletedTextDropped"), tags(HOSTILE_FD, "DeletedTextLocation"));
+    let settings: u64 = ["SmartType", "Macros", "SplitState", "TagData"].iter().map(|n| tags(HOSTILE_FD, n)).sum();
+    assert_eq!(count(r, "fdxSettingsIgnored"), settings);
+    assert_eq!(count(r, "fdxTagsDropped"), HOSTILE_FD.matches("TagNumber=").count() as u64);
+    assert_eq!(count(r, "fdxUnanchoredNotesDropped"), tags(HOSTILE_FD, "ScriptNote") - 1, "the anchored note is kept");
+}
+
+struct Dir(std::path::PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Dir {
+        let d = std::env::temp_dir().join(format!("sc-017b-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+    fn session(&self) -> Session {
+        let mut s = Session::new(Script::new());
+        s.pristine_dir = Some(self.0.join("pristine"));
+        s
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn pending(s: &Session) -> &crate::fountain_file::Pending {
+    s.pending.as_ref().expect("the save stopped on a pending state")
+}
+
+#[test]
+fn saving_a_final_draft_file_in_place_asks_first_and_keeps_the_original() {
+    use crate::fountain_file::Pending;
+    let d = Dir::new("guard");
+    let path = d.0.join("script.fdx");
+    std::fs::write(&path, HOSTILE_FD).unwrap();
+    let mut s = d.session();
+    let opened = s.run("file.open", &json!({"path": path.display().to_string()})).unwrap();
+    assert!(opened["report"]["lost"].as_u64().unwrap() > 0, "{opened}");
+    s.run("text.insert", &json!({"text": "x"})).unwrap();
+
+    // First save: it asks, and the file on disk is untouched.
+    let e = s.run("file.save", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("allowLossy"), "{e}");
+    assert!(matches!(pending(&s), Pending::ImportLoss { report, .. } if report.item("fdxUnanchoredNotesDropped").is_some()), "{e}");
+    assert_eq!(std::fs::read(&path).unwrap(), HOSTILE_FD.as_bytes());
+
+    // Told to go on: the original is kept byte for byte, outside the rotation.
+    let saved = s.run("file.save", &json!({"allowLossy": true})).unwrap();
+    let kept = std::path::PathBuf::from(saved["pristine"].as_str().expect("the copy is named"));
+    assert_eq!(std::fs::read(&kept).unwrap(), HOSTILE_FD.as_bytes());
+    assert!(kept.starts_with(d.0.join("pristine")));
+    let written = std::fs::read(&path).unwrap();
+    assert_ne!(written, HOSTILE_FD.as_bytes());
+    assert!(!s.dirty);
+
+    // Later saves do not ask and do not touch the copy.
+    s.run("text.insert", &json!({"text": "y"})).unwrap();
+    let again = s.run("file.save", &json!({})).unwrap();
+    assert!(again.get("pristine").is_none(), "{again}");
+    assert_ne!(std::fs::read(&path).unwrap(), written);
+    assert_eq!(std::fs::read(&kept).unwrap(), HOSTILE_FD.as_bytes());
+}
+
+#[test]
+fn a_file_scriptcraft_wrote_saves_without_a_question() {
+    let d = Dir::new("own");
+    let path = d.0.join("own.fdx");
+    let mut s = d.session();
+    s.replace_script(crate::sample::script());
+    s.run("file.saveAs", &json!({"path": path.display().to_string()})).unwrap();
+    let mut t = d.session();
+    t.run("file.open", &json!({"path": path.display().to_string()})).unwrap();
+    t.run("text.insert", &json!({"text": "x"})).unwrap();
+    let saved = t.run("file.save", &json!({})).unwrap();
+    assert!(saved.get("kept").is_none() && t.pending.is_none(), "{saved}");
+    assert!(!d.0.join("pristine").exists());
+}
+
+#[test]
+fn saving_over_a_file_that_is_not_fdx_keeps_it_first() {
+    let d = Dir::new("junk");
+    let path = d.0.join("notes.fdx");
+    std::fs::write(&path, b"not a script at all").unwrap();
+    let mut s = d.session();
+    s.replace_script(crate::sample::script());
+    let saved = s.run("file.saveAs", &json!({"path": path.display().to_string()})).unwrap();
+    let kept = std::path::PathBuf::from(saved["pristine"].as_str().unwrap());
+    assert_eq!(std::fs::read(&kept).unwrap(), b"not a script at all");
+}
+
+#[test]
+fn a_foreign_file_changed_meanwhile_is_not_overwritten_silently() {
+    let d = Dir::new("race");
+    let path = d.0.join("script.fdx");
+    std::fs::write(&path, HOSTILE_FD).unwrap();
+    let mut s = d.session();
+    s.run("file.open", &json!({"path": path.display().to_string()})).unwrap();
+    s.run("text.insert", &json!({"text": "x"})).unwrap();
+    crate::fountain_file::IN_WRITE_WINDOW.with(|h| {
+        let rewrite: Box<dyn FnOnce(&std::path::Path)> = Box::new(|p| std::fs::write(p, b"changed by another program").unwrap());
+        *h.borrow_mut() = Some(rewrite);
+    });
+    let e = s.run("file.save", &json!({"allowLossy": true})).unwrap_err().to_string();
+    assert!(e.contains("changed on disk"), "{e}");
+    assert_eq!(std::fs::read(&path).unwrap(), b"changed by another program");
+}
+
+/// Hostile FDX: every file is refused with an error, or read with a report, within 2 seconds.
+#[test]
+fn hostile_fdx_never_panics_and_is_bounded() {
+    let wrap = |inner: &str| format!("<?xml version=\"1.0\"?><FinalDraft><Content>{inner}</Content></FinalDraft>");
+    let para = "<Paragraph Type=\"Action\"><Text>x</Text></Paragraph>";
+    let bomb = format!(
+        "<?xml version=\"1.0\"?><!DOCTYPE lolz [<!ENTITY lol \"lol\"><!ENTITY lol2 \"&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;\">\
+         <!ENTITY lol3 \"&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;\">]><FinalDraft><Content>\
+         <Paragraph Type=\"Action\"><Text>&lol3;</Text></Paragraph></Content></FinalDraft>"
+    );
+    let truncated = {
+        let whole = wrap(&para.repeat(50));
+        whole[..whole.len() - 40].to_string()
+    };
+    let mut latin1 = wrap("<Paragraph Type=\"Action\"><Text>caf\u{e9}</Text></Paragraph>").into_bytes();
+    let at = latin1.windows(3).position(|w| w == [0xC3, 0xA9, b'<']).unwrap();
+    latin1.splice(at..at + 2, [0xE9]);
+    let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain(wrap(para).encode_utf16().flat_map(u16::to_le_bytes)).collect();
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        ("entity bomb", bomb.into_bytes()),
+        ("10 000 levels deep", wrap(&format!("{}x{}", "<a>".repeat(10_000), "</a>".repeat(10_000))).into_bytes()),
+        ("10 000 flat empty elements", wrap(&"<b/>".repeat(10_000)).into_bytes()),
+        ("200 000 paragraphs", wrap(&para.repeat(200_000)).into_bytes()),
+        ("200 001 paragraphs", wrap(&para.repeat(200_001)).into_bytes()),
+        ("truncated tail", truncated.into_bytes()),
+        ("5 MB attribute", wrap(&format!("<Paragraph Type=\"{}\"><Text>x</Text></Paragraph>", "A".repeat(5 << 20))).into_bytes()),
+        ("5 MB run of text", wrap(&format!("<Paragraph Type=\"Action\"><Text>{}</Text></Paragraph>", "x".repeat(5 << 20))).into_bytes()),
+        ("UTF-16", utf16),
+        ("Latin-1 bytes", latin1),
+        ("NUL bytes", wrap("<Paragraph Type=\"Action\"><Text>a\0b</Text></Paragraph>").into_bytes()),
+        ("binary", (0..4096u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect()),
+        ("empty", Vec::new()),
+        ("another root", b"<html><body/></html>".to_vec()),
+    ];
+    for (name, bytes) in cases {
+        let mut s = Session::new(Script::new());
+        let started = std::time::Instant::now();
+        let r = s.run("file.load", &json!({"name": "hostile.fdx", "data": crate::b64::encode(&bytes)}));
+        // 0.9 s measured for 200 000 paragraphs: the large cases get slow runners' margin.
+        let limit = std::time::Duration::from_secs(if name.ends_with("paragraphs") { 8 } else { 2 });
+        assert!(started.elapsed() < limit, "{name}: {:?}", started.elapsed());
+        match (name, &r) {
+            ("10 000 levels deep", Ok(v)) => assert!(count(&v["report"], "fdxNestingIgnored") > 0, "{name}: {}", v["report"]),
+            ("10 000 flat empty elements", Ok(v)) => assert_eq!(count(&v["report"], "fdxElementsIgnored"), 10_000, "{name}: {}", v["report"]),
+            ("entity bomb", Ok(v)) => {
+                assert!(count(&v["report"], "fdxEntitiesDropped") > 0, "{name}: {}", v["report"]);
+                assert!(s.script.paras.iter().all(|p| p.text.len() < 100), "{name}: the entity was expanded");
+            }
+            ("Latin-1 bytes", Ok(v)) => assert_eq!(count(&v["report"], "fdxEncodingGuessed"), 1, "{name}: {}", v["report"]),
+            ("UTF-16" | "truncated tail" | "200 001 paragraphs" | "empty" | "another root" | "binary", Ok(_)) => panic!("{name} was read"),
+            (_, Ok(v)) => assert!(v["report"]["items"].is_array(), "{name}: read with no report"),
+            (_, Err(e)) => assert!(!e.to_string().is_empty(), "{name}: refused with no reason"),
+        }
+    }
+}

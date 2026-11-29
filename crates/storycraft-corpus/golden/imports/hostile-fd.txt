@@ -1,0 +1,9 @@
+approximated: 4 paragraphs of a Final Draft type ScriptCraft has no element for, read as another element (Cast List as Action (1); New Act as General (1); Lyrics as Action (1); Voice Over as General (1))
+approximated: 3 text runs carry a style ScriptCraft does not keep (strike-through, small capitals...); the text is kept (AllCaps x1; SmallCaps x1; Strikeout x1)
+lost: 1 tagged text run lost the production tag; the text is kept
+lost: 1 revision mark not kept: the file defines no revision set
+lost: 2 script notes on no paragraph not kept: a ScriptCraft note sits on a place in the text (Note libre sur le rythme du deuxieme acte.; Autre note libre, sans auteur.)
+lost: 1 watermark not kept
+lost: 2 deleted-text marks not kept
+lost: 5 elements of the file that ScriptCraft does not read, not kept (Annotation x2; CustomAnnotations x1; ScriptNoteDefinition x1; ScriptNoteDefinitions x1)
+info: 4 Final Draft settings blocks not read (Macros x1; SmartType x1; SplitState x1; TagData x1)

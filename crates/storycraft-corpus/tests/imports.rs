@@ -37,3 +37,43 @@ fn every_theatre_style_round_trips_through_pdf() {
         }
     }
 }
+
+/// What a read of `xml` reports, one line per item, the way a terminal shows them.
+fn report_lines(xml: &str) -> String {
+    let mut s = scriptcraft_engine::Session::new(Script::new());
+    let v = s.run("file.load", &serde_json::json!({"name": "hostile-fd.fdx", "text": xml})).unwrap();
+    let mut out = String::new();
+    for i in v["report"]["items"].as_array().unwrap() {
+        let detail = i["detail"].as_array().map(|d| d.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join("; ")).unwrap_or_default();
+        out.push_str(&format!(
+            "{}: {}{}\n",
+            i["severity"].as_str().unwrap(),
+            i["text"].as_str().unwrap(),
+            if detail.is_empty() { String::new() } else { format!(" ({detail})") }
+        ));
+    }
+    out
+}
+
+#[test]
+fn a_foreign_final_draft_file_reports_what_it_could_not_keep() {
+    storycraft_corpus::golden::check("imports/hostile-fd.txt", &report_lines(storycraft_corpus::HOSTILE_FDX));
+}
+
+#[test]
+fn every_fdx_scriptcraft_writes_reads_back_with_nothing_to_report() {
+    for (name, src) in FOUNTAIN_FIXTURES {
+        let film = scriptcraft_fountain::parse(src);
+        let mut variants = vec![("film".to_string(), film.clone())];
+        for style in TheatreStyle::ALL {
+            let mut s = film.clone();
+            s.settings = Settings::for_theatre(style);
+            variants.push((format!("{style:?}"), s));
+        }
+        for (variant, s) in variants {
+            let xml = scriptcraft_fdx::write(&s);
+            let (_, report) = scriptcraft_fdx::parse_noted(&xml).unwrap();
+            assert!(report.is_clean() && report.skipped.is_empty() && report.settings.is_empty(), "{name} {variant}: {report:?}");
+        }
+    }
+}

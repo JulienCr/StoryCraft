@@ -102,6 +102,9 @@ pub struct Report {
     pub unanchored_notes: Vec<String>,
     /// Elements nested deeper than the parser follows (they are ignored).
     pub too_deep: usize,
+    /// References in text to entities other than the five of XML and character references
+    /// (never expanded, so a declared entity cannot grow the text): they read as nothing.
+    pub entities_dropped: usize,
     /// Every element name met, with how many times.
     pub elements: BTreeMap<String, usize>,
     /// Names of Final Draft settings blocks, which are not read.
@@ -132,6 +135,7 @@ impl Report {
             && self.revision_marks_dropped == 0
             && self.unanchored_total == 0
             && self.too_deep == 0
+            && self.entities_dropped == 0
             && self.skipped.is_empty()
     }
 

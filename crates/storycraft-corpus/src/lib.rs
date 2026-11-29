@@ -20,10 +20,14 @@ pub const FOUNTAIN_FIXTURES: &[(&str, &str)] = &[
     ("unclosed-region", include_str!("../fixtures/unclosed-region.fountain")),
     ("title-only", include_str!("../fixtures/title-only.fountain")),
     ("verse-fr", include_str!("../fixtures/verse-fr.fountain")),
+    ("series-fr", include_str!("../fixtures/series-fr.fountain")),
 ];
 
 /// FDX fixtures: name and content.
 pub const FDX_FIXTURES: &[(&str, &str)] = &[("film-en", include_str!("../fixtures/film-en.fdx"))];
+
+/// A hand-made Final Draft file with the constructs ScriptCraft does not keep (SC-017b).
+pub const HOSTILE_FDX: &str = include_str!("../fixtures/hostile-fd.fdx");
 
 /// Prefix `src` with a UTF-8 byte order mark.
 pub fn with_bom(src: &str) -> String {

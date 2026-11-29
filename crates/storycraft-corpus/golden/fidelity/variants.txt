@@ -50,3 +50,7 @@
 == verse-fr bom: semantic_same=true written_same=true
 == verse-fr crlf+bom: semantic_same=true written_same=true
 == verse-fr no-final-newline: semantic_same=true written_same=true
+== series-fr crlf: semantic_same=true written_same=true
+== series-fr bom: semantic_same=true written_same=true
+== series-fr crlf+bom: semantic_same=true written_same=true
+== series-fr no-final-newline: semantic_same=true written_same=true

@@ -22,3 +22,6 @@ lost: 1 unknown title page key not in the output [no] (Revision)
 lost: 1 unknown title page key not in the output [no] (Revision)
 == verse-fr (lost 0)
 info: 3 speeches with line breaks written as one literal line feed; Final Draft's form is unconfirmed
+== series-fr (lost 1)
+info: 1 text note carried as script notes
+lost: 1 boneyard (comments between /* and */) not in the output [no]

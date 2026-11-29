@@ -80,6 +80,13 @@ Ouvrir une PR GitHub vers `main`, vérifier CI, licences et changements de compo
 - Conserver les noms `scriptcraft-*` tant que la synchronisation amont est plus utile que le rebranding interne.
 - Ne pas rebaser ou écraser l'historique d'import sans raison majeure ; éviter les `push --force` sur branches partagées.
 
+## 3 bis. Écarts locaux dans le code amont
+
+Ajouts **purement additifs**, à rejouer si un merge amont les écrase (chacun est couvert par un test) :
+
+- `crates/fdx` : `parse_noted` et `report.rs` (SC-017b). `parse` reste la même lecture, rapport écarté (test `parse_is_the_same_read_with_the_report_dropped` et relecture figée d'un fichier étranger). Crochets dans `lib.rs` : recensement des éléments, styles de runs ignorés, types de paragraphes, notes non ancrées, entités, profondeur.
+- `crates/import` : notes typées (`Note`, `Level`, `Imported::items`) en plus des phrases ; lecture PDF des dispositions de théâtre `inline` et `stacked` (`pdf/theatre.rs`, issue #97).
+
 ## 4. Automatisation de veille éventuelle
 
 Une tâche planifiée future peut **comparer les SHAs et ouvrir une issue/PR d'audit**, mais ne doit pas merger automatiquement un upstream non revu. Les changements d'actions GitHub et d'outils agent sont particulièrement sensibles.

@@ -143,7 +143,13 @@ fn convert(a: &[String]) -> Result<(), String> {
     let (Some(input), Some(output)) = (a.first(), a.get(1)) else { return Err(format!("convert needs <in> <out>\n\n{USAGE}")) };
     let mut s = Session::new(scriptcraft_doc::Script::new());
     let flags = fountain_flags(a);
-    exec(&mut s, "file.open", with_flags(json!({"path": input}), &flags))?;
+    let opened = exec(&mut s, "file.open", with_flags(json!({"path": input}), &flags))?;
+    let read_lost = opened["report"]["lost"].as_u64().unwrap_or(0);
+    if opened["report"]["items"].as_array().is_some_and(|i| !i.is_empty()) {
+        eprintln!("reading {input}:");
+        print_report(&opened["report"]);
+        eprintln!("writing {output}:");
+    }
     let ext = std::path::Path::new(output).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let id = match ext.as_str() {
         "pdf" => "file.exportPdf",
@@ -156,7 +162,7 @@ fn convert(a: &[String]) -> Result<(), String> {
     } else {
         if a.iter().any(|x| x == "--strict") {
             let dry = exec(&mut s, id, json!({"path": output, "dryRun": true}))?;
-            if dry["report"]["lost"].as_u64().unwrap_or(0) > 0 {
+            if read_lost + dry["report"]["lost"].as_u64().unwrap_or(0) > 0 {
                 print_report(&dry["report"]);
                 return Err(format!("{output} was not written: the conversion would lose content (--strict)"));
             }

@@ -162,3 +162,12 @@ fn a_hostile_census_stays_bounded() {
     assert!(r.skipped.len() <= 257 && r.elements.len() <= 257, "{} {}", r.skipped.len(), r.elements.len());
     assert_eq!(r.skipped.values().sum::<usize>(), 3000);
 }
+
+#[test]
+fn an_entity_other_than_xmls_own_reads_as_nothing_and_is_counted() {
+    let xml = "<!DOCTYPE d [<!ENTITY e \"boom\">]><FinalDraft><Content><Paragraph Type=\"Action\"><Text>a&amp;b&e;c&#65;&nbsp;</Text></Paragraph></Content></FinalDraft>";
+    let (s, r) = parse_noted(xml).unwrap();
+    assert_eq!(s.paras[0].text, "a&bcA", "declared entities are never expanded");
+    assert_eq!(r.entities_dropped, 2);
+    assert!(!r.is_clean());
+}

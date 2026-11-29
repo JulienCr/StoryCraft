@@ -6,6 +6,8 @@ use std::path::Path;
 
 use scriptcraft_doc::Script;
 
+use crate::conversion::{self, ConversionReport, Direction, Item, Recoverable};
+
 /// Largest file we open.
 pub const MAX_FILE: u64 = 128 << 20;
 
@@ -73,10 +75,15 @@ pub const IMPORT_EXTENSIONS: [&str; 3] = scriptcraft_import::Kind::EXTENSIONS;
 /// Decode text: UTF-8 (BOM dropped), else Latin-1. Fountain does not use it: a Fountain file that
 /// is not UTF-8 is refused until an encoding is chosen (ADR-002 section 7.5).
 pub fn decode(bytes: &[u8]) -> String {
+    decode_noted(bytes).0
+}
+
+/// [`decode`], and whether the bytes were not UTF-8 and were read as Latin-1.
+fn decode_noted(bytes: &[u8]) -> (String, bool) {
     let b = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(bytes);
     match std::str::from_utf8(b) {
-        Ok(s) => s.to_string(),
-        Err(_) => b.iter().map(|&c| c as char).collect(),
+        Ok(s) => (s.to_string(), false),
+        Err(_) => (b.iter().map(|&c| c as char).collect(), true),
     }
 }
 
@@ -87,12 +94,49 @@ pub fn parse(bytes: &[u8], format: Format) -> Result<Script, String> {
 
 /// Parse file contents, with notes on how an imported file was read.
 pub fn parse_noted(bytes: &[u8], format: Format) -> Result<(Script, Vec<String>), String> {
+    parse_reported(bytes, format).map(|p| (p.script, p.notes))
+}
+
+/// A file read: the script, plain sentences on how it was read, and the typed report of what the
+/// read did not keep.
+#[derive(Debug)]
+pub struct Parsed {
+    pub script: Script,
+    pub notes: Vec<String>,
+    pub report: ConversionReport,
+}
+
+/// Parse file contents with the report of what the read left behind (a Fountain file has none:
+/// its own warnings and losses are the Fountain source's).
+pub fn parse_reported(bytes: &[u8], format: Format) -> Result<Parsed, String> {
     match format {
-        Format::Fountain => storycraft_fountain_src::SourceDoc::open(bytes).map(|d| (d.script().clone(), Vec::new())).map_err(|e| e.to_string()),
-        Format::Fdx => scriptcraft_fdx::parse(&decode(bytes)).map(|s| (s, Vec::new())).map_err(|e| e.to_string()),
+        Format::Fountain => {
+            let script = storycraft_fountain_src::SourceDoc::open(bytes).map(|d| d.script().clone()).map_err(|e| e.to_string())?;
+            let report =
+                ConversionReport { direction: Direction::Import, from: Some(format), to: "script", items: Vec::new(), not_included: Vec::new() };
+            Ok(Parsed { script, notes: Vec::new(), report })
+        }
+        Format::Fdx => {
+            if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
+                return Err("the file is UTF-16 text; ScriptCraft reads FDX as UTF-8: save it again as UTF-8 XML".into());
+            }
+            let (text, latin1) = decode_noted(bytes);
+            let (script, fdx) = scriptcraft_fdx::parse_noted(&text).map_err(|e| e.to_string())?;
+            let mut report = conversion::fdx_import(&fdx);
+            report.add(Item::approximated(
+                "fdxEncodingGuessed",
+                usize::from(latin1),
+                ("file", "files"),
+                "is not valid UTF-8: read as Latin-1, accented letters may be wrong",
+                Recoverable::InSource,
+            ));
+            let notes = report.loss_texts();
+            Ok(Parsed { script, notes, report })
+        }
         Format::Pdf | Format::Docx | Format::Celtx => {
             let kind = format.import_kind().ok_or("not an imported format")?;
-            scriptcraft_import::import(bytes, kind).map(|r| (r.script, r.notes))
+            let r = scriptcraft_import::import(bytes, kind)?;
+            Ok(Parsed { script: r.script, notes: r.notes, report: conversion::import_notes(format, &r.items) })
         }
     }
 }
@@ -114,10 +158,14 @@ pub fn read(path: &Path) -> Result<Script, String> {
 
 /// Open a script file: the script, its format and notes on how an imported file was read.
 pub fn read_noted(path: &Path) -> Result<(Script, Format, Vec<String>), String> {
+    read_reported(path).map(|(p, format)| (p.script, format, p.notes))
+}
+
+/// Open a script file: what was read, and its format.
+pub fn read_reported(path: &Path) -> Result<(Parsed, Format), String> {
     let format = Format::of(path).ok_or_else(|| format!("unknown file type: {}", path.display()))?;
     let bytes = read_bytes(path)?;
-    let (script, notes) = parse_noted(&bytes, format)?;
-    Ok((script, format, notes))
+    Ok((parse_reported(&bytes, format)?, format))
 }
 
 /// The bytes of a file we are willing to open.

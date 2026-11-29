@@ -56,8 +56,10 @@ the window icon in `apps/scriptcraft/src/main.rs`).
 | `crates/storycraft-corpus/fixtures/film-en.fdx` | The StoryCraft contributors | Generated from `film-en.fountain` by the `storycraft-corpus` example (SC-002) | MIT OR Apache-2.0 |
 | `crates/storycraft-corpus/fixtures/film-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
 | `crates/storycraft-corpus/fixtures/forced-elements.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/hostile-fd.fdx` | The StoryCraft contributors | Hand-written for the StoryCraft regression corpus (SC-017b): the Final Draft constructs a read does not keep; no Final Draft file, template or wording | MIT OR Apache-2.0 |
 | `crates/storycraft-corpus/fixtures/poc-reordered-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002), copy of the POC fixture | MIT OR Apache-2.0 |
 | `crates/storycraft-corpus/fixtures/poc-theatre-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002), copy of the POC fixture | MIT OR Apache-2.0 |
+| `crates/storycraft-corpus/fixtures/series-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-017b): one episode of a French series, for the QA-021 corpus | MIT OR Apache-2.0 |
 | `crates/storycraft-corpus/fixtures/theatre-fr.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
 | `crates/storycraft-corpus/fixtures/title-only.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |
 | `crates/storycraft-corpus/fixtures/unclosed-region.fountain` | The StoryCraft contributors | Written for the StoryCraft regression corpus (SC-002) | MIT OR Apache-2.0 |

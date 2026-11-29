@@ -51,3 +51,18 @@ fn strict_writes_nothing_when_content_would_be_lost() {
     assert!(ok.status.success() && output.exists(), "{}", String::from_utf8_lossy(&ok.stderr));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn convert_also_reports_what_reading_a_final_draft_file_loses() {
+    let dir = scratch("import");
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/storycraft-corpus/fixtures/hostile-fd.fdx");
+    let output = dir.join("out.fountain");
+    let r = convert(&input, &output, false);
+    let stderr = String::from_utf8_lossy(&r.stderr);
+    assert!(r.status.success() && output.exists(), "{stderr}");
+    assert!(stderr.contains("reading ") && stderr.contains("lost: 2 script notes on no paragraph"), "{stderr}");
+    let strict = convert(&input, &dir.join("strict.fountain"), true);
+    assert_eq!(strict.status.code(), Some(1), "{}", String::from_utf8_lossy(&strict.stderr));
+    assert!(!dir.join("strict.fountain").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
