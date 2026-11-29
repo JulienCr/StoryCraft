@@ -71,14 +71,6 @@ fn acts_window(name: &str) -> (Window, PathBuf) {
     (window_over(&dir, SCRIPT, true), dir)
 }
 
-fn project_window(dir: &Path) -> Window {
-    let mut h = window_over(dir, SCRIPT, true);
-    let root = dir.join("Play.storycraft");
-    h.state_mut().execute("ui.createProject", json!({"path": root.to_str().unwrap()})).unwrap();
-    step(&mut h, 3);
-    h
-}
-
 /// The Navigator rows of the last frame: (outline position, rectangle).
 fn rows(h: &Window) -> Vec<(usize, Rect)> {
     h.ctx.data(|d| d.get_temp(Id::new("navigator-rows"))).unwrap_or_default()
