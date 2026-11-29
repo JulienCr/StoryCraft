@@ -1038,6 +1038,68 @@ fn ids_are_never_mapped_by_position_when_the_content_differs() {
     }
 }
 
+/// A script of `texts` whose blocks carry the ids 1, 2, 3, ...
+fn identified(texts: &[String]) -> Script {
+    let mut s = read_of(&texts.iter().map(|t| ("", t.as_str())).collect::<Vec<_>>());
+    for (p, n) in s.paras.iter_mut().zip(1..) {
+        p.id = Some(BlockId(n));
+    }
+    s
+}
+
+fn paragraphs(prefix: &str, n: usize) -> Vec<String> {
+    (0..n).map(|i| format!("{prefix} {i}")).collect()
+}
+
+#[test]
+fn two_distant_edits_in_a_long_script_keep_every_other_id() {
+    use crate::project_file::ids_for_read as ids_for;
+    let old = paragraphs("Paragraph", 5_000);
+    let session = identified(&old);
+    let want = |i: usize| Some(BlockId(i as u128 + 1));
+
+    let mut edited = old.clone();
+    edited[100].push_str(" (revised)");
+    edited[4_900].push_str(" (revised)");
+    let got = ids_for(&session, &read_of(&edited.iter().map(|t| ("", t.as_str())).collect::<Vec<_>>()));
+    let lost: Vec<usize> = got.iter().enumerate().filter(|(i, g)| **g != want(*i)).map(|(i, _)| i).collect();
+    assert!(lost == [100, 4_900], "{} blocks lost their id; only the two edited ones should", lost.len());
+    assert!(got[100].is_none() && got[4_900].is_none());
+
+    // One block gains a neighbour and another is gone: the counts differ and the ranks shift.
+    let mut shifted = old.clone();
+    shifted.insert(101, "A new line".into());
+    shifted.remove(4_901);
+    let got = ids_for(&session, &read_of(&shifted.iter().map(|t| ("", t.as_str())).collect::<Vec<_>>()));
+    assert!(got[101].is_none(), "the new block has no id");
+    for (j, t) in shifted.iter().enumerate().filter(|(j, _)| *j != 101) {
+        let i: usize = t.strip_prefix("Paragraph ").unwrap().parse().unwrap();
+        assert_eq!(got[j], want(i), "block {j} keeps the id of its old self");
+    }
+}
+
+#[test]
+fn texts_with_nothing_in_common_never_share_an_id_and_the_search_gives_up_in_bounded_time() {
+    use crate::project_file::ids_for_read as ids_for;
+    let session = identified(&paragraphs("Alpha", 12_000));
+    let read = read_of(&paragraphs("Beta", 12_000).iter().map(|t| ("", t.as_str())).collect::<Vec<_>>());
+    let started = std::time::Instant::now();
+    let got = ids_for(&session, &read);
+    assert!(started.elapsed() < std::time::Duration::from_secs(30), "the work is bounded: {:?}", started.elapsed());
+    assert_eq!(got.len(), 12_000);
+    assert!(got.iter().all(Option::is_none), "no id moves onto a text that is not its own");
+
+    // One block comes back among unrelated ones: whatever the search finds, an id only lands on its own text.
+    let mut mixed = paragraphs("Beta", 12_000);
+    mixed[6_000] = "Alpha 6000".into();
+    let got = ids_for(&session, &read_of(&mixed.iter().map(|t| ("", t.as_str())).collect::<Vec<_>>()));
+    for (j, id) in got.iter().enumerate() {
+        if let Some(id) = id {
+            assert_eq!(session.paras[id.0 as usize - 1].text, mixed[j], "id {id:?} landed on a block with other content");
+        }
+    }
+}
+
 /// An alternate line on the first dialogue and a production tag on the first words; the text is untouched.
 fn add_native_only_data(s: &mut Session) {
     s.sel = Selection::caret(Pos::new(4, 0));

@@ -533,6 +533,33 @@ fn notes_survive_a_save_a_reopen_and_a_crash_after_the_journal() {
     assert_eq!(view(&again, &id).range, Some(9..14), "the passage is found in the replayed text");
 }
 
+/// `scenes` scenes of a heading, a cue and a one-line speech: three blocks each.
+fn long_script(scenes: usize) -> String {
+    (0..scenes).map(|i| format!("INT. ROOM {i} - DAY\n\nCLARA\nthe light shifts, take {i}\n\n")).collect()
+}
+
+/// A speech saved with an empty verse line (a pending Shift+Enter) reads back without it: the block
+/// differs from the session's while the count stays, so identifiers have to be carried by alignment.
+#[test]
+fn a_note_in_the_middle_of_a_long_script_survives_two_distant_edits_a_save_and_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, root) = project_with(dir.path(), &long_script(1_667));
+    assert_eq!(s.script.paras.len(), 5_001);
+    let id = create_on(&mut s, 2_501, "Keep this beat");
+    let anchored = block(&s, 2_501);
+    for at in [101, 4_901] {
+        assert_eq!(s.script.paras[at].element, scriptcraft_doc::Element::Dialogue);
+        s.script.paras[at].text.push_str("\n\nand again");
+    }
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "project.close", json!({}));
+
+    let again = reopen(dir.path(), &root, json!({}));
+    let v = view(&again, &id);
+    assert_eq!(v.state, AnchorState::Resolved, "the note is not left to the links to check");
+    assert_eq!((v.para, block(&again, 2_501)), (Some(2_501), anchored), "it sits on the block it was written on");
+}
+
 const THREE_BLOCKS: &str = "INT. KITCHEN - NIGHT
 
 Marta pours coffee.
