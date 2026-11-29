@@ -37,20 +37,21 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 
 ## 4. En vol (mise à jour 2026-11-29)
 
-Fusionnées : [#102](https://github.com/JulienCr/StoryCraft/pull/102), [#107](https://github.com/JulienCr/StoryCraft/pull/107), [#110](https://github.com/JulienCr/StoryCraft/pull/110), [#114](https://github.com/JulienCr/StoryCraft/pull/114), [#117](https://github.com/JulienCr/StoryCraft/pull/117), [#120](https://github.com/JulienCr/StoryCraft/pull/120), [#127](https://github.com/JulienCr/StoryCraft/pull/127), [#129](https://github.com/JulienCr/StoryCraft/pull/129), [#135](https://github.com/JulienCr/StoryCraft/pull/135), [#140](https://github.com/JulienCr/StoryCraft/pull/140).
+Fusionnées : [#102](https://github.com/JulienCr/StoryCraft/pull/102), [#107](https://github.com/JulienCr/StoryCraft/pull/107), [#110](https://github.com/JulienCr/StoryCraft/pull/110), [#114](https://github.com/JulienCr/StoryCraft/pull/114), [#117](https://github.com/JulienCr/StoryCraft/pull/117), [#120](https://github.com/JulienCr/StoryCraft/pull/120), [#127](https://github.com/JulienCr/StoryCraft/pull/127), [#129](https://github.com/JulienCr/StoryCraft/pull/129), [#135](https://github.com/JulienCr/StoryCraft/pull/135), [#140](https://github.com/JulienCr/StoryCraft/pull/140), [#123](https://github.com/JulienCr/StoryCraft/pull/123), [#134](https://github.com/JulienCr/StoryCraft/pull/134), [#146](https://github.com/JulienCr/StoryCraft/pull/146), [#147](https://github.com/JulienCr/StoryCraft/pull/147), [#151](https://github.com/JulienCr/StoryCraft/pull/151).
+
+CI : GitHub Actions ne démarre plus (compte verrouillé pour facturation, à régler par l'humain). La CI locale (`ci.sh`, Linux Docker + Windows, statuts `local-ci/*`) sert de porte de fusion ; lancer les deux jambes l'une après l'autre, une seule exécution à la fois (mémoire).
 
 | Travail | PR | Prochaine étape |
 | --- | --- | --- |
-| SC-016c tableau du plan par acte, statut de scène | [#134](https://github.com/JulienCr/StoryCraft/pull/134) | Revue interne tour 2, puis intégrateur |
-| SC-034a stockage des versions | [#123](https://github.com/JulienCr/StoryCraft/pull/123) | Intégrateur (D-019 tranchée) |
+| Correctif #154 (identifiants conservés sur un long script) | [#156](https://github.com/JulienCr/StoryCraft/pull/156) | CI locale puis fusion |
 | SC-033 base de connaissance | `sc-033/craft-kb` (session `storycraft-98`) | PR par cette session |
 
 ## 5. Prochaines tâches
 
-1. **SC-017c** après la fusion de #134 (locales partagées) : fenêtres d'export et d'import unifiées, i18n fr/en/ru (dont la fenêtre ImportLoss), recette `docs/qa/S1-FORMATS.md`, et D-019 : (d) notes `[[ ]]` en FDX derrière une case cochée par défaut, (e) page de distribution limitée au canon avec interrupteur, (f) bouton « Afficher le dossier du projet ».
-2. **SC-034b** (liste et comparaison, plafond LCS de `compare.with`) puis **SC-034c** (restauration, trace IA, élagage manuel avec plan, alerte à 200 Mo : D-019 b).
+1. **SC-034c1** restauration d'une version (un seul pas d'annulation, version `before_restore`), après #156.
+2. **SC-034c2** trace d'origine IA, élagage manuel avec plan, alerte à 200 Mo (D-019 b), après c1.
 3. **SC-018** (gate S1).
-4. Issues : #75, #76, #87, #90, #92, #96, #104, #108, #109, #111, #112, #113, #115, #116, #118, #119 (et celle du réimport PDF théâtre).
+4. Issues : #75, #76, #87, #90, #92, #96, #104, #108, #109, #111, #112, #113, #115, #116, #118, #119 (et celle du réimport PDF théâtre), [#148](https://github.com/JulienCr/StoryCraft/issues/148), [#149](https://github.com/JulienCr/StoryCraft/issues/149), [#150](https://github.com/JulienCr/StoryCraft/issues/150), [#152](https://github.com/JulienCr/StoryCraft/issues/152), [#153](https://github.com/JulienCr/StoryCraft/issues/153), [#155](https://github.com/JulienCr/StoryCraft/issues/155), [#157](https://github.com/JulienCr/StoryCraft/issues/157).
 5. Humain : ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`). Les validations de S0 et les validations visuelles sont accordées (D-018) ; la recette `docs/qa/S0-GATE.md` reste disponible.
 
 ## 6. Comment reprendre
