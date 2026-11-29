@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use scriptcraft_doc::track::lcs_search;
 use scriptcraft_doc::{BlockId, Para, Script};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -50,6 +51,9 @@ pub(crate) fn project_native(script: &Script) -> NativeFields {
 const BACKUP_EVERY: Duration = Duration::from_secs(600);
 /// Identity events handed to one save.
 const MAX_EVENTS: usize = 50_000;
+/// Work allowed to carry block ids across a save, as in `compare`: about 3 000 changed blocks in a script of
+/// any length, and 0.2 s at most (release) when the two texts share almost nothing.
+const ALIGN_BUDGET: usize = 25_000_000;
 const MAX_EVENT_DETAIL: usize = 3_000;
 
 /// What a recovery found and the author has to decide on.
@@ -410,7 +414,8 @@ fn same_block(a: &Para, b: &Para) -> bool {
 
 /// The session id each paragraph of `read` stands for. Paragraphs the file cannot hold (blank ones)
 /// are skipped; blocks that read the same keep their ids and the others get `None`, so an id is
-/// lost rather than moved onto a block with other content, whatever the counts are.
+/// lost rather than moved onto a block with other content, whatever the counts are. A search that
+/// spends its budget leaves the stretch it could not align unpaired: those blocks get `None`.
 pub(crate) fn ids_for_read(session: &Script, read: &Script) -> Vec<Option<BlockId>> {
     let kept: Vec<&Para> = session.paras.iter().filter(|p| !droppable(p)).collect();
     if kept.len() == read.paras.len() && kept.iter().zip(&read.paras).all(|(a, b)| same_block(a, b)) {
@@ -428,28 +433,13 @@ pub(crate) fn ids_for_read(session: &Script, read: &Script) -> Vec<Option<BlockI
         out[m - 1 - suf] = kept[n - 1 - suf].id;
         suf += 1;
     }
-    let (a, b) = (&kept[pre..n - suf], &read.paras[pre..m - suf]);
-    if a.is_empty() || b.is_empty() || a.len() * b.len() > 4_000_000 {
+    let a = &kept[pre..n - suf];
+    let b: Vec<&Para> = read.paras[pre..m - suf].iter().collect();
+    if a.is_empty() || b.is_empty() {
         return out;
     }
-    let w = b.len() + 1;
-    let mut lcs = vec![0u32; (a.len() + 1) * w];
-    for i in (0..a.len()).rev() {
-        for j in (0..b.len()).rev() {
-            lcs[i * w + j] = if same_block(a[i], &b[j]) { lcs[(i + 1) * w + j + 1] + 1 } else { lcs[(i + 1) * w + j].max(lcs[i * w + j + 1]) };
-        }
-    }
-    let (mut i, mut j) = (0, 0);
-    while i < a.len() && j < b.len() {
-        if same_block(a[i], &b[j]) {
-            out[pre + j] = a[i].id;
-            i += 1;
-            j += 1;
-        } else if lcs[(i + 1) * w + j] >= lcs[i * w + j + 1] {
-            i += 1;
-        } else {
-            j += 1;
-        }
+    for (i, j) in lcs_search(a, &b, |x, y| same_block(x, y), ALIGN_BUDGET).pairs {
+        out[pre + j] = a[i].id;
     }
     out
 }
