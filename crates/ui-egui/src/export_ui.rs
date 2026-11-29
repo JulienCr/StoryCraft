@@ -1,9 +1,7 @@
 //! The export windows: one per format, with the options, the report of a dry run and the buttons.
 //! Nothing is written until Export; Cancel and Escape write nothing, even over an existing file.
 
-#[cfg(not(target_arch = "wasm32"))]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use egui::RichText;
 use scriptcraft_engine::CmdError;
@@ -150,6 +148,19 @@ fn open_folder(path: &Path) -> Result<(), String> {
         let _ = child.wait();
     });
     Ok(())
+}
+
+/// `path` made absolute, so a leading `-` can never read as an option to the file manager.
+pub fn absolute(path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    std::env::current_dir().map(|cwd| cwd.join(path)).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Where the picker opens for `dir`: itself when it exists, else its parent. Never creates it.
+pub fn picker_start(dir: &Path) -> Option<&Path> {
+    if dir.is_dir() { Some(dir) } else { dir.parent().filter(|p| p.is_dir()) }
 }
 
 /// The folder and file name the picker starts with: `<project>/exports/<title>.<ext>` in a project.
@@ -315,7 +326,7 @@ fn show_project_folder(app: &mut ScriptApp) {
     {
         let lang = app.prefs.appearance.language;
         let Some(root) = app.session.project_root() else { return };
-        match (app.export_ui.opener)(&root) {
+        match (app.export_ui.opener)(&absolute(&root)) {
             Ok(()) => app.set_status(lang.text("Opened the project folder")),
             Err(e) => app.set_status(lang.format("Could not open the project folder: {e}", &[("e", e)])),
         }

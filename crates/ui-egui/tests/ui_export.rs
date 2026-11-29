@@ -360,6 +360,20 @@ fn the_picker_starts_in_the_project_exports_folder() {
 }
 
 #[test]
+fn the_picker_never_creates_the_exports_folder_and_the_file_manager_gets_an_absolute_path() {
+    let root = scratch("cancelled");
+    let exports = root.join("exports");
+    assert_eq!(export_ui::picker_start(&exports), Some(root.as_path()), "falls back to the project root");
+    assert!(!exports.exists(), "a cancelled export leaves nothing behind");
+    std::fs::create_dir_all(&exports).unwrap();
+    assert_eq!(export_ui::picker_start(&exports), Some(exports.as_path()));
+    let abs = export_ui::absolute(Path::new("-rf/proj"));
+    assert!(abs.is_absolute() && abs.ends_with("-rf/proj"), "{abs:?}");
+    assert_eq!(export_ui::absolute(&root), root);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn the_export_windows_speak_the_three_languages() {
     let dir = scratch("languages");
     for (language, title, option, report) in [
@@ -410,7 +424,7 @@ fn the_overwrite_guard_dialog_is_translated_in_the_three_languages() {
             Language::Russian,
             "\u{441}\u{43e}\u{434}\u{435}\u{440}\u{436}\u{438}\u{442} \u{434}\u{430}\u{43d}\u{43d}\u{44b}\u{435}, \u{43a}\u{43e}\u{442}\u{43e}\u{440}\u{44b}\u{435} \u{441}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{435}\u{43d}\u{438}\u{435} StoryCraft \u{43d}\u{435} \u{441}\u{43e}\u{445}\u{440}\u{430}\u{43d}\u{44f}\u{435}\u{442}",
             "\u{442}\u{438}\u{43f}\u{430} Final Draft",
-            "",
+            "Save anyway",
         ),
     ] {
         let file = dir.join(format!("hostile-{}.fdx", language.code()));
@@ -427,9 +441,7 @@ fn the_overwrite_guard_dialog_is_translated_in_the_three_languages() {
         if language != Language::English {
             assert!(!shows(&h, "holds data") && !shows(&h, "Final Draft type StoryCraft has no"), "{language:?}: no English left");
         }
-        if !save.is_empty() {
-            assert!(buttons(&h).contains(&save.to_string()), "{language:?}: {:?}", buttons(&h));
-        }
+        assert!(buttons(&h).contains(&save.to_string()), "{language:?}: {:?}", buttons(&h));
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

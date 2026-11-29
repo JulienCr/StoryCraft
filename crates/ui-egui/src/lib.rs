@@ -1056,7 +1056,7 @@ impl ScriptApp {
         self.pick_in(save, title, exts, name, None)
     }
 
-    /// [`ScriptApp::pick`] starting in `dir`, created first when it is a project's `exports` folder.
+    /// [`ScriptApp::pick`] starting in `dir`, or its parent when `dir` does not exist yet.
     pub(crate) fn pick_in(&self, save: bool, title: &str, exts: &[&str], name: &str, dir: Option<&std::path::Path>) -> Option<String> {
         if !self.dialogs {
             return None;
@@ -1066,9 +1066,8 @@ impl ScriptApp {
             let mut d = rfd::FileDialog::new()
                 .set_title(self.prefs.appearance.language.text(title))
                 .add_filter(self.prefs.appearance.language.text("Script"), exts);
-            if let Some(dir) = dir {
-                let _ = std::fs::create_dir_all(dir);
-                d = d.set_directory(dir);
+            if let Some(start) = dir.and_then(export_ui::picker_start) {
+                d = d.set_directory(start);
             }
             let r = if save { d.set_file_name(name).save_file() } else { d.pick_file() };
             r.map(|p| p.display().to_string())
