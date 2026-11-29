@@ -78,7 +78,7 @@ pub(crate) fn list(s: &mut Session, _: &Value) -> CmdResult {
             rows.push((r.created_at_ms, r.revision, 0, row));
         }
     }
-    rows.sort_by(|a, b| (b.0, b.1, b.2).cmp(&(a.0, a.1, a.2)));
+    rows.sort_by_key(|a| std::cmp::Reverse((a.0, a.1, a.2)));
     let out: Vec<Value> = rows.into_iter().map(|r| r.3).collect();
     Ok(json!({"doc": doc, "revision": link.revision(), "draft": {"dirty": s.dirty}, "versions": out}))
 }
