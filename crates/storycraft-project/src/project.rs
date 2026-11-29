@@ -119,7 +119,7 @@ impl Project {
         if root.join(MANIFEST_FILE).exists() || root.join(DB_FILE).exists() {
             return invalid("a project already exists here");
         }
-        for dir in ["scripts", "assets", "backups/db", "backups/texts", "exports"] {
+        for dir in ["scripts", "assets", "versions", "backups/db", "backups/texts", "exports"] {
             std::fs::create_dir_all(root.join(dir))?;
         }
         let mut conn = Connection::open(root.join(DB_FILE))?;

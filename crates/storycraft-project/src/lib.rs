@@ -6,6 +6,7 @@
 pub mod assets;
 pub mod autosave;
 pub mod backup;
+mod cas;
 mod error;
 mod external;
 mod fault;
@@ -18,6 +19,7 @@ mod project;
 mod save;
 pub mod schema;
 pub mod side;
+pub mod versions;
 
 pub use assets::{AssetInfo, AssetMeta, AssetProblem};
 pub use autosave::{AutosaveRecord, FoundAutosave};
@@ -35,6 +37,7 @@ pub use save::{ExternalState, PendingSave, RecoveryAction, RecoveryReport, Revis
 pub use schema::IndexedField;
 pub use side::{DerivedRow, SideClass, SideEffects, SidePatch};
 pub use storycraft_fs::sha256_hex;
+pub use versions::{NewVersion, VERSIONS_DIR, VersionKind, VersionProblem, VersionRecord};
 
 /// Milliseconds since the Unix epoch.
 pub(crate) fn now_ms() -> i64 {

@@ -139,6 +139,41 @@ const V2: &[&str] = &[
     "CREATE INDEX side_rows_character ON side_rows(tbl, json_extract(value_json, '$.character_id'))",
 ];
 
+/// Schema v3, additive: the index of every kept script text (SC-034, ADR-003 amendment 1). The texts
+/// themselves live in `versions/<2 hex>/<sha256>`; a row is never deleted and its text identity never changes.
+const V3: &[&str] = &[
+    "CREATE TABLE script_versions(
+        version_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        doc_id TEXT NOT NULL REFERENCES documents(doc_id),
+        revision INTEGER,
+        kind TEXT NOT NULL CHECK(kind IN ('checkpoint', 'manual', 'before_ai', 'before_restore', 'external')),
+        label TEXT,
+        pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1)),
+        text_sha256 TEXT NOT NULL CHECK(length(text_sha256) = 64),
+        text_size INTEGER NOT NULL CHECK(text_size >= 0),
+        codec TEXT NOT NULL,
+        taken_at_ms INTEGER NOT NULL,
+        origin_json TEXT NOT NULL DEFAULT '{}',
+        text_kept INTEGER NOT NULL DEFAULT 1 CHECK(text_kept IN (0, 1))
+    ) STRICT",
+    // One checkpoint per revision makes the write in transaction B and the index rebuild idempotent.
+    "CREATE UNIQUE INDEX script_versions_checkpoint_once ON script_versions(doc_id, revision) WHERE kind = 'checkpoint'",
+    "CREATE INDEX script_versions_by_doc ON script_versions(doc_id, version_id)",
+    "CREATE INDEX script_versions_by_sha ON script_versions(text_sha256)",
+    // REPLACE deletes the row it collides with without firing the DELETE trigger, so a colliding insert is dropped.
+    "CREATE TRIGGER script_versions_insert_never_replaces BEFORE INSERT ON script_versions
+     WHEN EXISTS (SELECT 1 FROM script_versions WHERE version_id = NEW.version_id)
+       OR (NEW.kind = 'checkpoint' AND EXISTS (
+         SELECT 1 FROM script_versions WHERE kind = 'checkpoint' AND doc_id = NEW.doc_id AND revision = NEW.revision))
+     BEGIN SELECT RAISE(IGNORE); END",
+    // Only the label, the pin and `text_kept` may change; no version row can be deleted (retention is decision H2).
+    "CREATE TRIGGER script_versions_identity_is_frozen
+     BEFORE UPDATE OF rowid, _rowid_, oid, version_id, doc_id, revision, kind, text_sha256, text_size, codec, taken_at_ms, origin_json ON script_versions
+     BEGIN SELECT RAISE(ABORT, 'a script version keeps its text identity'); END",
+    "CREATE TRIGGER script_versions_never_deleted BEFORE DELETE ON script_versions
+     BEGIN SELECT RAISE(ABORT, 'a script version row is never deleted'); END",
+];
+
 /// A JSON field of `side_rows.value_json` that schema v2 indexes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IndexedField {
@@ -167,15 +202,16 @@ impl IndexedField {
 }
 
 /// Every schema version this build knows, oldest first.
-pub const MIGRATIONS: &[Migration] = &[Migration { to: 1, steps: V1 }, Migration { to: 2, steps: V2 }];
+pub const MIGRATIONS: &[Migration] = &[Migration { to: 1, steps: V1 }, Migration { to: 2, steps: V2 }, Migration { to: 3, steps: V3 }];
 
-/// Production schema plus a test-only v3 (additive: a column, a table, an index).
+/// Production schema plus a test-only v4 (additive: a column, a table, an index).
 #[cfg(feature = "fault-injection")]
 pub const TEST_MIGRATIONS: &[Migration] = &[
     Migration { to: 1, steps: V1 },
     Migration { to: 2, steps: V2 },
+    Migration { to: 3, steps: V3 },
     Migration {
-        to: 3,
+        to: 4,
         steps: &[
             "ALTER TABLE documents ADD COLUMN test_label TEXT",
             "CREATE TABLE test_extra(id TEXT PRIMARY KEY, v TEXT) STRICT",
@@ -184,13 +220,14 @@ pub const TEST_MIGRATIONS: &[Migration] = &[
     },
 ];
 
-/// Like [`TEST_MIGRATIONS`], but the third statement of v3 fails for real.
+/// Like [`TEST_MIGRATIONS`], but the third statement of v4 fails for real.
 #[cfg(feature = "fault-injection")]
 pub const BROKEN_TEST_MIGRATIONS: &[Migration] = &[
     Migration { to: 1, steps: V1 },
     Migration { to: 2, steps: V2 },
+    Migration { to: 3, steps: V3 },
     Migration {
-        to: 3,
+        to: 4,
         steps: &[
             "ALTER TABLE documents ADD COLUMN test_label TEXT",
             "CREATE TABLE test_extra(id TEXT PRIMARY KEY, v TEXT) STRICT",

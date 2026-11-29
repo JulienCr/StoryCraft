@@ -4,12 +4,12 @@ use std::path::PathBuf;
 
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
-use storycraft_fs::{atomic_write, sha256_hex};
+use storycraft_fs::sha256_hex;
 
+use crate::cas;
 use crate::error::{Error, Result, invalid};
 use crate::ids::{is_sha256_hex, validate_mime};
 use crate::project::Project;
-use crate::save::create_dir_all_durable;
 
 const MAX_NAME_LEN: usize = 255;
 const MAX_PROVENANCE_BYTES: usize = 4096;
@@ -42,8 +42,10 @@ pub enum AssetProblem {
     HashMismatch { sha256: String, found: String },
 }
 
-fn rel_path(sha: &str) -> String {
-    format!("assets/{}/{sha}", &sha[..2])
+const DIR: &str = "assets";
+
+fn rel_path(sha: &str) -> Result<String> {
+    cas::rel_path(DIR, sha)
 }
 
 impl Project {
@@ -65,12 +67,9 @@ impl Project {
             return Err(Error::TooLarge { what: "asset", size: bytes.len() as u64, max: self.limits.max_asset_bytes as u64 });
         }
         let sha = sha256_hex(bytes);
-        let dest = self.root.join(rel_path(&sha));
-        if std::fs::read(&dest).ok().as_deref() != Some(bytes) {
-            if let Some(dir) = dest.parent() {
-                create_dir_all_durable(dir)?;
-            }
-            atomic_write(&dest, bytes)?;
+        let dest = cas::path(&self.root, DIR, &sha)?;
+        if !cas::holds(&dest, |existing| existing == bytes) {
+            cas::write(&dest, bytes)?;
         }
         self.conn.execute(
             "INSERT OR IGNORE INTO assets(sha256, size, mime, original_name, imported_at_ms, provenance_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -90,7 +89,7 @@ impl Project {
             })
             .optional()?;
         let Some((sha256, size, mime, original_name, imported_at_ms, prov)) = row else { return Ok(None) };
-        let rel = rel_path(&sha256);
+        let rel = rel_path(&sha256)?;
         Ok(Some(AssetInfo {
             sha256,
             size: size as u64,
@@ -107,7 +106,7 @@ impl Project {
         if !is_sha256_hex(sha256) {
             return invalid(format!("{sha256:?} is not a lowercase hex SHA-256"));
         }
-        Ok(self.root.join(rel_path(sha256)))
+        cas::path(&self.root, DIR, sha256)
     }
 
     /// Re-hash every asset and compare with its name (on demand, ARCH-052).
@@ -116,7 +115,11 @@ impl Project {
         let shas: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
         let mut problems = Vec::new();
         for sha256 in shas {
-            match std::fs::read(self.root.join(rel_path(&sha256))) {
+            let Ok(path) = cas::path(&self.root, DIR, &sha256) else {
+                problems.push(AssetProblem::Missing { sha256 });
+                continue;
+            };
+            match std::fs::read(path) {
                 Ok(bytes) => {
                     let found = sha256_hex(&bytes);
                     if found != sha256 {
