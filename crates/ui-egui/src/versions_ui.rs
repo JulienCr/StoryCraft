@@ -449,7 +449,9 @@ fn diff(ui: &mut Ui, lang: Language, t: &crate::theme::Tokens, d: &Value, to_dra
     };
     ui.horizontal(|ui| {
         ui.label(RichText::new(lang.text(name).to_uppercase()).size(10.5).strong().color(color));
-        ui.label(RichText::new(d["element"].as_str().unwrap_or("")).size(10.5).color(t.text_soft));
+        if let Ok(element) = serde_json::from_value::<scriptcraft_doc::Element>(d["element"].clone()) {
+            ui.label(RichText::new(lang.text(element.name())).size(10.5).color(t.text_soft));
+        }
     });
     let resp = match d["pieces"].as_array().filter(|p| !p.is_empty()) {
         Some(pieces) => {

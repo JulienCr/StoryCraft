@@ -191,3 +191,95 @@ fn the_panel_and_the_comparison_speak_french() {
     h.get_by_label("2 scènes inchangées");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const BAL: &str = "INT. LE JARDIN - JOUR\n\nUn jardin à la française. La Comtesse s'évente sur un banc de pierre.\n\nLA COMTESSE\nQuelle chaleur, mon cher Armand !\n\nARMAND\nMadame la Comtesse, vous êtes en avance.\n\nINT. LE SALON - JOUR\n\nJuliette apporte un plateau.\n\nJULIETTE\nMadame désire autre chose ?\n\nINT. LA CUISINE - NUIT\n\nLa cuisinière range les verres un à un.\n\nLA CUISINIÈRE\nLes invités ne partiront donc jamais ?\n";
+
+/// `STORYCRAFT_SHOTS=<folder> cargo test -p scriptcraft-ui-egui --test ui_versions -- --ignored renders`
+#[test]
+#[ignore = "needs a GPU adapter; writes PNGs of the versions panel and the comparison"]
+fn renders_the_versions_screenshots() {
+    let out = PathBuf::from(std::env::var("STORYCRAFT_SHOTS").expect("set STORYCRAFT_SHOTS to an output folder"));
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = scratch("render");
+    let shot = |h: &mut Window, name: &str| {
+        h.state_mut().set_status("");
+        step(h, 4);
+        h.render().expect("render").save(out.join(name)).expect("save");
+    };
+    let size = egui::vec2(1536.0, 960.0);
+
+    let fresh = scratch("render-fresh");
+    let mut one = project_window(&fresh, Language::French, BAL, size);
+    shot(&mut one, "versions-06-projet-neuf.png");
+
+    let mut h = project_window(&dir, Language::French, BAL, size);
+    type_at(&mut h, 1, " Une abeille bourdonne près d'elle.");
+    save(&mut h);
+    h.state_mut().execute("version.save", json!({"label": "Avant la lecture"})).unwrap();
+    type_at(&mut h, 9, " (elle sourit)");
+    save(&mut h);
+    type_at(&mut h, 11, " Dehors, la nuit tombe.");
+    save(&mut h);
+    let root = h.state().session.project_root().unwrap();
+    let store = storycraft_project::Project::open(&root, &storycraft_project::OpenOptions { read_only: true, ..Default::default() }).unwrap();
+    let doc = store.documents().unwrap()[0].doc_id.clone();
+    let first = store.revisions(&doc).unwrap()[0].text_sha256.clone();
+    drop(store);
+    std::fs::remove_file(root.join("versions").join(&first[..2]).join(&first)).unwrap();
+    type_at(&mut h, 5, " Il s'incline.");
+    step(&mut h, 3);
+    shot(&mut h, "versions-01-liste-clair.png");
+    h.state_mut().execute("ui.theme.dark", json!({})).unwrap();
+    shot(&mut h, "versions-01-liste-sombre.png");
+    h.state_mut().execute("ui.theme.light", json!({})).unwrap();
+
+    let named = h.state_mut().session.run("version.list", &json!({})).unwrap()["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["label"] == "Avant la lecture")
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    versions_ui::compare(h.state_mut(), &versions_ui::Pick::Version(named), &versions_ui::Pick::Draft).unwrap();
+    step(&mut h, 4);
+    shot(&mut h, "versions-02-comparaison-clair.png");
+    h.state_mut().execute("ui.theme.dark", json!({})).unwrap();
+    shot(&mut h, "versions-02-comparaison-sombre.png");
+    h.state_mut().execute("ui.theme.light", json!({})).unwrap();
+    h.query_all_by_label_contains("changement").next().unwrap().click();
+    step(&mut h, 4);
+    shot(&mut h, "versions-03-scene-depliee-clair.png");
+    h.state_mut().execute("ui.theme.dark", json!({})).unwrap();
+    shot(&mut h, "versions-03-scene-depliee-sombre.png");
+    h.state_mut().execute("ui.theme.light", json!({})).unwrap();
+
+    versions_ui::close_compare(h.state_mut());
+    h.set_size(egui::vec2(1280.0, 720.0));
+    step(&mut h, 4);
+    shot(&mut h, "versions-01-liste-1280x720.png");
+    versions_ui::compare(h.state_mut(), &versions_ui::Pick::Version(named), &versions_ui::Pick::Draft).unwrap();
+    step(&mut h, 4);
+    h.query_all_by_label_contains("changement").next().unwrap().click();
+    step(&mut h, 4);
+    shot(&mut h, "versions-03-scene-depliee-1280x720.png");
+
+    let big = scratch("render-big");
+    let mut script = String::new();
+    for i in 0..2100 {
+        script.push_str(&format!("INT. LIEU {i} - JOUR\n\nAction {i} a.\n\nPERSONNAGE {i}\nRéplique {i} a.\n\n"));
+    }
+    let mut far = project_window(&big, Language::French, &script, size);
+    let mut other = far.state().session.script.clone();
+    for (i, p) in other.paras.iter_mut().enumerate() {
+        p.text = format!("Tout autre texte {i} sans rapport");
+    }
+    far.state_mut().session.script = other;
+    let id = far.state_mut().session.run("version.list", &json!({})).unwrap()["versions"][0]["id"].as_i64().unwrap();
+    versions_ui::compare(far.state_mut(), &versions_ui::Pick::Version(id), &versions_ui::Pick::Draft).unwrap();
+    step(&mut far, 4);
+    shot(&mut far, "versions-05-trop-different.png");
+    for d in [dir, fresh, big] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
