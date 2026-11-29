@@ -1148,11 +1148,18 @@ mod tests {
 
     #[test]
     fn track_diff_above_four_million_cells_still_matches() {
-        let lines: Vec<(Element, String)> = (0..2600).map(|i| (Element::Action, format!("Paragraph number {i}."))).collect();
+        let lines: Vec<(Element, String)> = (0..4400).map(|i| (Element::Action, format!("Paragraph number {i}."))).collect();
         let old = script(&lines.iter().map(|(e, t)| (*e, t.as_str())).collect::<Vec<_>>());
-        let new = tracked(&old, |x| x.paras.insert(1300, Para::new(Element::Action, "A brand new paragraph.")), "Ana");
+        let new = tracked(
+            &old,
+            |x| {
+                x.paras.insert(4300, Para::new(Element::Action, "A second new paragraph."));
+                x.paras.insert(100, Para::new(Element::Action, "A brand new paragraph."));
+            },
+            "Ana",
+        );
         let touched = new.paras.iter().filter(|p| !p.changes.is_empty()).count();
-        assert!(touched <= 2, "{touched} of {} paragraphs carry a change for one inserted paragraph", new.paras.len());
-        assert!(list(&new).len() <= 3);
+        assert!(touched <= 4, "{touched} of {} paragraphs carry a change for two inserted paragraphs", new.paras.len());
+        assert!(list(&new).len() <= 6);
     }
 }
