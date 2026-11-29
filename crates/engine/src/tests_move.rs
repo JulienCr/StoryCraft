@@ -241,21 +241,23 @@ fn a_project_save_carries_the_same_report() {
 #[test]
 fn a_move_with_a_trailing_space_paragraph_is_never_a_silent_lossy_save() {
     let dir = tempfile::tempdir().unwrap();
-    let text = COMMENTS.replace("Un train part.", "Un train part. ");
-    assert_ne!(text, COMMENTS);
-    let (saved, written, s) = save_after(dir.path(), &text, 0, 2);
-    match saved {
-        Ok(r) => {
-            assert!(r["outcome"] == "patch" || r["pristine"].is_string(), "{r}");
-            for c in COMMENT_TEXTS {
-                assert!(written.contains(c), "`{c}` is gone");
-            }
-        }
-        Err(e) => {
-            assert!(matches!(s.pending, Some(Pending::Fallback { .. })), "a refusal must ask first: {e}");
-            assert_eq!(written, text, "nothing was written before the author agreed");
-        }
-    }
+    let file = dir.path().join("comments.fountain");
+    std::fs::write(&file, COMMENTS).unwrap();
+    let mut s = Session::new(Default::default());
+    s.autosave_dir = Some(dir.path().join("data"));
+    run(&mut s, "file.open", json!({"path": file.to_str().unwrap()}));
+    // The parser trims the space on open, so it is put into the session the way an edit would.
+    let train = s.script.paras.iter().position(|p| p.text == "Un train part.").unwrap();
+    s.script.paras[train].text.push(' ');
+    run(&mut s, "scene.move", json!({"from": 0, "to": 2}));
+
+    let refused = s.run("file.save", &json!({})).unwrap_err();
+    assert!(matches!(s.pending, Some(Pending::Fallback { .. })), "the save must ask first: {refused}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), COMMENTS, "nothing was written before the author agreed");
+
+    let r = run(&mut s, "file.save", json!({"allowLossy": true}));
+    let kept = std::fs::read_to_string(r["pristine"].as_str().expect("the original is kept once the author agrees")).unwrap();
+    assert_eq!(kept, COMMENTS, "the copy holds every comment as it was");
 }
 
 #[test]

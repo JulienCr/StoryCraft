@@ -75,3 +75,19 @@ fn the_palette_moves_the_caret_scene_up_and_down_and_greys_out_at_the_ends() {
     app.execute(id, params).unwrap();
     assert_eq!(headings(&app)[0], "INT. KITCHEN - NIGHT");
 }
+
+#[test]
+fn only_moved_comments_and_notes_are_counted() {
+    use scriptcraft_ui_egui::save_report::moved_count;
+    let mixed = json!({"normalizations": [
+        {"kind": "boneyardsHoisted", "count": 2},
+        {"kind": "inlineNotesMoved", "count": 1},
+        {"kind": "verseBlanksDropped", "count": 5},
+        {"kind": "hardLinesJoined", "count": 4},
+        {"kind": "pageBreaksDropped", "count": 3},
+    ]});
+    assert_eq!(moved_count(&mixed), 3);
+    let others = json!({"normalizations": [{"kind": "verseBlanksDropped", "count": 5}, {"kind": "pageBreaksDropped", "count": 3}]});
+    assert_eq!(moved_count(&others), 0, "dropped lines and page breaks are not relocated comments");
+    assert_eq!(moved_count(&json!({})), 0);
+}
