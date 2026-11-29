@@ -122,7 +122,8 @@ fn only_a_project_has_versions() {
     h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
     h.state_mut().execute("ui.versions", json!({"on": true})).unwrap();
     step(&mut h, 4);
-    assert!(h.query_by_label("VERSIONS").is_none(), "a plain file has no versions");
+    h.get_by_label("Versions are kept by an enriched project: File › Create Enriched Project…");
+    assert!(h.query_by_label("Current draft").is_none(), "a plain file has no versions to list");
     assert!(versions_ui::compare(h.state_mut(), &versions_ui::Pick::Version(1), &versions_ui::Pick::Draft).is_err());
     assert!(!versions_ui::showing(h.state()));
     let _ = std::fs::remove_dir_all(&dir);

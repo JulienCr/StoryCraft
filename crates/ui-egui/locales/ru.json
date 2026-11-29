@@ -1106,5 +1106,6 @@
   "{n} change": "Изменений: {n}",
   "{n} changes": "Изменений: {n}",
   "{n} unchanged scene": "Сцен без изменений: {n}",
-  "{n} unchanged scenes": "Сцен без изменений: {n}"
+  "{n} unchanged scenes": "Сцен без изменений: {n}",
+  "Versions are kept by an enriched project: File › Create Enriched Project…": "Версии хранит расширенный проект: Файл › Создать расширенный проект…"
 }

@@ -158,11 +158,20 @@ fn side_name(lang: Language, meta: &Value) -> String {
 
 /// The bottom panel: the versions of the project, newest first, and what to do with them.
 pub fn panel(app: &mut ScriptApp, ui: &mut Ui) {
-    if !app.versions_ui.open || app.session.project_root().is_none() {
+    if !app.versions_ui.open {
+        return;
+    }
+    let (t, lang) = (app.tokens(), app.prefs.appearance.language);
+    if app.session.project_root().is_none() {
+        egui::Panel::bottom("versions")
+            .frame(Frame::NONE.fill(t.panel).inner_margin(Margin::symmetric(12, 8)).stroke(Stroke::new(1.0, t.chrome_line)))
+            .show(ui, |ui| {
+                ui.label(RichText::new(lang.text("VERSIONS")).size(11.0).strong().color(t.text_soft));
+                ui.label(RichText::new(lang.text("Versions are kept by an enriched project: File › Create Enriched Project…")).color(t.text_soft));
+            });
         return;
     }
     refresh(app);
-    let (t, lang) = (app.tokens(), app.prefs.appearance.language);
     egui::Panel::bottom("versions")
         .resizable(true)
         .default_size(190.0)

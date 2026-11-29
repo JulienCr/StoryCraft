@@ -1106,5 +1106,6 @@
   "{n} change": "{n} change",
   "{n} changes": "{n} changes",
   "{n} unchanged scene": "{n} unchanged scene",
-  "{n} unchanged scenes": "{n} unchanged scenes"
+  "{n} unchanged scenes": "{n} unchanged scenes",
+  "Versions are kept by an enriched project: File › Create Enriched Project…": "Versions are kept by an enriched project: File › Create Enriched Project…"
 }
