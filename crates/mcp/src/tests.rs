@@ -163,6 +163,10 @@ fn the_commands_that_write_project_rows_are_not_available_to_agents() {
         "ai.proposal.record",
         "ai.audit.write",
         "ai.ceiling.set",
+        "version.list",
+        "version.compare",
+        "version.save",
+        "version.label",
     ] {
         let r = execute(&mut s, 1, command, patch.clone());
         assert_eq!(r["result"]["isError"], true, "{command}: {r}");
@@ -194,6 +198,10 @@ fn the_commands_that_write_project_rows_are_not_available_to_agents() {
         "ai.proposal.record",
         "ai.audit.write",
         "ai.ceiling.set",
+        "version.list",
+        "version.compare",
+        "version.save",
+        "version.label",
     ];
     assert!(text.contains("text.insert") && hidden.iter().all(|h| !text.contains(h)), "{text}");
 }

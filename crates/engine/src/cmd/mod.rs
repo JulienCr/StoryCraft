@@ -28,6 +28,7 @@ pub mod text;
 pub mod theatre;
 pub mod title;
 pub mod track;
+pub mod version;
 
 use scriptcraft_doc::Pos;
 use serde_json::{Value, json};
@@ -70,6 +71,7 @@ pub fn registry() -> Registry {
     v.extend(theatre::specs());
     v.extend(track::specs());
     v.extend(compare::specs());
+    v.extend(version::specs());
     v.extend(ai::specs());
     Registry::new(v)
 }

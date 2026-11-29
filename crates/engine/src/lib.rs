@@ -216,3 +216,5 @@ mod tests_theatre;
 mod tests_typing;
 #[cfg(test)]
 mod tests_verse;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_versions;

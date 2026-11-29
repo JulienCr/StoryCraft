@@ -24,6 +24,7 @@ pub(crate) mod annotation_media;
 mod review;
 mod scene_sheet;
 mod settings;
+pub(crate) mod versions;
 pub use annotation::{AnchorState, AnnotationCounts, AnnotationView};
 pub use annotation_media::AnchorSuggestion;
 use review::{Decision, Plan as ReviewPlan, Retire, Review};
