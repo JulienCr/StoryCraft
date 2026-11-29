@@ -887,5 +887,8 @@
   "this note has no such attachment": "в этой заметке нет такого вложения",
   "the image could not be stored in the project": "не удалось сохранить изображение в проекте",
   "the image has no valid SHA-256": "у изображения нет допустимого SHA-256",
-  "this version cannot attach that kind of media": "эта версия не умеет прикреплять такой тип вложений"
+  "this version cannot attach that kind of media": "эта версия не умеет прикреплять такой тип вложений",
+  "Comments or notes moved in the file: {n}": "Комментариев или заметок перемещено в файле: {n}",
+  "Move Scene Up": "Переместить сцену вверх",
+  "Move Scene Down": "Переместить сцену вниз"
 }

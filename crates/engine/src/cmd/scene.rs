@@ -13,7 +13,10 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("scene.setSummary", "Edit Index Card Summary", "View › Index Cards", set_summary)
             .params(r#"{"index": n, "summary": string}"#),
         CommandSpec::new("scene.setHeading", "Edit Scene Heading", "View › Index Cards", set_heading).params(r#"{"index": n, "heading": string}"#),
-        CommandSpec::new("scene.move", "Move Scene", "View › Index Cards", move_scene).params(r#"{"from": n, "to": n}"#),
+        CommandSpec::new("scene.move", "Move Scene", "View › Index Cards", move_scene)
+            .params(r#"{"from": n, "to": n, "scene": SceneId (optional guard: refused unless it is the scene at `from`)}"#),
+        CommandSpec::new("scene.moveUp", "Move Scene Up", "Document", move_up).when(cannot_move_up),
+        CommandSpec::new("scene.moveDown", "Move Scene Down", "Document", move_down).when(cannot_move_down),
         CommandSpec::new("scene.setColor", "Card Colour", "View › Index Cards", set_color)
             .params(r#"{"index": n, "color": "red"|"orange"|"yellow"|"green"|"teal"|"blue"|"purple"|"pink"|null}"#),
         CommandSpec::new("scene.setTags", "Card Tags", "View › Index Cards", set_tags)
@@ -67,12 +70,66 @@ fn set_heading(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"para": para}))
 }
 
+/// Refuses a move whose optional `scene` guard (a scene id) is not the scene at `para`: the
+/// caller's index went stale. `para` is `None` when the index names no scene.
+pub(super) fn check_scene_guard(s: &Session, v: &Value, para: Option<usize>) -> Result<(), CmdError> {
+    let guard = match v.get("scene") {
+        None | Some(Value::Null) => return Ok(()),
+        Some(Value::String(g)) => g,
+        Some(_) => return Err(CmdError::Params("`scene` must be a scene id".into())),
+    };
+    match para.and_then(|p| s.scene_id_of(p)) {
+        Some(id) if id.to_string() == *guard => Ok(()),
+        _ => Err(CmdError::Params(format!("scene `{guard}` is not at that place any more: nothing was moved"))),
+    }
+}
+
 fn move_scene(s: &mut Session, v: &Value) -> CmdResult {
     let from = p::req_usize(v, "from")?;
     let to = p::req_usize(v, "to")?;
+    check_scene_guard(s, v, s.script.scenes().get(from).map(|sc| sc.para))?;
+    relocate(s, from, to)
+}
+
+fn relocate(s: &mut Session, from: usize, to: usize) -> CmdResult {
     let para = s.script.move_scene(from, to)?;
     set_caret(s, Pos::new(para, 0));
     Ok(json!({"para": para}))
+}
+
+/// The scene under the caret and how many scenes there are.
+fn caret_scene(s: &Session) -> Option<(usize, usize)> {
+    s.script.scene_of(s.sel.focus.para).map(|i| (i, s.script.scenes().len()))
+}
+
+fn cannot_move_up(s: &Session) -> Option<&'static str> {
+    match caret_scene(s) {
+        None => Some("the caret is not in a scene"),
+        Some((0, _)) => Some("the scene is already the first"),
+        Some(_) => None,
+    }
+}
+
+fn cannot_move_down(s: &Session) -> Option<&'static str> {
+    match caret_scene(s) {
+        None => Some("the caret is not in a scene"),
+        Some((i, n)) if i + 1 >= n => Some("the scene is already the last"),
+        Some(_) => None,
+    }
+}
+
+fn move_up(s: &mut Session, _: &Value) -> CmdResult {
+    let (i, _) = caret_scene(s).ok_or_else(|| CmdError::Failed("the caret is not in a scene".into()))?;
+    let to = i.checked_sub(1).ok_or_else(|| CmdError::Failed("the scene is already the first".into()))?;
+    relocate(s, i, to)
+}
+
+fn move_down(s: &mut Session, _: &Value) -> CmdResult {
+    let (i, n) = caret_scene(s).ok_or_else(|| CmdError::Failed("the caret is not in a scene".into()))?;
+    if i + 1 >= n {
+        return Err(CmdError::Failed("the scene is already the last".into()));
+    }
+    relocate(s, i, i + 1)
 }
 
 fn number_all(s: &mut Session, _: &Value) -> CmdResult {

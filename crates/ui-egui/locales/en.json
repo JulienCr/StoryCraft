@@ -887,5 +887,8 @@
   "this note has no such attachment": "this note has no such attachment",
   "the image could not be stored in the project": "the image could not be stored in the project",
   "the image has no valid SHA-256": "the image has no valid SHA-256",
-  "this version cannot attach that kind of media": "this version cannot attach that kind of media"
+  "this version cannot attach that kind of media": "this version cannot attach that kind of media",
+  "Comments or notes moved in the file: {n}": "Comments or notes moved in the file: {n}",
+  "Move Scene Up": "Move Scene Up",
+  "Move Scene Down": "Move Scene Down"
 }

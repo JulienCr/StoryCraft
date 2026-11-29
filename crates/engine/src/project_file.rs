@@ -1212,17 +1212,17 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
         return Err(pend(s, Pending::NativeFields { path: script_path, native }));
     }
     let planned = match (&restoring, &s.source) {
-        (Some(r), _) => Ok((r.bytes.clone(), r.encoding, false, "restoredJournaledText", 0)),
+        (Some(r), _) => Ok((r.bytes.clone(), r.encoding, false, "restoredJournaledText", 0, Vec::new())),
         (None, Some(src)) => {
             let at = root.join(pristine_rel(&doc_id));
             plan_from_source(&src.doc, &s.script, Mode::InPlace, &opts, &script_path, &at).map(|plan| match plan {
-                Plan::Skip => (src.doc.original_bytes().to_vec(), src.doc.encoding(), false, "unchanged", 0),
-                Plan::Write { bytes, encoding, kind, blocks, pristine, .. } => (bytes, encoding, pristine, kind, blocks),
+                Plan::Skip => (src.doc.original_bytes().to_vec(), src.doc.encoding(), false, "unchanged", 0, Vec::new()),
+                Plan::Write { bytes, encoding, kind, blocks, pristine, normalizations } => (bytes, encoding, pristine, kind, blocks, normalizations),
             })
         }
         (None, None) => Err(Stop::Failed("the project's script has no source to patch".into())),
     };
-    let (bytes, encoding, keep_pristine, kind, blocks) = match planned {
+    let (bytes, encoding, keep_pristine, kind, blocks, normalizations) = match planned {
         Ok(x) => x,
         Err(Stop::Pending(p)) => return Err(pend(s, *p)),
         Err(Stop::Failed(m)) => return Err(CmdError::Failed(m)),
@@ -1275,6 +1275,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
                 "path": script_path.display().to_string(), "revision": out.revision, "written": was_written, "outcome": kind,
                 "rewrittenBlocks": blocks, "pristine": g.pristine.as_ref().map(|c| c.display().to_string()),
                 "verseBlanksDropped": verse.map_or(0, |(_, n)| n),
+                "normalizations": crate::fountain_file::normalizations_json(&normalizations),
                 "kept": kept.iter().map(|k| k.display().to_string()).collect::<Vec<_>>(),
             }))
         }
