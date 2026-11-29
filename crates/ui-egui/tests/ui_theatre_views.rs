@@ -169,7 +169,7 @@ fn a_ribbon_cell_a_matrix_column_and_a_cast_chip_go_to_their_scene() {
 
     click_at(&mut h, rect_of(&hits, 2).center());
     assert_eq!(scene_at_caret(&h), Some(2), "the ribbon cell");
-    assert_eq!(h.state().view, View::Page, "the page is shown there");
+    assert_eq!(h.state().view, View::Cards, "a ribbon click selects the scene and stays in Plan");
 
     let column = rect_of(&h.state().theatre_ui.hits.stage.clone(), 1);
     click_at(&mut h, column.center_top() + egui::vec2(0.0, 8.0));
