@@ -822,3 +822,32 @@ fn renders_the_plan_board_screenshots() {
         }
     }
 }
+
+#[test]
+fn a_drop_in_the_second_of_two_boards_moves_the_scene() {
+    let (mut h, dir) = acts_plan("two-panes");
+    h.state_mut().execute("ui.split", json!({"mode": "side"})).unwrap();
+    h.state_mut().execute("ui.splitView", json!({"pane": 1, "view": "cards"})).unwrap();
+    step(&mut h, 4);
+    let (ids, before) = (scene_ids(&h), depth(&h));
+    let to = before_card(&h, 1);
+    drag_grip_to(&mut h, 3, to);
+    assert_ne!(scene_ids(&h), ids, "the drop in the second board moved the scene");
+    assert_eq!(depth(&h), before + 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_selection_made_elsewhere_is_revealed_by_both_boards() {
+    let script: String = (0..40).map(|n| format!("INT. ROOM {n} - DAY\n\nSomething happens.\n\n")).collect();
+    let dir = scratch("two-panes-reveal");
+    let mut h = plan_over(&dir, &script, false);
+    h.state_mut().execute("ui.split", json!({"mode": "side"})).unwrap();
+    h.state_mut().execute("ui.splitView", json!({"pane": 1, "view": "cards"})).unwrap();
+    step(&mut h, 4);
+    h.state_mut().execute("scene.goto", json!({"index": 39})).unwrap();
+    step(&mut h, 6);
+    let visible = h.ctx.content_rect();
+    assert!(visible.contains_rect(card(&h, 39)), "the second board scrolled to the selected card");
+    let _ = std::fs::remove_dir_all(&dir);
+}

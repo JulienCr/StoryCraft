@@ -302,8 +302,9 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
     let groups = groups(&outline, narrowed, keep);
     let current = focus::current_scene(app);
     let current_id = current.as_ref().map(|c| c.id.clone());
-    let last_id: Option<String> = ui.ctx().data(|d| d.get_temp(Id::new("board-last-current"))).flatten();
-    let drag_key = drag_id(ui.id());
+    let pane = ui.id();
+    let last_id: Option<String> = ui.ctx().data(|d| d.get_temp(Id::new("board-last-current").with(pane))).flatten();
+    let drag_key = drag_id(pane);
     let drag: Option<CardDrag> = ui.ctx().data(|d| d.get_temp(drag_key)).filter(|_| can_drag);
     let env = Env {
         lang,
@@ -364,7 +365,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
         d.insert_temp(Id::new("board-grips"), out.grips.clone());
         d.insert_temp(Id::new("board-headers"), out.headers.clone());
         d.insert_temp(Id::new("board-current"), env.current.filter(|n| out.cards.iter().any(|(s, _, _)| s == n)));
-        d.insert_temp(Id::new("board-last-current"), current_id);
+        d.insert_temp(Id::new("board-last-current").with(pane), current_id);
     });
     app.card_rects = out.cards.iter().map(|(_, _, r)| *r).collect();
     if out.typed_out {
