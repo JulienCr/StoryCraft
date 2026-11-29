@@ -2,6 +2,7 @@
 //! project (DATA-034, ARCH-030). Every export builds one; the wire shape follows the save report:
 //! stable camelCase `kind` ids, a severity and a count, with the English `text` for agents.
 
+mod breakdown;
 mod fdx;
 mod fountain;
 mod layers;
@@ -12,6 +13,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+pub(crate) use breakdown::breakdown;
 pub(crate) use fdx::fdx;
 pub(crate) use fountain::fountain;
 pub(crate) use pdf::pdf;
@@ -160,7 +162,8 @@ pub struct ConversionReport {
     pub direction: Direction,
     /// The format the open document was read from (`None` for a new or loaded-from-data script).
     pub from: Option<Format>,
-    pub to: Format,
+    /// The extension of the output format: `fountain`, `fdx`, `pdf` or `csv` (the breakdown).
+    pub to: &'static str,
     pub items: Vec<Item>,
     /// The project layers this export leaves out; empty without a project.
     pub not_included: Vec<Layer>,
@@ -168,6 +171,11 @@ pub struct ConversionReport {
 
 impl ConversionReport {
     pub(crate) fn export(s: &Session, to: Format) -> ConversionReport {
+        ConversionReport::export_as(s, to.ext())
+    }
+
+    /// An export to `to`, named by extension, for outputs that are not a script format.
+    pub(crate) fn export_as(s: &Session, to: &'static str) -> ConversionReport {
         let from = if s.source.is_some() { Some(Format::Fountain) } else { s.path.as_deref().and_then(Format::of) };
         ConversionReport { direction: Direction::Export, from, to, items: Vec::new(), not_included: Vec::new() }
     }
@@ -198,7 +206,7 @@ impl ConversionReport {
     pub fn json(&self) -> Value {
         json!({
             "direction": match self.direction { Direction::Import => "import", Direction::Export => "export" },
-            "from": self.from.map(Format::ext), "to": self.to.ext(), "lost": self.lost(),
+            "from": self.from.map(Format::ext), "to": self.to, "lost": self.lost(),
             "items": self.items.iter().map(Item::json).collect::<Vec<_>>(),
             "notIncluded": self.not_included.iter().map(Layer::json).collect::<Vec<_>>(),
         })

@@ -16,25 +16,25 @@ pub(super) fn add(report: &mut ConversionReport, s: &Session) {
 fn project(report: &mut ConversionReport, s: &Session) {
     use super::{Item, Layer};
 
-    let unavailable = |kind: &str, why: &str| {
-        Item::info("layerUnavailable", 1, ("project layer", "project layers"), "could not be counted").with_detail([format!("{kind}: {why}")])
+    let unavailable = |kind: &str| {
+        Item::info("layerUnavailable", 1, ("project layer", "project layers"), "could not be counted").with_detail([format!("{kind}: unreadable")])
     };
     match s.bible() {
         Some(Ok(b)) => {
             let count = b.characters().count() + b.locations().count() + b.relations().count() + b.facts().count();
             push(report, Layer { kind: "bible", count, private: None, unreadable: None });
         }
-        Some(Err(e)) => report.add(unavailable("bible", &e)),
+        Some(Err(_)) => report.add(unavailable("bible")),
         None => {}
     }
     match s.annotation_counts() {
         Some(Ok(c)) => push(report, Layer { kind: "projectNotes", count: c.total, private: Some(c.private), unreadable: Some(c.unreadable) }),
-        Some(Err(e)) => report.add(unavailable("projectNotes", &e)),
+        Some(Err(_)) => report.add(unavailable("projectNotes")),
         None => {}
     }
     match s.side_rows(crate::project_file::T_SCENE_SHEET) {
         Some(Ok(rows)) => push(report, Layer { kind: "sceneSheets", count: rows.len(), private: None, unreadable: None }),
-        Some(Err(e)) => report.add(unavailable("sceneSheets", &e)),
+        Some(Err(_)) => report.add(unavailable("sceneSheets")),
         None => {}
     }
 }

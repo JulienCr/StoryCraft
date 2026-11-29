@@ -222,6 +222,76 @@ fn the_pdf_report_counts_what_the_cast_page_prints() {
     assert!(item(&pdf, "castPages").is_none() && item(&pdf, "castDescriptionsFromBible").is_none());
 }
 
+#[test]
+fn a_dry_run_reports_exactly_what_the_real_export_reports() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = opened(d.path(), SOURCE);
+    for (cmd, name) in [("file.exportFdx", "out.fdx"), ("file.exportPdf", "out.pdf")] {
+        let path = d.path().join(name);
+        let dry = run(&mut s, cmd, json!({"path": path.to_str().unwrap(), "dryRun": true}));
+        let real = run(&mut s, cmd, json!({"path": path.to_str().unwrap()}));
+        assert!(real["report"]["lost"].as_u64().unwrap() > 0, "{cmd}: the source holds boneyards");
+        assert_eq!(dry["report"], real["report"], "{cmd}");
+    }
+}
+
+#[test]
+fn the_breakdown_export_honours_dry_run_and_reports() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = production_script();
+    let (path, csv) = (d.path().join("b.csv"), run(&mut s, "document.export", json!({"format": "csv"})));
+    let dry = run(&mut s, "file.exportBreakdown", json!({"path": path.to_str().unwrap(), "dryRun": true}));
+    assert!(!path.exists(), "a dry run writes no file");
+    assert_eq!((dry["dryRun"].clone(), dry["bytes"].clone(), count(&dry["report"], "productionTagsListed")), (json!(true), csv["bytes"].clone(), 1));
+    assert_eq!(dry["report"]["to"], "csv");
+    std::fs::write(&path, b"earlier").unwrap();
+    let again = run(&mut s, "file.exportBreakdown", json!({"path": path.to_str().unwrap(), "dryRun": true}));
+    assert_eq!((again["willOverwrite"].clone(), std::fs::read(&path).unwrap()), (json!(true), b"earlier".to_vec()));
+    let real = run(&mut s, "file.exportBreakdown", json!({"path": path.to_str().unwrap()}));
+    assert_eq!(real["report"], dry["report"]);
+    assert!(std::fs::read_to_string(&path).unwrap().len() > 7);
+
+    let dry = run(&mut s, "document.export", json!({"format": "csv", "dryRun": true}));
+    assert!(dry.get("data").is_none() && dry["dryRun"] == true);
+    assert_eq!(dry["report"], csv["report"]);
+    assert!(csv.get("data").is_some());
+}
+
+/// The kind ids the report builders spell out: the first string of each item constructor and of the
+/// local helpers that wrap them, plus the layer kinds.
+fn emitted_kinds() -> std::collections::BTreeSet<String> {
+    let sources = [
+        include_str!("conversion/breakdown.rs"),
+        include_str!("conversion/fdx.rs"),
+        include_str!("conversion/fountain.rs"),
+        include_str!("conversion/layers.rs"),
+        include_str!("conversion/pdf.rs"),
+        include_str!("conversion/source.rs"),
+    ];
+    let openers = ["Item::lost(", "Item::approximated(", "Item::extension(", "Item::info(", "dropped(", "ext(", "kind: "];
+    let mut kinds = std::collections::BTreeSet::new();
+    for src in sources {
+        for opener in openers {
+            for (at, _) in src.match_indices(opener) {
+                let after = src[at + opener.len()..].trim_start();
+                if let Some(lit) = after.strip_prefix('"').and_then(|r| r.split('"').next()) {
+                    kinds.insert(lit.to_string());
+                }
+            }
+        }
+    }
+    kinds
+}
+
+#[test]
+fn every_kind_id_the_code_emits_is_listed_in_the_mcp_doc() {
+    let doc = include_str!("../../../docs/mcp.md");
+    let kinds = emitted_kinds();
+    assert!(kinds.len() > 40, "the scan found only {kinds:?}");
+    let missing: Vec<&String> = kinds.iter().filter(|k| !doc.contains(&format!("`{k}`"))).collect();
+    assert!(missing.is_empty(), "docs/mcp.md does not list these kind ids: {missing:?}");
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod project {
     use storycraft_bible::{CanonStatus, Character};
@@ -263,8 +333,14 @@ mod project {
     fn a_project_export_lists_the_layers_it_leaves_out() {
         let d = tempfile::tempdir().unwrap();
         let mut s = rich_project(d.path());
+        s.sel = crate::Selection { anchor: scriptcraft_doc::Pos::new(1, 0), focus: scriptcraft_doc::Pos::new(1, 5) };
+        run(&mut s, "note.add", json!({"text": "a text note"}));
+        let script_notes: usize = s.script.paras.iter().map(|p| p.notes.len()).sum();
+        assert_eq!(script_notes, 1);
         for format in ["fountain", "fdx", "pdf"] {
             let r = run(&mut s, "document.export", json!({"format": format, "dryRun": true}))["report"].clone();
+            let kind = if format == "pdf" { "textNotesNotPrinted" } else { "textNotesCarried" };
+            assert_eq!(count(&r, kind) as usize, script_notes, "{format}: project notes are not text notes, private or not");
             assert_eq!(layer(&r, "bible").unwrap()["count"], 2, "{format}");
             let notes = layer(&r, "projectNotes").unwrap();
             assert_eq!((notes["count"].clone(), notes["private"].clone(), notes["unreadable"].clone()), (json!(3), json!(2), json!(0)), "{format}");

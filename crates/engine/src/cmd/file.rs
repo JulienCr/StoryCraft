@@ -213,7 +213,13 @@ fn export_data(s: &mut Session, v: &Value) -> CmdResult {
         let l = s.layout();
         let bytes = crate::breakdown::csv(&s.script, &l).into_bytes();
         let stem = export_stem(s);
-        return Ok(json!({"name": format!("{stem} Breakdown.csv"), "data": crate::b64::encode(&bytes), "bytes": bytes.len()}));
+        let mut out = json!({"name": format!("{stem} Breakdown.csv"), "bytes": bytes.len(), "report": conversion::breakdown(s).json()});
+        if p::bool(v, "dryRun").unwrap_or(false) {
+            out["dryRun"] = json!(true);
+        } else {
+            out["data"] = json!(crate::b64::encode(&bytes));
+        }
+        return Ok(out);
     }
     let (format, ext) = match f.as_str() {
         "pdf" => (Format::Pdf, "pdf"),

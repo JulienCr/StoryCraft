@@ -20,7 +20,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("tag.categories", "Tag Categories", "Tools › Production Tagging", categories).pure(),
         CommandSpec::new("report.breakdown", "Breakdown Report", "Reports", report).pure(),
         CommandSpec::new("report.breakdownCsv", "Breakdown as CSV", "Reports", report_csv).pure(),
-        CommandSpec::new("file.exportBreakdown", "Export Breakdown (CSV)", "File › Export", export).params(r#"{"path": ".csv"}"#).pure(),
+        CommandSpec::new("file.exportBreakdown", "Export Breakdown (CSV)", "File › Export", export)
+            .params(r#"{"path": ".csv", "dryRun": bool} → {"report"}"#)
+            .pure(),
     ]
 }
 
@@ -91,7 +93,14 @@ fn export(s: &mut Session, v: &Value) -> CmdResult {
     }
     let l = s.layout();
     let csv = breakdown::csv(&s.script, &l);
+    let mut out = json!({"path": path.display().to_string(), "bytes": csv.len(), "report": crate::conversion::breakdown(s).json()});
+    if p::bool(v, "dryRun").unwrap_or(false) {
+        out["dryRun"] = json!(true);
+        out["willKeep"] = json!([]);
+        out["willOverwrite"] = json!(path.exists());
+        return Ok(out);
+    }
     crate::io::write_bytes(&path, csv.as_bytes()).map_err(CmdError::Failed)?;
     s.status = format!("Exported the breakdown to {}", path.display());
-    Ok(json!({"path": path.display().to_string(), "bytes": csv.len()}))
+    Ok(out)
 }

@@ -53,7 +53,7 @@ file as the base of the next save, so only the changed blocks are rewritten.
 
 ## Export reports
 
-`file.exportPdf`, `file.exportFdx`, `file.exportFountain` and `document.export` return a `report` (the Fountain
+`file.exportPdf`, `file.exportFdx`, `file.exportFountain`, `file.exportBreakdown` and `document.export` (every format, `csv` included) return a `report` (the Fountain
 export keeps its older keys inside it) and take `dryRun: true`: the report is returned, nothing is written
 (`document.export` then omits `data`). An FDX or PDF export overwrites its target as before; `willOverwrite` tells
 whether one exists, and `willKeep` is empty because only the Fountain export keeps a copy.
@@ -72,14 +72,20 @@ whether one exists, and `willKeep` is empty because only the Fountain export kee
 - `lost` is the sum of the counts of the `lost` items. An item with a count of zero is not listed.
 - `notIncluded` (a project is open): the layers no export carries. Only counts are reported, never a note's text;
   an unreadable note counts as private.
-- Kinds: `boneyardsDropped`, `unclosedRegionsDropped`, `unknownTitleKeysDropped`, `pageBreaksDropped`,
-  `hardLineBreaksJoined` (from the opened `.fountain`); `productionTagsDropped`, `alternatesDropped`,
-  `revisionMarksDropped`, `pendingChangesDropped`, `lockedPagesDropped`, `omittedScenesDropped`,
-  `customSettingsDropped`, `spellLanguageDropped`, `theatreProfileDropped`, `notesMoved`, `emptyParagraphsDropped`,
-  `verseBlanksDropped`, `boardComment`, `boardDropped`, `textNotesCarried` (Fountain); the same names ending in
-  `Extension` for FDX, with `verseBreaksUnconfirmed` and `textNotesCarried`; `pages`, `profile`, `castPages`,
-  `castDescriptionsFromBible`, `castDescriptionsNotCanonical`, `glyphsMissing`, `textNotesNotPrinted`,
-  `productionTagsNotPrinted`, `alternatesNotPrinted` (PDF).
+- Kinds, from the opened `.fountain` (every export): `boneyardsDropped`, `unclosedRegionsDropped`,
+  `unknownTitleKeysDropped`, `pageBreaksDropped`, `hardLineBreaksJoined`, `truncatedTailDropped`.
+- Kinds, Fountain: `productionTagsDropped`, `alternatesDropped`, `revisionMarksDropped`, `pendingChangesDropped`,
+  `lockedPagesDropped`, `omittedScenesDropped`, `boardOnEmptyParagraphsDropped`, `customSettingsDropped`,
+  `spellLanguageDropped`, `theatreProfileDropped`, `boardComment`, `boardDropped`, `notesMoved`,
+  `emptyParagraphsDropped`, `verseBlanksDropped`, `textNotesCarried`.
+- Kinds, FDX: `productionTagsExtension`, `alternatesExtension`, `revisionMarksExtension`, `pendingChangesExtension`,
+  `lockedPagesExtension`, `omittedScenesExtension`, `theatreProfileExtension`, `beatLinksExtension`,
+  `textNotesCarried`, `verseBreaksUnconfirmed`.
+- Kinds, PDF: `pages`, `profile`, `castPages`, `castDescriptionsFromBible`, `castDescriptionsNotCanonical`,
+  `glyphsMissing`, `textNotesNotPrinted`, `productionTagsNotPrinted`, `alternatesNotPrinted`.
+- Kinds, breakdown CSV: `productionTagsListed`.
+- Kinds, with a project: `layerUnavailable` (a layer could not be counted; its `detail` names the layer, never the
+  store's message). The `notIncluded` layers are `bible`, `projectNotes` and `sceneSheets`.
 
 `scriptcraft-cli convert in out` prints the report on stderr and exits 0; `--strict` writes nothing and exits 1
 when a `lost` item exists.
