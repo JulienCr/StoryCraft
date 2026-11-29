@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use scriptcraft_doc::{Alternate, Element, Para, Script, Tagged};
+use scriptcraft_doc::{Alternate, Element, Para, RevMark, Script, Tagged};
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -71,9 +71,9 @@ fn dry_run_export_fdx_writes_nothing() {
     let (fdx, pdf, fountain) = (d.path().join("out.fdx"), d.path().join("out.pdf"), d.path().join("out.fountain"));
     for (cmd, path) in [("file.exportFdx", &fdx), ("file.exportPdf", &pdf), ("file.exportFountain", &fountain)] {
         let r = run(&mut s, cmd, json!({"path": path.to_str().unwrap(), "dryRun": true}));
+        assert!(!path.exists(), "{cmd} created {}", path.display());
         assert_eq!(r["dryRun"], true, "{cmd}");
         assert!(r["report"]["items"].as_array().is_some_and(|i| !i.is_empty()), "{cmd} still reports");
-        assert!(!path.exists(), "{cmd} created {}", path.display());
     }
     assert!(!d.path().join("pristine").exists(), "a dry run keeps nothing either");
 
@@ -147,6 +147,7 @@ ce que je viens de voir,",
     );
     s.script.paras[3].tagged.push(Tagged { start: 0, end: 4, category: "Props".into() });
     s.script.paras[3].alternates.push(Alternate::plain("Elle s'en va."));
+    s.script.paras[3].revs.push(RevMark { start: 0, end: 4, level: 1 });
     s.script.paras[0].page_lock = vec!["1".into()];
     s.script.paras[0].omitted = true;
     s
@@ -156,17 +157,17 @@ ce que je viens de voir,",
 fn fdx_names_what_final_draft_will_ignore_and_fountain_names_what_it_drops() {
     let mut s = production_script();
     let fdx = run(&mut s, "document.export", json!({"format": "fdx", "dryRun": true}))["report"].clone();
-    for kind in ["productionTagsExtension", "alternatesExtension", "lockedPagesExtension", "omittedScenesExtension"] {
+    for kind in ["productionTagsExtension", "alternatesExtension", "revisionMarksExtension", "lockedPagesExtension", "omittedScenesExtension"] {
         assert_eq!(item(&fdx, kind).unwrap()["severity"], "extension", "{kind}");
     }
     assert_eq!(count(&fdx, "verseBreaksUnconfirmed"), 1);
     assert_eq!(fdx["lost"], 0, "FDX keeps everything of a ScriptCraft script");
 
     let fountain = run(&mut s, "document.export", json!({"format": "fountain", "dryRun": true}))["report"].clone();
-    for kind in ["productionTagsDropped", "alternatesDropped", "lockedPagesDropped", "omittedScenesDropped"] {
+    for kind in ["productionTagsDropped", "alternatesDropped", "revisionMarksDropped", "lockedPagesDropped", "omittedScenesDropped"] {
         assert_eq!(item(&fountain, kind).unwrap()["severity"], "lost", "{kind}");
     }
-    assert_eq!(fountain["lost"], 4);
+    assert_eq!(fountain["lost"], 5);
     assert!(item(&fountain, "productionTagsExtension").is_none());
 
     let pdf = run(&mut s, "document.export", json!({"format": "pdf", "dryRun": true}))["report"].clone();
