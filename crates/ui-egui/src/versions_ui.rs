@@ -68,7 +68,9 @@ pub struct State {
     rows: Vec<Row>,
     draft_dirty: bool,
     /// The saved revision, the unsaved flag and the refresh counter the rows were read at.
-    seen: Option<(Option<i64>, bool, u32)>,
+    seen: Option<(Option<std::path::PathBuf>, Option<i64>, bool, u32)>,
+    /// A name typed while the save it needs was waiting on a dialog.
+    keep_after_save: Option<Option<String>>,
     refresh: u32,
     picked: Vec<Pick>,
     /// The last comparison and the project it was made in.
@@ -112,9 +114,14 @@ pub fn close_compare(app: &mut ScriptApp) {
 }
 
 fn refresh(app: &mut ScriptApp) {
-    let key = (app.session.project_revision(), app.session.dirty, app.versions_ui.refresh);
-    if app.versions_ui.seen == Some(key) {
+    let key = (app.session.project_root(), app.session.project_revision(), app.session.dirty, app.versions_ui.refresh);
+    if app.versions_ui.seen.as_ref() == Some(&key) {
         return;
+    }
+    // Version ids are local to one project: nothing picked or typed there means anything in another.
+    if app.versions_ui.seen.as_ref().map(|k| &k.0) != Some(&key.0) {
+        let state = &mut app.versions_ui;
+        (state.picked, state.naming, state.renaming, state.keep_after_save) = (Vec::new(), None, None, None);
     }
     app.versions_ui.seen = Some(key);
     let listed = app.session.run("version.list", &json!({}));
@@ -169,6 +176,7 @@ fn side_name(lang: Language, meta: &Value) -> String {
 
 /// The bottom panel: the versions of the project, newest first, and what to do with them.
 pub fn panel(app: &mut ScriptApp, ui: &mut Ui) {
+    resume(app);
     if !app.versions_ui.open {
         return;
     }
@@ -327,7 +335,6 @@ fn list(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
 }
 
 fn run(app: &mut ScriptApp, act: Act) {
-    let lang = app.prefs.appearance.language;
     match act {
         Act::Hide => toggle(app, Some(false)),
         Act::StopNaming => app.versions_ui.naming = None,
@@ -357,19 +364,36 @@ fn run(app: &mut ScriptApp, act: Act) {
             app.versions_ui.naming = None;
             // A draft with unsaved changes goes through the ordinary save first, which asks its own questions.
             if app.session.dirty && app.execute("file.save", json!({})).is_err() {
+                app.versions_ui.keep_after_save = app.fountain.waiting.is_some().then_some(name);
                 return;
             }
-            if let Ok(made) = app.execute("version.save", json!({"label": name})) {
-                let shown = made["version"]["label"].as_str().map(str::to_string).unwrap_or_else(|| lang.text("Named version").to_string());
-                app.set_status(lang.format("Version kept: {name}", &[("name", shown)]));
-            }
-            app.versions_ui.refresh += 1;
+            keep(app, name);
         }
         Act::Rename(id, name) => {
             app.versions_ui.renaming = None;
             let _ = app.execute("version.label", json!({"version": id, "label": name}));
             app.versions_ui.refresh += 1;
         }
+    }
+}
+
+fn keep(app: &mut ScriptApp, name: Option<String>) {
+    let lang = app.prefs.appearance.language;
+    if let Ok(made) = app.execute("version.save", json!({"label": name})) {
+        let shown = made["version"]["label"].as_str().map(str::to_string).unwrap_or_else(|| lang.text("Named version").to_string());
+        app.set_status(lang.format("Version kept: {name}", &[("name", shown)]));
+    }
+    app.versions_ui.refresh += 1;
+}
+
+/// Once the dialog a save was waiting on is answered: keep the name if the draft got saved, drop it if not.
+pub(crate) fn resume(app: &mut ScriptApp) {
+    if app.versions_ui.keep_after_save.is_none() || app.fountain.waiting.is_some() {
+        return;
+    }
+    let Some(name) = app.versions_ui.keep_after_save.take() else { return };
+    if !app.session.dirty {
+        keep(app, name);
     }
 }
 

@@ -339,3 +339,46 @@ fn a_text_that_was_not_kept_cannot_be_picked_for_a_comparison() {
     assert!(!compare_is_disabled(&h), "a kept text is");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn switching_to_another_project_at_the_same_revision_does_not_keep_the_old_rows() {
+    let dir = scratch("two-projects");
+    let mut h = project_window(&dir, Language::English, SCRIPT, egui::vec2(1280.0, 800.0));
+    h.state_mut().execute("version.save", json!({"label": "Alpha"})).unwrap();
+    h.state_mut().execute("ui.versions", json!({"on": false})).unwrap();
+    h.state_mut().execute("ui.versions", json!({"on": true})).unwrap();
+    step(&mut h, 4);
+    h.get_by_label("Alpha");
+    let revision = h.state().session.project_revision();
+
+    let other = dir.join("other.fountain");
+    std::fs::write(&other, SCRIPT).unwrap();
+    h.state_mut().execute("file.open", json!({"path": other.to_str().unwrap()})).unwrap();
+    h.state_mut().execute("ui.createProject", json!({"path": dir.join("Other.storycraft").to_str().unwrap()})).unwrap();
+    step(&mut h, 4);
+    assert_eq!(h.state().session.project_revision(), revision, "the fixture needs the same revision and dirty flag");
+    assert!(h.query_by_label("Alpha").is_none(), "the rows of the project that was closed are gone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_named_version_waits_for_the_save_dialog_and_is_kept_once_it_is_answered() {
+    let dir = scratch("name-after-dialog");
+    let mut h = project_window(&dir, Language::English, SCRIPT, egui::vec2(1280.0, 800.0));
+    h.state_mut().dialogs = true;
+    h.state_mut().execute("track.toggle", json!({"on": true})).unwrap();
+    type_at(&mut h, 3, " Boom.");
+    h.get_by_label("Save a version…").click();
+    step(&mut h, 3);
+    h.state_mut().synthetic.push(Event::Text("After the dialog".into()));
+    step(&mut h, 3);
+    press(&mut h, Key::Enter);
+    step(&mut h, 3);
+    assert!(h.state().fountain.waiting.is_some(), "the save asks before dropping the tracked changes");
+    scriptcraft_ui_egui::fountain_dialogs::answer(h.state_mut(), 1);
+    step(&mut h, 4);
+    assert!(!h.state().session.dirty, "the answer saved the draft");
+    let listed = h.state_mut().session.run("version.list", &json!({})).unwrap();
+    assert_eq!(listed["versions"].as_array().unwrap().iter().filter(|v| v["label"] == "After the dialog").count(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
