@@ -123,6 +123,20 @@ fn the_notice_after_dont_save_keeps_the_edits_flagged_on_cancel_and_opens_on_con
 }
 
 #[test]
+fn an_edit_made_while_the_notice_is_open_is_still_asked_about() {
+    let dir = scratch("edit-under-notice");
+    let mut h = window(&dir, Language::English);
+    h.state_mut().execute("ui.open", json!({"path": hostile().to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    assert!(h.state().import_ui.is_open() && !h.state().session.dirty);
+    h.state_mut().execute("title.set", json!({"field": "title", "value": "Edited"})).unwrap();
+    press(&mut h, "Continue");
+    assert!(h.state().confirm_replace.is_some(), "the unsaved-changes prompt comes up");
+    assert!(h.state().session.path.as_ref().is_none_or(|p| !p.ends_with("hostile-fd.fdx")), "nothing was replaced yet");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_file_the_reader_changes_nothing_in_opens_without_a_notice() {
     let dir = scratch("clean");
     let mut h = window(&dir, Language::English);

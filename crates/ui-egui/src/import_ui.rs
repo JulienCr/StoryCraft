@@ -18,6 +18,8 @@ pub struct Ask {
     report: Value,
     /// The file cannot be saved back: it starts as an unsaved script.
     imported: bool,
+    /// The script revision the notice was raised on: edits since then were never agreed to be discarded.
+    revision: u64,
 }
 
 #[derive(Default)]
@@ -67,7 +69,8 @@ pub(crate) fn open(app: &mut ScriptApp, command: &'static str, path: String) -> 
         && !project
         && let Some((report, imported)) = preview_path(&path)
     {
-        app.import_ui.ask = Some(Ask { command, name: file_name(&path), params: json!({"path": path}), report, imported });
+        app.import_ui.ask =
+            Some(Ask { command, name: file_name(&path), params: json!({"path": path}), report, imported, revision: app.session.revision() });
         return Ok(json!({"pending": "conversion"}));
     }
     app.execute(command, json!({"path": path}))
@@ -79,7 +82,7 @@ pub(crate) fn load(app: &mut ScriptApp, name: &str, bytes: &[u8]) -> Result<Valu
     if app.dialogs
         && let Some((report, imported)) = preview_bytes(name, bytes)
     {
-        app.import_ui.ask = Some(Ask { command: "file.load", name: name.to_string(), params, report, imported });
+        app.import_ui.ask = Some(Ask { command: "file.load", name: name.to_string(), params, report, imported, revision: app.session.revision() });
         return Ok(json!({"pending": "conversion"}));
     }
     app.execute("file.load", params)
@@ -120,8 +123,10 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
     if let Some(ask) = app.import_ui.ask.take()
         && choice == 0
     {
-        // Reaching the notice with unsaved edits means "Don't Save" was answered already.
-        app.session.dirty = false;
+        // Reaching the notice with unsaved edits means "Don't Save" was answered, unless edits came since.
+        if app.session.revision() == ask.revision {
+            app.session.dirty = false;
+        }
         let _ = app.execute(ask.command, ask.params);
     }
 }
