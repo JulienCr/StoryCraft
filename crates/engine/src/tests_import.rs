@@ -328,11 +328,10 @@ fn a_foreign_file_changed_meanwhile_is_not_overwritten_silently() {
 fn hostile_fdx_never_panics_and_is_bounded() {
     let wrap = |inner: &str| format!("<?xml version=\"1.0\"?><FinalDraft><Content>{inner}</Content></FinalDraft>");
     let para = "<Paragraph Type=\"Action\"><Text>x</Text></Paragraph>";
-    let bomb = format!(
-        "<?xml version=\"1.0\"?><!DOCTYPE lolz [<!ENTITY lol \"lol\"><!ENTITY lol2 \"&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;\">\
+    let bomb = "<?xml version=\"1.0\"?><!DOCTYPE lolz [<!ENTITY lol \"lol\"><!ENTITY lol2 \"&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;\">\
          <!ENTITY lol3 \"&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;\">]><FinalDraft><Content>\
          <Paragraph Type=\"Action\"><Text>&lol3;</Text></Paragraph></Content></FinalDraft>"
-    );
+        .to_string();
     let truncated = {
         let whole = wrap(&para.repeat(50));
         whole[..whole.len() - 40].to_string()
@@ -377,4 +376,28 @@ fn hostile_fdx_never_panics_and_is_bounded() {
             (_, Err(e)) => assert!(!e.to_string().is_empty(), "{name}: refused with no reason"),
         }
     }
+}
+
+#[test]
+fn pdf_imports_return_typed_items_and_the_plain_sentences() {
+    use scriptcraft_doc::{Template, TheatreStyle};
+    let mut s = Session::new(Script::new());
+    let pdf = io::encode(&crate::sample::script(), Format::Pdf).unwrap();
+    let v = s.run("file.load", &json!({"name": "film.pdf", "data": crate::b64::encode(&pdf)})).unwrap();
+    assert_eq!(count(&v["report"], "pdfActionMargin"), 1, "{}", v["report"]);
+    assert_eq!(item(&v["report"], "pdfActionMargin").unwrap()["severity"], "info");
+    assert!(v["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().starts_with("action margin at")), "{v}");
+    assert!(item(&v["report"], "pdfLayoutGuess").is_none() && item(&v["report"], "pdfTheatreLayout").is_none());
+
+    // A play in the stacked layout: the layout is named.
+    let mut play = crate::sample::script();
+    Template::TheatreFr.apply(&mut play.settings);
+    play.settings.set_theatre_style(TheatreStyle::Stacked);
+    play.normalize().unwrap();
+    let mut t = Session::new(play);
+    let pdf = t.run("document.export", &json!({"format": "pdf"})).unwrap();
+    let mut u = Session::new(Script::new());
+    let v = u.run("file.load", &json!({"name": "play.pdf", "data": pdf["data"]})).unwrap();
+    let layout = item(&v["report"], "pdfTheatreLayout").expect("the layout is named");
+    assert_eq!(layout["detail"][0], "stacked");
 }
