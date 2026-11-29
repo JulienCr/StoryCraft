@@ -1,4 +1,4 @@
-//! Script versions (SC-034b): list, compare, keep and name. Reserved to the person at the keyboard:
+//! Script versions (SC-034b): list, compare, keep, name and restore (SC-034c1). Reserved to the person at the keyboard:
 //! an old text can hold passages the author cut and notes that were never meant to leave.
 //! The browser build has no project package: these commands are not registered there.
 
@@ -24,6 +24,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .human_only(),
         CommandSpec::new("version.save", "Save a Version", "File", v::save)
             .params(r#"{"label": string} (a draft with unsaved changes is saved first; the version keeps the saved text and is never thinned)"#)
+            .pure()
+            .human_only(),
+        CommandSpec::new("version.restore", "Restore a Version", "File", v::restore)
+            .params(r#"{"versionId": id} → {"restored": {what was put back}, "beforeRestore": {the pinned version taken of the session text first}}; one undo step, nothing written to the file until a save; notes, scene sheets and the bible do not change; a version whose text was not kept is refused"#)
             .pure()
             .human_only(),
         CommandSpec::new("version.label", "Name a Version", "File", v::label)

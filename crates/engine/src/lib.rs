@@ -218,3 +218,5 @@ mod tests_typing;
 mod tests_verse;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_versions;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_versions_restore;
