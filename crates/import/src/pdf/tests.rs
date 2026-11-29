@@ -18,7 +18,7 @@ pub fn build(pages: &[Vec<(f32, f32, &str)>]) -> Vec<u8> {
                 Some(rest) => ("F2", rest),
                 None => ("F1", *t),
             };
-            let esc = t.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)");
+            let esc = t.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)").replace('\u{2014}', "\\227");
             c.push_str(&format!("BT /{font} 12 Tf 1 0 0 1 {:.2} {:.2} Tm ({esc}) Tj ET\n", x * 72.0, 792.0 - y * 72.0));
         }
         objs.push(format!(
@@ -127,4 +127,84 @@ fn dual_dialogue_side_by_side() {
         ]
     );
     assert!(r.script.paras[3].dual);
+}
+
+fn kinds(r: &crate::Imported) -> Vec<&'static str> {
+    r.items.iter().map(|n| n.kind).collect()
+}
+
+#[test]
+fn stacked_names_are_told_by_their_bold_not_their_indent() {
+    let p = vec![
+        (1.2, 1.2, "*ARMAND"),
+        (1.2, 1.37, "Bonjour la maison, comment"),
+        (1.2, 1.53, "allez-vous ?"),
+        (2.7, 2.0, "Il entre."),
+        (1.2, 2.5, "*LA COMTESSE"),
+        (1.2, 2.67, "(bas)"),
+        (1.2, 2.83, "Tres bien."),
+        (1.2, 3.33, "*MARC"),
+        (1.2, 3.5, "Moi aussi."),
+    ];
+    let r = crate::import(&build(&[p]), crate::Kind::Pdf).unwrap();
+    assert_eq!(
+        elements(&r),
+        vec![
+            (Element::Character, "ARMAND".into()),
+            (Element::Dialogue, "Bonjour la maison, comment allez-vous ?".into()),
+            (Element::Action, "Il entre.".into()),
+            (Element::Character, "LA COMTESSE".into()),
+            (Element::Parenthetical, "(bas)".into()),
+            (Element::Dialogue, "Tres bien.".into()),
+            (Element::Character, "MARC".into()),
+            (Element::Dialogue, "Moi aussi.".into()),
+        ]
+    );
+    assert!(kinds(&r).contains(&"pdfTheatreLayout"), "{:?}", kinds(&r));
+}
+
+#[test]
+fn inline_names_are_told_by_the_dash_that_follows_them() {
+    let em = "\u{2014}";
+    let lines = [
+        (1.2, 1.2, format!("ARMAND. {em} Bonjour la maison, comment")),
+        (1.2, 1.37, "allez-vous ?".to_string()),
+        (2.7, 1.87, "Il entre.".to_string()),
+        (1.2, 2.37, format!("SKIPPER (V.O.). {em} (bas) Tres bien.")),
+        (1.2, 2.87, format!("MME. {em} Moi aussi.")),
+    ];
+    let p: Vec<(f32, f32, &str)> = lines.iter().map(|(x, y, t)| (*x, *y, t.as_str())).collect();
+    let r = crate::import(&build(&[p]), crate::Kind::Pdf).unwrap();
+    assert_eq!(
+        elements(&r),
+        vec![
+            (Element::Character, "ARMAND".into()),
+            (Element::Dialogue, "Bonjour la maison, comment allez-vous ?".into()),
+            (Element::Action, "Il entre.".into()),
+            (Element::Character, "SKIPPER (V.O.)".into()),
+            (Element::Parenthetical, "(bas)".into()),
+            (Element::Dialogue, "Tres bien.".into()),
+            (Element::Character, "MME".into()),
+            (Element::Dialogue, "Moi aussi.".into()),
+        ]
+    );
+}
+
+#[test]
+fn one_dash_in_an_action_line_is_not_a_speaker() {
+    let em = "\u{2014}";
+    let line = format!("NIGHT {em} the wind drops, and the house holds its breath.");
+    let r = crate::import(&build(&[vec![(1.5, 1.2, "INT. HOUSE - NIGHT"), (1.5, 1.53, line.as_str())]]), crate::Kind::Pdf).unwrap();
+    assert_eq!(r.script.paras.iter().map(|p| p.element).collect::<Vec<_>>(), [Element::SceneHeading, Element::Action]);
+    assert!(!kinds(&r).contains(&"pdfTheatreLayout"));
+}
+
+#[test]
+fn a_continued_cast_page_is_skipped_and_counted() {
+    let cast = vec![(3.5, 1.63, "*DISTRIBUTION (SUITE)"), (1.2, 2.13, "*NELL"), (1.2, 2.47, "*TEO")];
+    let body = vec![(1.5, 1.2, "INT. HOUSE - NIGHT"), (1.5, 1.53, "Rain.")];
+    let r = crate::import(&build(&[cast, body]), crate::Kind::Pdf).unwrap();
+    assert_eq!(elements(&r), vec![(Element::SceneHeading, "INT. HOUSE - NIGHT".into()), (Element::Action, "Rain.".into())]);
+    let item = r.items.iter().find(|n| n.kind == "pdfCastPagesSkipped").unwrap();
+    assert_eq!((item.count, item.level), (1, crate::Level::Info));
 }

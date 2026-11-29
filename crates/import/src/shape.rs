@@ -4,6 +4,10 @@
 
 use scriptcraft_doc::{Element, Para, Span, Style, TitlePage};
 
+/// Stands for a line break inside a speech (the end of a verse) until [`Styled::para`] makes it a newline.
+/// A private-use character, so that [`Styled::clean`] keeps it where it collapses whitespace.
+pub const VERSE_BREAK: char = '\u{e000}';
+
 /// Text with a style per character.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Styled(pub Vec<(char, Style)>);
@@ -52,6 +56,13 @@ impl Styled {
         }
         self.0.extend(more.0.iter().copied());
     }
+    /// Append a line of verse: joined with a line break, not a space.
+    pub fn join_verse(&mut self, more: &Styled) {
+        if !self.0.is_empty() {
+            self.0.push((VERSE_BREAK, Style::PLAIN));
+        }
+        self.0.extend(more.0.iter().copied());
+    }
     /// Remove a trailing suffix (case-insensitive, ignoring trailing spaces).
     pub fn strip_suffix_ci(&mut self, suffix: &str) -> bool {
         let t = self.text();
@@ -78,7 +89,7 @@ impl Styled {
         let mut spans: Vec<Span> = Vec::new();
         for &(c, st) in &self.0 {
             let start = text.len();
-            text.push(c);
+            text.push(if c == VERSE_BREAK { '\n' } else { c });
             if st.is_plain() {
                 continue;
             }
@@ -277,6 +288,12 @@ impl Builder {
     pub fn cont(&mut self, t: &Styled) {
         if let Some(last) = self.paras.last_mut() {
             last.1.join(t);
+        }
+    }
+    /// Continue the last paragraph on a new line of verse.
+    pub fn cont_verse(&mut self, t: &Styled) {
+        if let Some(last) = self.paras.last_mut() {
+            last.1.join_verse(t);
         }
     }
     pub fn last_element(&self) -> Option<Element> {

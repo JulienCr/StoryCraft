@@ -11,11 +11,12 @@ mod file;
 mod font;
 mod obj;
 mod text;
+mod theatre;
 
 use scriptcraft_doc::{Element, Script, Style};
 
-use crate::Imported;
 use crate::shape::{self, Builder, Geometry, Styled, TitleBlocks};
+use crate::{Imported, Level, Note};
 
 /// A run of text on a line (inches from the page's top-left).
 #[derive(Clone, Debug)]
@@ -31,6 +32,8 @@ struct Line {
     y: f32,
     segs: Vec<Seg>,
     scene_number: Option<String>,
+    /// A speaker's name, told by its look rather than its indent (see [`theatre`]).
+    cue: bool,
 }
 
 impl Line {
@@ -69,12 +72,14 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
     }
     let mut pages = Vec::new();
     let mut sizes = Vec::new();
+    let mut cast_pages = 0;
     for (i, p) in refs.iter().enumerate() {
         let t = text::page_text(&f, p);
         sizes.extend(t.glyphs.iter().filter(|g| !g.text.trim().is_empty()).map(|g| g.size as f32));
         let mut page = lines_of(i, t);
         if is_cast_page(&page) {
             page.lines.clear();
+            cast_pages += 1;
         }
         pages.push(page);
     }
@@ -83,14 +88,14 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
     }
     sizes.sort_by(f32::total_cmp);
     let size_pt = sizes.get(sizes.len() / 2).copied().unwrap_or(12.0).clamp(4.0, 72.0);
-    Ok(assemble(pages, size_pt / 72.0))
+    Ok(assemble(pages, size_pt / 72.0, cast_pages))
 }
 
 /// A cast page of a play exported by StoryCraft: a bold `DISTRIBUTION` heading, not script text.
 fn is_cast_page(page: &Page) -> bool {
-    page.lines.first().is_some_and(|l| {
-        matches!(l.text().as_str(), "DISTRIBUTION" | "DISTRIBUTION (SUITE)") && l.segs.iter().all(|s| s.text.0.iter().all(|(_, st)| st.bold))
-    })
+    page.lines
+        .first()
+        .is_some_and(|l| matches!(l.text().as_str(), "DISTRIBUTION" | "DISTRIBUTION (SUITE)") && l.segs.iter().all(|s| theatre::all_bold(&s.text)))
 }
 
 /// Group a page's glyphs into lines of segments.
@@ -143,7 +148,7 @@ fn lines_of(page: usize, t: text::PageText) -> Page {
         }
         let segs: Vec<Seg> = segs.into_iter().map(|s| Seg { text: s.text.clean(), ..s }).filter(|s| !s.text.is_blank()).collect();
         if !segs.is_empty() {
-            lines.push(Line { page, y: (y / 72.0) as f32, segs, scene_number: None });
+            lines.push(Line { page, y: (y / 72.0) as f32, segs, scene_number: None, cue: false });
         }
     }
     Page { width: (t.width / 72.0) as f32, height: (t.height / 72.0) as f32, lines, more: false }
@@ -232,8 +237,9 @@ fn flush_dual(b: &mut Builder, d: Dual) -> String {
     last
 }
 
-fn assemble(mut pages: Vec<Page>, lh: f32) -> Imported {
-    let mut notes = Vec::new();
+fn assemble(mut pages: Vec<Page>, lh: f32, cast_pages: usize) -> Imported {
+    let mut items = Vec::new();
+    let mut furniture = 0usize;
     let mut script = Script::new();
     // The title page.
     let mut first_body = 0;
@@ -248,12 +254,14 @@ fn assemble(mut pages: Vec<Page>, lh: f32) -> Imported {
     for p in pages.iter_mut().skip(first_body) {
         let (h, w) = (p.height, p.width);
         p.more = p.lines.iter().rev().take(3).any(|l| l.text().trim().eq_ignore_ascii_case("(MORE)"));
+        let before = p.lines.len();
         p.lines.retain(|l| {
             let t = l.text();
             let top = l.y < 0.85 || (l.y < 1.05 && l.segs.len() == 1 && is_page_number(&t) && l.x() > w * 0.6);
             let bottom = l.y > h - 0.55 && (is_page_number(&t) || l.y > h - 0.45 || shape::is_break_marker(&t));
             !(top || bottom || shape::is_break_marker(&t))
         });
+        furniture += before - p.lines.len();
     }
     // The action margin, ignoring margin scene numbers.
     let xs: Vec<f32> = pages
@@ -324,9 +332,22 @@ fn assemble(mut pages: Vec<Page>, lh: f32) -> Imported {
         }
     }
     let dialogue_gap = if double >= 3 && double > 2 * single { 2.25 } else { 1.25 };
-    let context = context_elements(&pages, first_body, base, right, lh, dialogue_gap);
-    if context.is_some() {
-        notes.push("not laid out like a screenplay: elements read from context (cues, speeches, stage directions)".into());
+    let char_width = pages.iter().skip(first_body).flat_map(|p| &p.lines).find_map(line_char_width).unwrap_or(0.0);
+    let theatre = theatre::detect(&pages, first_body, base);
+    if let Some(layout) = theatre {
+        theatre::prepare(&mut pages, first_body, layout, base);
+    }
+    let context = context_elements(&pages, first_body, base, right, lh, dialogue_gap, theatre.is_some());
+    match (theatre, &context) {
+        (Some(layout), _) => {
+            let text = format!("read as a {} theatre layout: speakers told by their look", layout.id());
+            items.push(Note::new("pdfTheatreLayout", Level::Info, 1, text).with_detail(vec![layout.id().to_string()]));
+        }
+        (None, Some(_)) => {
+            let text = "not laid out like a screenplay: elements read from context (cues, speeches, stage directions)";
+            items.push(Note::new("pdfLayoutGuess", Level::Approximated, 1, text));
+        }
+        (None, None) => {}
     }
     let mut b = Builder::default();
     let mut last: Option<(usize, f32)> = None;
@@ -335,6 +356,9 @@ fn assemble(mut pages: Vec<Page>, lh: f32) -> Imported {
     let mut dual: Option<Dual> = None;
     let mut dual_y = 0.0f32;
     let mut skipped = 0usize;
+    // Where the last line ended, to tell the end of a verse from a wrapped line.
+    let mut prev_end: Option<f32> = None;
+    let verse_limit = pages.get(first_body).filter(|_| context.is_some()).and_then(|p| theatre::verse_limit(p.width, base, char_width));
 
     let mut prev_more = false;
     for p in pages.iter().skip(first_body) {
@@ -433,7 +457,13 @@ fn assemble(mut pages: Vec<Page>, lh: f32) -> Imported {
                         && e == Element::Action
                         && b.paras.last().is_some_and(|(_, x, _, _)| !x.text().trim_end().ends_with(['.', '!', '?', ':', '"', '\'', '”', ')']))));
             if join && !(e == Element::SceneHeading && l.scene_number.is_some()) {
-                b.cont(&t);
+                let verse = e == Element::Dialogue
+                    && verse_limit.zip(prev_end).is_some_and(|(limit, end)| theatre::is_verse_break(end, char_width, &t, limit));
+                if verse {
+                    b.cont_verse(&t);
+                } else {
+                    b.cont(&t);
+                }
             } else {
                 if e == Element::Character {
                     last_cue = t.text();
@@ -446,6 +476,7 @@ fn assemble(mut pages: Vec<Page>, lh: f32) -> Imported {
             continue_speech = false;
             first_on_page = false;
             last = Some((l.page, l.y));
+            prev_end = Some(l.x_end());
         }
     }
     if let Some(d) = dual.take() {
@@ -453,7 +484,7 @@ fn assemble(mut pages: Vec<Page>, lh: f32) -> Imported {
     }
     let paras = b.finish();
     if paras.is_empty() {
-        notes.push("no script text was recognised".to_string());
+        items.push(Note::new("pdfNothingRecognised", Level::Lost, 1, "no script text was recognised"));
     } else {
         script.paras = paras;
     }
@@ -461,10 +492,27 @@ fn assemble(mut pages: Vec<Page>, lh: f32) -> Imported {
         script.settings.show_scene_numbers = true;
     }
     if skipped > 0 {
-        notes.push(format!("{skipped} speech{} continued across a page break joined", if skipped == 1 { "" } else { "es" }));
+        let text = format!("{skipped} speech{} continued across a page break joined", if skipped == 1 { "" } else { "es" });
+        items.push(Note::new("pdfSpeechesJoined", Level::Info, skipped, text));
     }
-    notes.push(format!("action margin at {base:.2}\" (elements told by indent)"));
-    Imported { script, notes }
+    if cast_pages > 0 {
+        let text = format!("{cast_pages} cast page{} skipped: a list of roles is not script text", if cast_pages == 1 { "" } else { "s" });
+        items.push(Note::new("pdfCastPagesSkipped", Level::Info, cast_pages, text));
+    }
+    if furniture > 0 {
+        let text =
+            format!("{furniture} line{} of page numbers, headers and (MORE)/(CONTINUED) marks left out", if furniture == 1 { "" } else { "s" });
+        items.push(Note::new("pdfPageFurnitureDropped", Level::Info, furniture, text));
+    }
+    let margin = Note::new("pdfActionMargin", Level::Info, 1, format!("action margin at {base:.2}\" (elements told by indent)"));
+    items.push(margin.with_detail(vec![format!("{base:.2} in")]));
+    Imported::new(script, items)
+}
+
+/// The width of one character of a line of a single segment (a monospaced font), inches.
+fn line_char_width(l: &Line) -> Option<f32> {
+    let chars = l.text().chars().count();
+    (l.segs.len() == 1 && chars >= 8).then(|| (l.x_end() - l.x()) / chars as f32)
 }
 
 /// A line that could be a character cue: short, in capitals, not a heading or transition.
@@ -488,11 +536,15 @@ fn context_elements(
     right: f32,
     lh: f32,
     dialogue_gap: f32,
+    named: bool,
 ) -> Option<std::collections::HashMap<(usize, usize), Element>> {
-    // Cues and the line after each.
+    // Cues and the line after each; with `named`, the cues are the lines [`theatre`] marked.
     let mut after: Vec<f32> = Vec::new();
     let mut cues = std::collections::HashSet::new();
-    for p in pages.iter().skip(first_body) {
+    for p in pages.iter().skip(first_body).filter(|_| named) {
+        cues.extend(p.lines.iter().enumerate().filter(|(_, l)| l.cue).map(|(i, l)| (l.page, i)));
+    }
+    for p in pages.iter().skip(first_body).filter(|_| !named) {
         for (i, w) in p.lines.windows(2).enumerate() {
             let (Some(a), Some(n)) = (w.first(), w.get(1)) else { continue };
             let gap = (n.y - a.y) / lh;
@@ -506,13 +558,15 @@ fn context_elements(
             }
         }
     }
-    if after.is_empty() {
-        return None;
-    }
-    after.sort_by(f32::total_cmp);
-    let typical = after.get(after.len() / 2).copied().unwrap_or(1.0);
-    if (typical - 1.0).abs() < 0.35 {
-        return None;
+    if !named {
+        if after.is_empty() {
+            return None;
+        }
+        after.sort_by(f32::total_cmp);
+        let typical = after.get(after.len() / 2).copied().unwrap_or(1.0);
+        if (typical - 1.0).abs() < 0.35 {
+            return None;
+        }
     }
     let mut out = std::collections::HashMap::new();
     let mut in_speech = false;
@@ -542,7 +596,7 @@ fn context_elements(
                 } else {
                     Element::Dialogue
                 }
-            } else if shape::is_heading(t) || (centred && shape::is_caps(t) && t.to_uppercase().starts_with("SCENE")) {
+            } else if shape::is_heading(t) || (centred && shape::is_caps(t) && (t.starts_with("SC\u{c8}NE") || t.starts_with("SCENE"))) {
                 Element::SceneHeading
             } else if ((l.x() + l.x_end()) / 2.0 - mid).abs() < 0.12 && shape::is_caps(t) && !t.ends_with(':') {
                 Element::General
