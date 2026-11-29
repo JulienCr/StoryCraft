@@ -1067,5 +1067,6 @@
   "{name} is not a StoryCraft file: it was converted to be opened. What the conversion changed or did not keep:": "{name} — не файл StoryCraft: чтобы открыть его, он был преобразован. Что преобразование изменило или не сохранило:",
   "Save it as .fdx or .fountain to keep it.": "Сохраните его как .fdx или .fountain, чтобы не потерять.",
   "Saving over this file asks first, and keeps a copy of the original.": "Сохранение поверх этого файла сначала спросит подтверждения и сохранит копию оригинала.",
-  "{name} holds data that a StoryCraft save does not keep:": "{name} содержит данные, которые сохранение StoryCraft не сохраняет:"
+  "{name} holds data that a StoryCraft save does not keep:": "{name} содержит данные, которые сохранение StoryCraft не сохраняет:",
+  "to": "по"
 }

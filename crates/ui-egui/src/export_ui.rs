@@ -1,7 +1,9 @@
 //! The export windows: one per format, with the options, the report of a dry run and the buttons.
 //! Nothing is written until Export; Cancel and Escape write nothing, even over an existing file.
 
-use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
+use std::path::PathBuf;
 
 use egui::RichText;
 use scriptcraft_engine::CmdError;
@@ -106,19 +108,17 @@ impl Window {
 }
 
 /// The export windows' state.
+#[cfg_attr(target_arch = "wasm32", derive(Default))]
 pub struct State {
     pub window: Option<Window>,
     #[cfg(not(target_arch = "wasm32"))]
     opener: Box<dyn FnMut(&Path) -> Result<(), String>>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Default for State {
     fn default() -> Self {
-        State {
-            window: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            opener: Box::new(open_folder),
-        }
+        State { window: None, opener: Box::new(open_folder) }
     }
 }
 
@@ -156,7 +156,8 @@ fn open_folder(path: &Path) -> Result<(), String> {
 pub fn default_target(app: &ScriptApp, ext: &str) -> (Option<PathBuf>, String) {
     let script = &app.session.script;
     let title = script.title.title.lines().next().unwrap_or("").trim();
-    let clean = |s: &str| s.chars().map(|c| if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '-' } else { c }).collect::<String>();
+    let clean =
+        |s: &str| s.chars().map(|c| if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '-' } else { c }).collect::<String>();
     match app.session.project_root() {
         Some(root) => {
             let stem = if title.is_empty() { root.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string() } else { clean(title) };
@@ -212,10 +213,8 @@ fn format_line(app: &mut ScriptApp) -> String {
     let lang = app.prefs.appearance.language;
     let paper = app.session.script.settings.page.paper.name().to_string();
     match app.session.script.settings.theatre {
-        Some(style) => lang.format(
-            "Format: {paper}, French theatre, speech layout: {style}",
-            &[("paper", paper), ("style", lang.text(style.name()).to_string())],
-        ),
+        Some(style) => lang
+            .format("Format: {paper}, French theatre, speech layout: {style}", &[("paper", paper), ("style", lang.text(style.name()).to_string())]),
         None => lang.format("Format: {paper}, film script", &[("paper", paper)]),
     }
 }
@@ -267,16 +266,18 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
             match &dry.outcome {
                 Ok(r) => {
                     egui::ScrollArea::vertical().max_height(360.0).auto_shrink([true, true]).show(ui, |ui| {
-                    if report_text::lost(&r.json) == 0 && report_text::items(&r.json, "approximated").next().is_none() {
-                        ui.label(RichText::new(lang.text("Nothing is lost in this export.")).strong());
-                    }
-                    report_text::show(ui, lang, &t, &r.json, project);
-                    for kept in &r.will_keep {
-                        ui.label(lang.format("This overwrites a file. A copy of what it holds is kept in {path} first.", &[("path", kept.clone())]));
-                    }
-                    if r.overwrites && r.will_keep.is_empty() {
-                        ui.label(lang.text("This replaces the file that is already there."));
-                    }
+                        if report_text::lost(&r.json) == 0 && report_text::items(&r.json, "approximated").next().is_none() {
+                            ui.label(RichText::new(lang.text("Nothing is lost in this export.")).strong());
+                        }
+                        report_text::show(ui, lang, &t, &r.json, project);
+                        for kept in &r.will_keep {
+                            ui.label(
+                                lang.format("This overwrites a file. A copy of what it holds is kept in {path} first.", &[("path", kept.clone())]),
+                            );
+                        }
+                        if r.overwrites && r.will_keep.is_empty() {
+                            ui.label(lang.text("This replaces the file that is already there."));
+                        }
                     });
                 }
                 Err(e) => {

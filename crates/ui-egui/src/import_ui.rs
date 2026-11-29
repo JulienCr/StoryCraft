@@ -97,9 +97,15 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
         lang.text("Opened with conversion"),
         560.0,
         |ui| {
-            ui.label(lang.format("{name} is not a StoryCraft file: it was converted to be opened. What the conversion changed or did not keep:", &[("name", ask.name.clone())]));
+            ui.label(lang.format(
+                "{name} is not a StoryCraft file: it was converted to be opened. What the conversion changed or did not keep:",
+                &[("name", ask.name.clone())],
+            ));
             ui.add_space(4.0);
-            egui::ScrollArea::vertical().max_height(360.0).auto_shrink([true, true]).show(ui, |ui| report_text::show(ui, lang, &t, &ask.report, false));
+            egui::ScrollArea::vertical()
+                .max_height(360.0)
+                .auto_shrink([true, true])
+                .show(ui, |ui| report_text::show(ui, lang, &t, &ask.report, false));
             ui.add_space(4.0);
             let advice = if ask.imported {
                 "Save it as .fdx or .fountain to keep it."

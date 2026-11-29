@@ -500,7 +500,10 @@ mod project {
         let default = run(&mut s, "document.export", json!({"format": "pdf", "dryRun": true}))["report"].clone();
         assert_eq!(count(&default, "castDescriptionsFromBible"), 1, "an empty description prints nothing, a hypothesis is left out");
         let left = item(&default, "castDescriptionsLeftOut").unwrap();
-        assert_eq!((left["count"].clone(), left["detail"].clone(), left["severity"].clone()), (json!(1), json!(["ARMAND (hypothesis)"]), json!("info")));
+        assert_eq!(
+            (left["count"].clone(), left["detail"].clone(), left["severity"].clone()),
+            (json!(1), json!(["ARMAND (hypothesis)"]), json!("info"))
+        );
         assert!(item(&default, "castDescriptionsNotCanonical").is_none());
         let page = drawn(&mut s, json!({}));
         assert!(page.contains("Une femme du monde.") && !page.contains("Peut-etre son neveu."), "the cast page: {page}");

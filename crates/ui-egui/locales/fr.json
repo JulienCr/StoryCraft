@@ -1067,5 +1067,6 @@
   "{name} is not a StoryCraft file: it was converted to be opened. What the conversion changed or did not keep:": "{name} n’est pas un fichier StoryCraft : il a été converti pour être ouvert. Ce que la conversion a modifié ou n’a pas gardé :",
   "Save it as .fdx or .fountain to keep it.": "Enregistrez-le en .fdx ou .fountain pour le garder.",
   "Saving over this file asks first, and keeps a copy of the original.": "Enregistrer par-dessus ce fichier demandera d’abord confirmation, et gardera une copie de l’original.",
-  "{name} holds data that a StoryCraft save does not keep:": "{name} contient des données qu’un enregistrement StoryCraft ne garde pas :"
+  "{name} holds data that a StoryCraft save does not keep:": "{name} contient des données qu’un enregistrement StoryCraft ne garde pas :",
+  "to": "à"
 }

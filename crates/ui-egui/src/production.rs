@@ -117,7 +117,7 @@ impl PrintForm {
         ui.horizontal(|ui| {
             ui.radio_value(&mut self.all, false, lang.text("Pages"));
             let a = ui.add(egui::DragValue::new(&mut self.from).range(1..=pages));
-            ui.label("to");
+            ui.label(lang.text("to"));
             let b = ui.add(egui::DragValue::new(&mut self.to).range(1..=pages));
             if a.changed() || b.changed() {
                 self.all = false;

@@ -9,6 +9,7 @@ use crate::i18n::Language;
 use crate::theme::Tokens;
 
 /// `(kind, one, many)`: the sentence of an item with a count of one, and with any other count.
+#[rustfmt::skip]
 const KINDS: &[(&str, &str, &str)] = &[
     ("boneyardsDropped", "{n} comment between /* and */ is not in the file", "{n} comments between /* and */ are not in the file"),
     ("unclosedRegionsDropped", "{n} unclosed comment or note: the text after it is not in the file", "{n} unclosed comments or notes: the text after them is not in the file"),
@@ -83,12 +84,8 @@ const KINDS: &[(&str, &str, &str)] = &[
 const HIDDEN_DETAIL: &[&str] = &["pages", "profile", "theatreProfileDropped"];
 
 /// The severities, most serious first, with the heading of each group.
-pub(crate) const SEVERITIES: [(&str, &str); 4] = [
-    ("lost", "Lost: not in the file"),
-    ("approximated", "Changed"),
-    ("extension", "Kept, but ignored by other software"),
-    ("info", "Good to know"),
-];
+pub(crate) const SEVERITIES: [(&str, &str); 4] =
+    [("lost", "Lost: not in the file"), ("approximated", "Changed"), ("extension", "Kept, but ignored by other software"), ("info", "Good to know")];
 
 /// The sentence of one report item, with its detail in parentheses.
 pub(crate) fn item_text(lang: Language, item: &Value) -> String {
@@ -104,7 +101,7 @@ pub(crate) fn item_text(lang: Language, item: &Value) -> String {
     };
     let mut out = if details.is_empty() { text } else { format!("{text} ({})", details.join(", ")) };
     if item["recoverable"] == "no" {
-        out.push_str(&lang.text(" — not recoverable once the window closes"));
+        out.push_str(lang.text(" — not recoverable once the window closes"));
     }
     out
 }
@@ -215,5 +212,72 @@ pub(crate) fn show(ui: &mut egui::Ui, lang: Language, t: &Tokens, report: &Value
     }
     if let Some(line) = not_included(lang, report, project) {
         ui.label(RichText::new(line).color(t.text_soft));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// The kind ids the engine's report builders spell out (the scan of `tests_conversion.rs`).
+    fn emitted_kinds() -> std::collections::BTreeSet<String> {
+        let sources = [
+            include_str!("../../engine/src/conversion/breakdown.rs"),
+            include_str!("../../engine/src/conversion/fdx.rs"),
+            include_str!("../../engine/src/conversion/import.rs"),
+            include_str!("../../engine/src/io.rs"),
+            include_str!("../../import/src/celtx.rs"),
+            include_str!("../../import/src/docx.rs"),
+            include_str!("../../import/src/pdf/mod.rs"),
+            include_str!("../../engine/src/conversion/fountain.rs"),
+            include_str!("../../engine/src/conversion/layers.rs"),
+            include_str!("../../engine/src/conversion/pdf.rs"),
+            include_str!("../../engine/src/conversion/source.rs"),
+        ];
+        let openers = ["Item::lost(", "Item::approximated(", "Item::extension(", "Item::info(", "dropped(", "ext(", "kind: ", "Note::new("];
+        let mut kinds = std::collections::BTreeSet::new();
+        for src in sources {
+            for opener in openers {
+                for (at, _) in src.match_indices(opener) {
+                    let after = src[at + opener.len()..].trim_start();
+                    if let Some(lit) = after.strip_prefix('"').and_then(|r| r.split('"').next()) {
+                        kinds.insert(lit.to_string());
+                    }
+                }
+            }
+        }
+        kinds
+    }
+
+    #[test]
+    fn every_kind_the_engine_emits_has_a_sentence_in_all_three_languages() {
+        let kinds = emitted_kinds();
+        assert!(kinds.len() > 40, "the scan found only {kinds:?}");
+        for kind in kinds.iter().filter(|k| !matches!(k.as_str(), "profile" | "bible" | "projectNotes" | "sceneSheets" | "versions")) {
+            let item = json!({"kind": kind, "severity": "info", "count": 2, "text": "ENGINE FALLBACK"});
+            let en = item_text(Language::English, &item);
+            assert!(!en.contains("ENGINE FALLBACK"), "{kind} has no sentence in report_text.rs");
+            for language in [Language::French, Language::Russian] {
+                let said = item_text(language, &item);
+                assert_ne!(said, en, "{kind} is not translated into {language:?}");
+                assert_eq!(said.contains('2'), en.contains('2'), "{kind}: the count survives in {language:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_unknown_kind_falls_back_to_the_engine_sentence() {
+        let item = json!({"kind": "somethingNew", "severity": "lost", "count": 1, "text": "1 new thing is gone"});
+        assert_eq!(item_text(Language::French, &item), "1 new thing is gone");
+    }
+
+    #[test]
+    fn the_not_included_line_gives_counts_and_never_text() {
+        let report = json!({"notIncluded": [{"kind": "bible", "count": 2}, {"kind": "projectNotes", "count": 3, "private": 2, "unreadable": 0}]});
+        assert_eq!(not_included(Language::English, &report, true).unwrap(), "Not included: bible 2, project notes 3 (2 private), script versions");
+        assert_eq!(not_included(Language::English, &report, false).unwrap(), "Not included: bible 2, project notes 3 (2 private)");
+        assert!(not_included(Language::English, &json!({"notIncluded": []}), false).is_none());
     }
 }

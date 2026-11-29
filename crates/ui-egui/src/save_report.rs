@@ -27,10 +27,12 @@ pub(crate) fn announce(app: &mut ScriptApp, id: &str, result: &Value) {
             0 => return,
             n => lang.format("Comments or notes moved in the file: {n}", &[("n", n.to_string())]),
         },
-        "file.exportPdf" | "file.exportFdx" | "file.exportFountain" if result["dryRun"] != true => match crate::report_text::lost(&result["report"]) {
-            0 => return,
-            n => lang.format("Left out of the export: {n}", &[("n", n.to_string())]),
-        },
+        "file.exportPdf" | "file.exportFdx" | "file.exportFountain" if result["dryRun"] != true => {
+            match crate::report_text::lost(&result["report"]) {
+                0 => return,
+                n => lang.format("Left out of the export: {n}", &[("n", n.to_string())]),
+            }
+        }
         _ => return,
     };
     let sep = if lang == Language::French { "\u{202f}; " } else { "; " };
