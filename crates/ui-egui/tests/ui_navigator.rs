@@ -274,6 +274,18 @@ fn a_navigator_click_in_plan_mode_selects_and_stays_in_plan() {
 }
 
 #[test]
+fn a_click_from_a_screen_that_shows_no_scene_opens_the_page() {
+    let (mut h, dir) = acts_window("placeholder");
+    h.state_mut().execute("ui.mode", json!({"mode": "rehearsal"})).unwrap();
+    step(&mut h, 3);
+    assert_eq!(scriptcraft_ui_egui::shell::mode(h.state()), Mode::Rehearsal);
+    let at = grab(row(&h, 4));
+    click(&mut h, at);
+    assert_eq!(scriptcraft_ui_egui::shell::mode(h.state()), Mode::Writing, "the placeholder gives way to the page");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn after_a_drop_the_inspector_shows_the_moved_scene_sheet_and_notes() {
     let dir = scratch("inspector");
     let mut h = project_window(&dir);
@@ -407,4 +419,103 @@ fn the_search_reads_headings_numbers_summaries_tags_and_cue_names_without_case_o
     assert_eq!(found(&mut h, "zzz"), Vec::<usize>::new());
     assert!(h.query_by_label_contains("No scene matches").is_some(), "an empty answer says so");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A play of three acts and eight scenes, for the screenshots.
+fn bal() -> scriptcraft_doc::Script {
+    use scriptcraft_doc::{Element, Para, Script, StructureKind, StructurePoint, TheatreStyle};
+    let scenes = [
+        ("SC\u{c8}NE 1 \u{2013} LE JARDIN", "La Comtesse s\u{2019}impatiente et accueille Armand.", ["LA COMTESSE", "ARMAND"]),
+        ("SC\u{c8}NE 2 \u{2013} LE SALON", "Armand sort. Juliette apporte un plateau.", ["LA COMTESSE", "JULIETTE"]),
+        ("SC\u{c8}NE 3 \u{2013} LA V\u{c9}RANDA", "", ["ARMAND", "JULIETTE"]),
+        ("SC\u{c8}NE 1 \u{2013} LE JARDIN", "Trois ans plus tard. Les masques sont tomb\u{e9}s.", ["LA COMTESSE", "ARMAND"]),
+        ("SC\u{c8}NE 2 \u{2013} LA CAVE", "Juliette d\u{e9}couvre la cave.", ["JULIETTE", "ARMAND"]),
+        ("SC\u{c8}NE 3 \u{2013} LE GRENIER", "", ["LA COMTESSE", "JULIETTE"]),
+        ("SC\u{c8}NE 1 \u{2013} LE SALON", "Le bal commence.", ["LA COMTESSE", "ARMAND"]),
+        ("SC\u{c8}NE 2 \u{2013} LE JARDIN", "", ["ARMAND", "JULIETTE"]),
+    ];
+    let (mut paras, mut starts) = (Vec::new(), Vec::new());
+    for (heading, summary, cast) in scenes {
+        starts.push(paras.len());
+        let mut head = Para::new(Element::SceneHeading, heading);
+        head.summary = summary.to_string();
+        paras.push(head);
+        for who in cast {
+            paras.push(Para::new(Element::Character, who));
+            paras.push(Para::new(Element::Dialogue, "Madame, vous \u{ea}tes en avance sur vos regrets."));
+        }
+    }
+    let mut script = Script::from_paras(paras).unwrap();
+    for (at, title) in [(0, "ACTE I"), (3, "ACTE II"), (6, "ACTE III")] {
+        script.paras[starts[at]].structure.push(StructurePoint::new(StructureKind::Act, title, "", None));
+    }
+    script.settings.set_theatre_style(TheatreStyle::Centered);
+    script
+}
+
+/// `STORYCRAFT_SHOTS=<folder> cargo test -p scriptcraft-ui-egui --test ui_navigator -- --ignored renders`
+#[test]
+#[ignore = "needs a GPU adapter; writes PNGs of the Navigator"]
+fn renders_the_navigator_screenshots() {
+    let out = PathBuf::from(std::env::var("STORYCRAFT_SHOTS").expect("set STORYCRAFT_SHOTS to an output folder"));
+    std::fs::create_dir_all(&out).unwrap();
+    for (width, height) in [(1440.0, 900.0), (1280.0, 720.0)] {
+        for dark in [false, true] {
+            let name =
+                |what: &str| out.join(format!("navigator-{what}-{}-{}x{}.png", if dark { "sombre" } else { "clair" }, width as u32, height as u32));
+            let window = || {
+                let mut app = ScriptApp::new(Session::new(bal()));
+                app.dialogs = false;
+                app.canvas.blink = false;
+                app.prefs.appearance.language = Language::French;
+                app.prefs.layout.inspector_open = true;
+                let mut h = harness_sized(app, egui::vec2(width, height));
+                step(&mut h, 5);
+                h.state_mut().execute(if dark { "ui.theme.dark" } else { "ui.theme.light" }, json!({})).unwrap();
+                h.state_mut().execute("scene.goto", json!({"index": 1})).unwrap();
+                step(&mut h, 4);
+                h
+            };
+            let shot = |h: &mut Window, path: PathBuf| {
+                h.state_mut().set_status("");
+                step(h, 4);
+                h.render().expect("render").save(path).expect("save");
+            };
+
+            // A search for a cue name narrows the tree to the scenes and acts that hold it.
+            let mut h = window();
+            h.get_by_label("Rechercher\u{2026}").click();
+            step(&mut h, 2);
+            push(&mut h, Event::Text("juliette".into()));
+            step(&mut h, 4);
+            shot(&mut h, name("recherche"));
+
+            // A scene held between two acts: the line sits in act I, indented under it.
+            let mut h = window();
+            let from = grab(row(&h, 6));
+            let to = pos2(from.x, gap_before(&h, 4));
+            begin_drag(&mut h, from, to);
+            shot(&mut h, name("glisser"));
+
+            // Plan: the outline board and the ribbon show the scene the Navigator selected.
+            let mut h = window();
+            h.state_mut().execute("ui.mode", json!({"mode": "plan"})).unwrap();
+            h.state_mut().execute("ui.view.outline", json!({})).unwrap();
+            step(&mut h, 4);
+            let at = grab(row(&h, 6));
+            click(&mut h, at);
+            shot(&mut h, name("plan"));
+        }
+    }
+}
+
+fn harness_sized(app: ScriptApp, size: egui::Vec2) -> Window {
+    egui_kittest::Harness::builder().with_size(size).build_ui_state(
+        |ui, app: &mut ScriptApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    )
 }
