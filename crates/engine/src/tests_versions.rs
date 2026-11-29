@@ -180,6 +180,15 @@ fn a_text_that_was_not_kept_is_listed_and_refuses_to_compare() {
     assert!(s.run("version.compare", &json!({"a": {"revision": 99}})).is_err());
     assert!(s.run("version.compare", &json!({"a": {"version": 99}})).is_err());
     assert!(s.run("version.compare", &json!({"a": 3})).is_err());
+
+    // A text whose file went missing is reported as not kept, even though its row says it is.
+    let third: String = rusqlite::Connection::open(root.join("storycraft.sqlite"))
+        .unwrap()
+        .query_row("SELECT text_sha256 FROM revisions WHERE revision = 3", [], |r| r.get(0))
+        .unwrap();
+    std::fs::remove_file(root.join("versions").join(&third[..2]).join(&third)).unwrap();
+    let rows = list(&mut s);
+    assert_eq!(rows.iter().filter(|r| r["textKept"] == true).count(), 0, "{rows:?}");
     assert!(s.run("version.compare", &json!({})).is_err());
 }
 

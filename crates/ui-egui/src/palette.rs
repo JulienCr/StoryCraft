@@ -101,6 +101,7 @@ const ENTRIES: &[Entry] = &[
     e("View", "Outline", "ui.view.outline"),
     e("View", "Beat Board", "ui.view.beats"),
     e("View", "Story Map", "ui.toggleStoryMap"),
+    e("View", "Versions", "ui.versions"),
     e("View", "Act and Scene Ribbon", "ui.theatre.ribbon"),
     e("View", "Cast Column", "ui.theatre.cast"),
     e("View", "Who Is on Stage?", "ui.theatre.stage"),

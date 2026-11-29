@@ -319,7 +319,7 @@ fn changes_window(app: &mut ScriptApp, ctx: &egui::Context) {
 
 /// Word pieces as one wrapped text: removed words struck through in red, added ones underlined
 /// in green.
-fn pieces_job(pieces: &[Value], ink: Color32) -> LayoutJob {
+pub(crate) fn pieces_job(pieces: &[Value], ink: Color32) -> LayoutJob {
     let mut job = LayoutJob::default();
     let font = FontId::monospace(12.0);
     for pc in pieces {

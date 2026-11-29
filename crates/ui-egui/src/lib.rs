@@ -44,6 +44,7 @@ pub mod split;
 pub mod storymap;
 pub mod theatre_ui;
 pub mod theme;
+pub mod versions_ui;
 
 use std::sync::mpsc::Receiver;
 
@@ -164,6 +165,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.trackChanges", "Show Changes…", "Tools › Track Changes", ""),
     ("ui.compare", "Compare with Draft…", "Tools", ""),
     ("ui.compareWindow", "Compare Drafts Window", "Tools", ""),
+    ("ui.versions", "Versions", "View", ""),
     ("ui.ai.ask", "Ask the Assistant…", "Tools", ""),
     ("ui.ai.settings", "AI Settings…", "Tools", ""),
     ("ui.ai.cancel", "Cancel AI Request", "Tools", ""),
@@ -291,6 +293,8 @@ pub struct ScriptApp {
     pub(crate) scene_sheet: scene_sheet::State,
     /// The AI assistant (SC-019c).
     pub ai: ai_ui::State,
+    /// The versions panel and the comparison (SC-034b).
+    pub versions_ui: versions_ui::State,
     /// When the script was last autosaved (seconds of UI time).
     last_autosave: f64,
     /// Status-bar message and when it was set (seconds since start).
@@ -385,6 +389,7 @@ impl ScriptApp {
             bible_ui: bible_ui::State::default(),
             scene_sheet: scene_sheet::State::default(),
             ai: ai_ui::State::default(),
+            versions_ui: versions_ui::State::default(),
             dialog_buttons: Vec::new(),
             host: None,
             inbox: Inbox::default(),
@@ -790,6 +795,7 @@ impl ScriptApp {
             "ui.view.beats" => split::set_view(self, View::BeatBoard),
             "ui.view.outline" => split::set_view(self, View::Outline),
             "ui.toggleStoryMap" => self.story_map = p.get("on").and_then(Value::as_bool).unwrap_or(!self.story_map),
+            "ui.versions" => versions_ui::toggle(self, p.get("on").and_then(Value::as_bool)),
             "ui.theatre.ribbon" | "ui.theatre.cast" | "ui.theatre.stage" => theatre_ui::toggle(self, id, p)?,
             "ui.split" => {
                 let mode = match p.get("mode").and_then(Value::as_str) {
@@ -1253,10 +1259,16 @@ impl ScriptApp {
         if self.story_map {
             storymap::panel(self, ui);
         }
+        versions_ui::panel(self, ui);
         let t = self.tokens();
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.desk)).show(ui, |ui| match self.placeholder {
-            Some(m) => shell::placeholder(self, ui, m),
-            None => theatre_ui::central(self, ui),
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.desk)).show(ui, |ui| {
+            if versions_ui::showing(self) {
+                return versions_ui::view(self, ui);
+            }
+            match self.placeholder {
+                Some(m) => shell::placeholder(self, ui, m),
+                None => theatre_ui::central(self, ui),
+            }
         });
         self.dialog_buttons.clear();
         chrome::dialogs(self, &ctx);

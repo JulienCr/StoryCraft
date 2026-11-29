@@ -47,23 +47,25 @@ fn link(s: &Session) -> Result<ProjectLink, CmdError> {
     s.project.clone().ok_or_else(|| CmdError::Disabled("no project is open".into()))
 }
 
-fn entry(v: &VersionRecord) -> Value {
+fn entry(v: &VersionRecord, kept: bool) -> Value {
     json!({
         "id": v.version_id, "revision": v.revision, "kind": v.kind.as_str(), "label": v.label, "pinned": v.pinned,
-        "size": v.text_size, "takenAt": v.taken_at_ms, "textKept": v.text_kept,
+        "size": v.text_size, "takenAt": v.taken_at_ms, "textKept": kept,
     })
 }
 
-/// `version.list`: every kept text of the open document, newest first, and the saved revisions
-/// no version holds (they predate versions: `textKept` says whether a file is there anyway).
+/// `version.list`: every version of the open document, newest first, and the saved revisions no
+/// version holds (they predate versions). `textKept` is true when the row says so and the file is there.
 pub(crate) fn list(s: &mut Session, _: &Value) -> CmdResult {
     let link = link(s)?;
     let (doc, root) = (link.doc_id(), link.root());
     let (versions, revisions) =
         link.with_project(|project| Ok::<_, storycraft_project::Error>((project.versions(&doc)?, project.revisions(&doc)?))).map_err(failed)?;
     let kept: HashSet<&str> = versions.iter().map(|v| v.text_sha256.as_str()).collect();
-    let mut rows: Vec<(i64, i64, i64, Value)> =
-        versions.iter().map(|v| (v.taken_at_ms, v.revision.unwrap_or(i64::MAX), v.version_id, entry(v))).collect();
+    let mut rows: Vec<(i64, i64, i64, Value)> = versions
+        .iter()
+        .map(|v| (v.taken_at_ms, v.revision.unwrap_or(i64::MAX), v.version_id, entry(v, v.text_kept && has_file(&root, &v.text_sha256))))
+        .collect();
     let mut previous: Option<&str> = None;
     for r in &revisions {
         let changed = previous != Some(r.text_sha256.as_str());
@@ -189,7 +191,7 @@ pub(crate) fn save(s: &mut Session, v: &Value) -> CmdResult {
         })
         .map_err(failed)?;
     let made = made.ok_or_else(|| CmdError::Failed("nothing is saved yet".into()))?;
-    Ok(json!({"version": entry(&made)}))
+    Ok(json!({"version": entry(&made, true)}))
 }
 
 /// `version.label`: name a kept version, or clear its name (`label` null).
@@ -212,5 +214,5 @@ pub(crate) fn label(s: &mut Session, v: &Value) -> CmdResult {
         })
         .map_err(failed)?;
     let updated = updated.ok_or_else(|| CmdError::Params(format!("this document has no version {id}")))?;
-    Ok(json!({"version": entry(&updated)}))
+    Ok(json!({"version": entry(&updated, updated.text_kept)}))
 }

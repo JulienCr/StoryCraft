@@ -1182,7 +1182,7 @@ mod native {
     }
 
     /// `ms` since the epoch as a UTC date and time, in the language's order.
-    pub(super) fn stamp(lang: Language, ms: i64) -> String {
+    pub(crate) fn stamp(lang: Language, ms: i64) -> String {
         let days = ms.div_euclid(86_400_000);
         let secs = ms.rem_euclid(86_400_000) / 1000;
         let (h, m) = (secs / 3600, secs % 3600 / 60);
