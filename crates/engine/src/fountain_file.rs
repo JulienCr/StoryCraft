@@ -822,7 +822,7 @@ pub(crate) fn export(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     let conversion = crate::conversion::fountain(s, &report, kept_original.as_deref());
     let mut out = json!({
         "path": target.display().to_string(), "format": "Fountain",
-        "report": crate::conversion::merged(export_report_json(&report), &conversion),
+        "report": conversion.json(),
     });
     if p::bool(v, "dryRun").unwrap_or(false) {
         if let Some(o) = out.as_object_mut() {

@@ -5,7 +5,7 @@ use storycraft_fountain_src::native_fields;
 use super::fountain::text_notes;
 use super::{ConversionReport, Item, Recoverable, layers, source};
 use crate::Session;
-use crate::cmd::theatre::{PdfJob, cast_roles};
+use crate::cmd::theatre::{CastDescriptions, PdfJob, cast_roles};
 use crate::io::Format;
 
 /// What a PDF of `job` prints: its pages and paper, what it leaves out, the glyphs it cannot draw.
@@ -18,7 +18,7 @@ pub(crate) fn pdf(s: &Session, job: &PdfJob) -> ConversionReport {
     out.add(Item::info("profile", 1, ("profile", "profiles"), "in use").with_detail([profile]));
     out.add(Item::info("castPages", job.extras.cast.len(), ("cast page", "cast pages"), "printed after the title page"));
     if !job.extras.cast.is_empty() {
-        add_cast_descriptions(&mut out, s);
+        add_cast_descriptions(&mut out, s, job.descriptions);
     }
     let missing = scriptcraft_pdf::missing_glyphs(&job.layout, &job.pages, &job.extras);
     let occurrences = missing.iter().map(|(_, n)| n).sum();
@@ -42,17 +42,25 @@ pub(crate) fn pdf(s: &Session, job: &PdfJob) -> ConversionReport {
     out
 }
 
-/// The bible descriptions the cast page prints, whatever their canon status.
-fn add_cast_descriptions(out: &mut ConversionReport, s: &Session) {
+/// The bible descriptions the cast page prints, and those the chosen mode leaves out.
+fn add_cast_descriptions(out: &mut ConversionReport, s: &Session, mode: CastDescriptions) {
     let (roles, from_bible) = cast_roles(s);
     if !from_bible {
         return;
     }
-    let printed: Vec<_> = roles.iter().filter(|r| !r.entry.description.is_empty()).collect();
+    let described = roles.iter().filter(|r| !r.entry.description.is_empty());
+    let (printed, left_out): (Vec<_>, Vec<_>) = described.partition(|r| mode.prints(r.canon));
     out.add(Item::info("castDescriptionsFromBible", printed.len(), ("description", "descriptions"), "printed on the cast page"));
-    let other: Vec<_> = printed.iter().filter(|r| r.canon.is_some_and(|c| c != "canonical")).collect();
-    let names = other.iter().map(|r| format!("{} ({})", r.entry.name, r.canon.unwrap_or_default()));
+    let names = |roles: &[&crate::cmd::theatre::CastRole]| -> Vec<String> {
+        roles.iter().map(|r| format!("{} ({})", r.entry.name, r.canon.unwrap_or_default())).collect()
+    };
+    let other: Vec<_> = printed.iter().copied().filter(|r| r.canon.is_some_and(|c| c != "canonical")).collect();
     out.add(
-        Item::info("castDescriptionsNotCanonical", other.len(), ("description", "descriptions"), "printed although not canonical").with_detail(names),
+        Item::info("castDescriptionsNotCanonical", other.len(), ("description", "descriptions"), "printed although not canonical")
+            .with_detail(names(&other)),
+    );
+    out.add(
+        Item::info("castDescriptionsLeftOut", left_out.len(), ("description", "descriptions"), "left off the cast page: not canonical")
+            .with_detail(names(&left_out)),
     );
 }

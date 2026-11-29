@@ -53,10 +53,15 @@ file as the base of the next save, so only the changed blocks are rewritten.
 
 ## Export reports
 
-`file.exportPdf`, `file.exportFdx`, `file.exportFountain`, `file.exportBreakdown` and `document.export` (every format, `csv` included) return a `report` (the Fountain
-export keeps its older keys inside it) and take `dryRun: true`: the report is returned, nothing is written
+`file.exportPdf`, `file.exportFdx`, `file.exportFountain`, `file.exportBreakdown` and `document.export` (every format, `csv` included) return a `report` and take `dryRun: true`: the report is returned, nothing is written
 (`document.export` then omits `data`). A PDF export overwrites its target as before; `willOverwrite` tells
-whether one exists, and `willKeep` is empty because only the Fountain and FDX exports keep a copy. An FDX export (and
+whether one exists, and `willKeep` is empty because only the Fountain and FDX exports keep a copy.
+Options: `file.exportPdf` (and `document.export` `pdf`) take the page options of `print.render` (`from`, `to`,
+`titlePage`, `revisedOnly`, `castPage`, `role`) and `castDescriptions` (`"canonical"` by default: the cast page prints
+only the bible descriptions of canonical characters; `"all"` prints every one; `print.render` and `theatre.cast` take it
+too). `file.exportFdx` takes `textNotes` (default `true`: the `[[ ]]` notes travel as script notes; `false` leaves them
+out and reports them as `textNotesDropped`). `document.export` `fountain` takes `includeBoard`. Project notes never
+leave in any format, public or private. An FDX export (and
 `file.save` / `file.saveAs` to `.fdx`) over a Final Draft file that holds anything ScriptCraft does not keep (see
 "Import reports") stops with the pending state `importLoss` unless `allowLossy: true`; the file is then kept
 byte for byte in the pristine store. The dry run returns `requiresAllowLossy` and `willKeep` (the copy it would make).
@@ -84,8 +89,9 @@ A file that cannot be read as FDX is kept too, without a question.
   `emptyParagraphsDropped`, `verseBlanksDropped`, `textNotesCarried`.
 - Kinds, FDX: `productionTagsExtension`, `alternatesExtension`, `revisionMarksExtension`, `pendingChangesExtension`,
   `lockedPagesExtension`, `omittedScenesExtension`, `theatreProfileExtension`, `beatLinksExtension`,
-  `textNotesCarried`, `verseBreaksUnconfirmed`.
-- Kinds, PDF: `pages`, `profile`, `castPages`, `castDescriptionsFromBible`, `castDescriptionsNotCanonical`,
+  `textNotesCarried`, `textNotesDropped` (`textNotes: false`), `verseBreaksUnconfirmed`.
+- Kinds, PDF: `pages`, `profile`, `castPages`, `castDescriptionsFromBible`, `castDescriptionsNotCanonical` (`all`: printed
+  although not canonical), `castDescriptionsLeftOut` (the default: not printed, with the names and their standing),
   `glyphsMissing`, `textNotesNotPrinted`, `productionTagsNotPrinted`, `alternatesNotPrinted`.
 - Kinds, breakdown CSV: `productionTagsListed`.
 - Kinds, with a project: `layerUnavailable` (a layer could not be counted; its `detail` names the layer, never the
@@ -97,7 +103,7 @@ when a `lost` item exists. A target that is a foreign Final Draft file needs `--
 ## Import reports
 
 `file.open`, `file.import` and `file.load` of an `.fdx`, `.docx`, `.celtx` or `.pdf` return `report` (the same shape,
-`"direction": "import"`, `"to": "script"`) next to the plain sentences in `notes`. A file ScriptCraft wrote reports no
+`"direction": "import"`, `"to": "script"`; the plain `notes` sentences of earlier versions are gone). A file ScriptCraft wrote reports no
 item. The first `file.save` / `file.saveAs` / `file.exportFdx` over a file whose read reports any item, `info` included,
 stops on `importLoss` (see above).
 

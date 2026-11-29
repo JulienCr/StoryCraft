@@ -17,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"style": "centered"|"inline"|"stacked"} (a theatre document only: apply the `theatre-fr` template first)"#)
             .when(is_theatre),
         CommandSpec::new("theatre.cast", "Cast List", "Document › Speech Layout", cast)
-            .params(r#"→ {"cast": [{"name", "description"}], "bible": bool} (the cast page's roles, in order of first cue)"#)
+            .params(r#"{"castDescriptions": "canonical" (default: only canonical bible descriptions)|"all"} → {"cast": [{"name", "description"}], "bible": bool} (the cast page's roles, in order of first cue)"#)
             .pure(),
     ]
 }
@@ -90,41 +90,83 @@ fn canon_id(c: storycraft_bible::CanonStatus) -> &'static str {
     }
 }
 
+/// Which bible descriptions the cast page prints (D-019 e).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CastDescriptions {
+    /// Only the descriptions of characters whose standing is canonical.
+    #[default]
+    Canonical,
+    /// Every description, whatever the standing.
+    All,
+}
+
+impl CastDescriptions {
+    /// The `castDescriptions` parameter: `"canonical"` (the default) or `"all"`.
+    pub fn from_params(v: &Value) -> Result<Self, CmdError> {
+        match p::str(v, "castDescriptions") {
+            None | Some("canonical") => Ok(Self::Canonical),
+            Some("all") => Ok(Self::All),
+            Some(other) => Err(CmdError::Params(format!("unknown castDescriptions `{other}` (canonical or all)"))),
+        }
+    }
+
+    /// Whether the description of a role with this standing is printed.
+    pub fn prints(self, canon: Option<&str>) -> bool {
+        self == Self::All || canon.is_none_or(|c| c == "canonical")
+    }
+}
+
 /// [`cast_roles`] without the standing: what the cast page prints.
-pub fn cast_entries(s: &Session) -> (Vec<CastEntry>, bool) {
+pub fn cast_entries(s: &Session, mode: CastDescriptions) -> (Vec<CastEntry>, bool) {
     let (roles, bible) = cast_roles(s);
-    (roles.into_iter().map(|r| r.entry).collect(), bible)
+    let entries = roles
+        .into_iter()
+        .map(|mut r| {
+            if !mode.prints(r.canon) {
+                r.entry.description.clear();
+            }
+            r.entry
+        })
+        .collect();
+    (entries, bible)
 }
 
 /// What a PDF of the open script adds: the cast pages when `cast` and the script is a play, and
 /// the highlight of `role`. Every PDF the session writes takes its cast from here.
-pub fn extras(s: &Session, cast: bool, role: Option<&str>) -> scriptcraft_pdf::Extras {
-    let cast = if cast && s.script.settings.theatre.is_some() { scriptcraft_layout::cast_pages(&s.script, &cast_entries(s).0) } else { Vec::new() };
+pub fn extras(s: &Session, cast: bool, role: Option<&str>, descriptions: CastDescriptions) -> scriptcraft_pdf::Extras {
+    let cast = if cast && s.script.settings.theatre.is_some() {
+        scriptcraft_layout::cast_pages(&s.script, &cast_entries(s, descriptions).0)
+    } else {
+        Vec::new()
+    };
     scriptcraft_pdf::Extras { cast, highlight: role.map(|r| role_keys(s, r)).unwrap_or_default() }
 }
 
-/// The pages and extras of the PDF the session writes for the whole script.
+/// The pages and extras of the PDF the session writes.
 pub struct PdfJob {
     pub layout: std::sync::Arc<scriptcraft_layout::Layout>,
     pub pages: Vec<usize>,
     pub extras: scriptcraft_pdf::Extras,
+    pub descriptions: CastDescriptions,
 }
 
-/// The whole script as a PDF job: every laid-out page, with the cast pages of a play.
-pub fn pdf_job(s: &mut Session) -> PdfJob {
-    let layout = s.layout();
-    let pages = (0..layout.pages.len()).collect();
-    PdfJob { layout, pages, extras: extras(s, true, None) }
+/// The PDF the session writes for `v`: the print options (`from`, `to`, `titlePage`, `revisedOnly`,
+/// `castPage`, `role`) and `castDescriptions`; with none, the whole script and its cast pages.
+pub fn pdf_job(s: &mut Session, v: &Value) -> Result<PdfJob, CmdError> {
+    let (layout, pages, cast) = super::print::chosen(s, v)?;
+    let descriptions = CastDescriptions::from_params(v)?;
+    let role = p::str(v, "role").map(str::trim).filter(|r| !r.is_empty());
+    Ok(PdfJob { extras: extras(s, cast, role, descriptions), layout, pages, descriptions })
 }
 
-/// The whole script as a PDF, with the cast pages of a play (bible names and descriptions included).
+/// The whole script as a PDF, with the cast pages of a play (canonical bible descriptions included).
 pub fn pdf_bytes(s: &mut Session) -> Result<Vec<u8>, String> {
-    let job = pdf_job(s);
+    let job = pdf_job(s, &json!({})).map_err(|e| e.to_string())?;
     scriptcraft_pdf::export_pages_with(&s.script, &job.layout, &job.pages, &job.extras).map_err(|e| e.to_string())
 }
 
-fn cast(s: &mut Session, _: &Value) -> CmdResult {
-    let (entries, bible) = cast_entries(s);
+fn cast(s: &mut Session, v: &Value) -> CmdResult {
+    let (entries, bible) = cast_entries(s, CastDescriptions::from_params(v)?);
     Ok(json!({"cast": entries, "bible": bible}))
 }
 

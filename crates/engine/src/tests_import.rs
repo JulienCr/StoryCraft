@@ -184,7 +184,7 @@ fn fdx_import_reports_dropped_tags_unanchored_notes_and_unknown_types() {
     assert_eq!(count(r, "fdxElementsIgnored"), 5, "{r}");
     assert_eq!(item(r, "fdxSettingsIgnored").unwrap()["severity"], "info");
     assert!(r["lost"].as_u64().unwrap() >= 12, "{r}");
-    assert!(!v["notes"].as_array().unwrap().is_empty(), "the plain sentences stay");
+    assert!(v.get("notes").is_none(), "the legacy sentences are gone: the report carries them");
     // The script itself reads as before.
     assert_eq!(s.script.paras.len(), 13);
 }
@@ -392,7 +392,7 @@ fn pdf_imports_return_typed_items_and_the_plain_sentences() {
     let v = s.run("file.load", &json!({"name": "film.pdf", "data": crate::b64::encode(&pdf)})).unwrap();
     assert_eq!(count(&v["report"], "pdfActionMargin"), 1, "{}", v["report"]);
     assert_eq!(item(&v["report"], "pdfActionMargin").unwrap()["severity"], "info");
-    assert!(v["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().starts_with("action margin at")), "{v}");
+    assert!(item(&v["report"], "pdfActionMargin").unwrap()["text"].as_str().unwrap().starts_with("action margin at"), "{v}");
     assert!(item(&v["report"], "pdfLayoutGuess").is_none() && item(&v["report"], "pdfTheatreLayout").is_none());
 
     // A play in the stacked layout: the layout is named.
