@@ -252,15 +252,18 @@ impl Project {
             return Err(Error::TooLarge { what: "version origin", size: origin.len() as u64, max: MAX_ORIGIN_BYTES as u64 });
         }
         let doc = self.doc_row(doc_id)?;
+        let sha = sha256_hex(text);
         if let Some(r) = new.revision {
-            let known: bool =
-                self.conn
-                    .query_row("SELECT EXISTS(SELECT 1 FROM revisions WHERE doc_id = ?1 AND revision = ?2)", params![doc_id, r], |row| row.get(0))?;
-            if !known || r > doc.revision {
-                return invalid(format!("document {doc_id} has no saved revision {r}"));
+            let saved: Option<String> = self
+                .conn
+                .query_row("SELECT text_sha256 FROM revisions WHERE doc_id = ?1 AND revision = ?2", params![doc_id, r], |row| row.get(0))
+                .optional()?;
+            match saved {
+                Some(s) if r <= doc.revision && s == sha => {}
+                Some(_) if r <= doc.revision => return invalid(format!("the text is not the one saved as revision {r} of document {doc_id}")),
+                _ => return invalid(format!("document {doc_id} has no saved revision {r}")),
             }
         }
-        let sha = sha256_hex(text);
         write_blob(&self.root, &sha, text, self.limits.max_text_bytes)?;
         self.conn.execute(
             "INSERT INTO script_versions(doc_id, revision, kind, label, pinned, text_sha256, text_size, codec, taken_at_ms, origin_json) \

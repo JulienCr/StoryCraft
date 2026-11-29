@@ -147,6 +147,7 @@ fn recording_a_version_refuses_what_a_save_alone_may_create_or_what_does_not_exi
     let checkpoint = NewVersion { kind: VersionKind::Checkpoint, ..manual(None, Some(1)) };
     assert!(matches!(p.record_version(DOC, b"x", &checkpoint), Err(Error::Invalid(_))));
     assert!(matches!(p.record_version(DOC, b"x", &manual(None, Some(2))), Err(Error::Invalid(_))), "revision 2 was never saved");
+    assert!(matches!(p.record_version(DOC, b"not revision 1", &manual(None, Some(1))), Err(Error::Invalid(_))), "text of another revision");
     assert!(matches!(p.record_version("nope", b"x", &manual(None, None)), Err(Error::UnknownDocument(_))));
     for label in ["", "a\nb", &"x".repeat(201)] {
         assert!(matches!(p.record_version(DOC, b"x", &manual(Some(label), None)), Err(Error::Invalid(_))), "{label:?}");
