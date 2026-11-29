@@ -239,13 +239,14 @@ fn dropping_on_the_same_slot_adds_no_undo_step() {
     let start = depth(&h);
     drag_to_gap(&mut h, 2, 1);
     assert_eq!((headings(&h)[0].as_str(), depth(&h)), ("INT. GARDEN - DAY", start + 1));
-    let (ids, before) = (scene_ids(&h), depth(&h));
+    let (ids, before, caret) = (scene_ids(&h), depth(&h), caret_scene_id(&h));
     let from = grab(row(&h, 2));
     // Just under the row's own centre and just above it: both are the slot it already has.
     for y in [row(&h, 2).center().y + 3.0, row(&h, 2).center().y - 3.0] {
         let to = pos2(from.x, y);
         drag(&mut h, from, to);
         assert_eq!((scene_ids(&h), depth(&h)), (ids.clone(), before), "dropped at y={y}");
+        assert_eq!(caret_scene_id(&h), caret, "no command ran: not even the caret followed the dragged scene");
     }
     assert_eq!(h.state().status_message(), None, "a no-op drop says nothing");
     let _ = std::fs::remove_dir_all(&dir);
@@ -305,7 +306,7 @@ fn with_a_search_active_rows_do_not_drag() {
     assert_eq!(shown.iter().map(|(p, _)| *p).collect::<Vec<_>>(), [0, 2], "the garden and the act above it");
 
     let from = grab(row(&h, 2));
-    let above = pos2(from.x, row(&h, 0).top() - 2.0);
+    let above = pos2(from.x, gap_before(&h, 0));
     drag(&mut h, from, above);
     assert_eq!((scene_ids(&h), depth(&h)), (ids.clone(), before), "a narrowed list does not rearrange");
 
