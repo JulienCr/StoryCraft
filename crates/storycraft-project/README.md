@@ -45,7 +45,7 @@ que v1 ouvre un paquet v2 en lecture seule.
 Migration additive : la table `script_versions` indexe les textes gardés dans `versions/`. Chaque sauvegarde qui change
 le texte écrit son blob avant la transaction B (donc rejouable par `recover`) et sa ligne `checkpoint` dans B ;
 `record_version`, `set_version_label`, `read_version_text`, `verify_versions` et `rebuild_versions_index` complètent
-l'API. Aucune ligne ni aucun fichier n'est supprimé : la rétention (H2) n'est pas décidée. Un binaire qui ne connaît
+l'API. Aucune ligne ni aucun fichier n'est supprimé automatiquement (D-019) : seul l'élagage manuel de SC-034c retirera des textes. Un binaire qui ne connaît
 que v2 ouvre un paquet v3 en lecture seule.
 
 ## Tests

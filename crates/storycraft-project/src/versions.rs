@@ -2,7 +2,7 @@
 //!
 //! The name is the SHA-256 of the exact bytes the document had, so a revision joins its text through
 //! `revisions.text_sha256` and equal texts share one file. A blob lands durably before the row that
-//! names it. Nothing here deletes a text or a row: retention is a later, explicit decision (H2).
+//! names it. Nothing here deletes a text or a row: texts are only ever pruned by hand (D-019).
 
 use std::io::{Read, Write};
 use std::path::Path;
