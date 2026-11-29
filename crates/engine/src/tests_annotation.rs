@@ -538,8 +538,8 @@ fn long_script(scenes: usize) -> String {
     (0..scenes).map(|i| format!("INT. ROOM {i} - DAY\n\nCLARA\nthe light shifts, take {i}\n\n")).collect()
 }
 
-/// A speech saved with an empty verse line (a pending Shift+Enter) reads back without it: the block
-/// differs from the session's while the count stays, so identifiers have to be carried by alignment.
+/// Two distant edits make the read-back differ from the session in a 5 001-block script: a note on a
+/// block in the middle must keep that block (not go to the links to check).
 #[test]
 fn a_note_in_the_middle_of_a_long_script_survives_two_distant_edits_a_save_and_a_reopen() {
     let dir = tempfile::tempdir().unwrap();
