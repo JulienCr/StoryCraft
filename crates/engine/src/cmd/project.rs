@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure()
             .human_only(),
         CommandSpec::new("scene.setSheet", "Edit Scene Sheet", "Edit", pf::set_scene_sheet)
-            .params(r#"{"scene": "<scene id>", "objective": string, "conflict": string, "stakes": string, "turning_point": string, "timeline": n|null (story day), "extra_characters": ["<bible character id>"]} (only the fields given change; one undo step; needs a project)"#)
+            .params(r#"{"scene": "<scene id>", "status": "idea"|"in_progress"|"written"|"to_rewrite"|null, "objective": string, "conflict": string, "stakes": string, "turning_point": string, "timeline": n|null (story day), "extra_characters": ["<bible character id>"]} (only the fields given change; one undo step; needs a project)"#)
             .pure()
             .human_only(),
         CommandSpec::new("annotation.create", "Add Project Note", "Edit", pf::annotation::create)

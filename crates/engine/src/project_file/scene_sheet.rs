@@ -23,11 +23,17 @@ const MAX_TEXT: usize = 4000;
 /// Most characters added by hand to one scene.
 const MAX_EXTRA_CHARACTERS: usize = 64;
 const MAX_ID_LEN: usize = 128;
-const PARAMS: [&str; 7] = ["scene", "objective", "conflict", "stakes", "turning_point", "timeline", "extra_characters"];
+const PARAMS: [&str; 8] = ["scene", "status", "objective", "conflict", "stakes", "turning_point", "timeline", "extra_characters"];
+
+/// The writing states of a scene, in the order a scene goes through them.
+const SCENE_STATUSES: [&str; 4] = ["idea", "in_progress", "written", "to_rewrite"];
 
 /// The row of one scene. Empty fields are not stored, and a sheet with nothing in it has no row.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SceneSheet {
+    /// One of [`SCENE_STATUSES`], or a value a later version wrote: kept as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub objective: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -91,6 +97,15 @@ fn timeline_param(v: &Value) -> Result<Option<Option<i64>>, CmdError> {
     }
 }
 
+fn status_param(v: &Value) -> Result<Option<Option<String>>, CmdError> {
+    match v.get("status") {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(s)) if SCENE_STATUSES.contains(&s.as_str()) => Ok(Some(Some(s.clone()))),
+        Some(_) => Err(CmdError::Params(format!("`status` must be null or one of {}", SCENE_STATUSES.join(", ")))),
+    }
+}
+
 fn characters_param(v: &Value) -> Result<Option<Vec<String>>, CmdError> {
     let bad = || CmdError::Params(format!("`extra_characters` must be a list of at most {MAX_EXTRA_CHARACTERS} bible character ids"));
     let Some(list) = v.get("extra_characters") else { return Ok(None) };
@@ -130,6 +145,9 @@ pub(crate) fn set_sheet(s: &mut Session, v: &Value) -> CmdResult {
         Some(row) => SceneSheet::from_row(row).ok_or_else(|| CmdError::Failed("the stored sheet of this scene cannot be read".into()))?,
     };
     let mut next = current.clone();
+    if let Some(status) = status_param(v)? {
+        next.status = status;
+    }
     if let Some(t) = text_param(v, "objective")? {
         next.objective = t;
     }
@@ -370,6 +388,73 @@ mod tests {
         assert_eq!(scene_id(&again, 2), id, "the garden kept its id");
         assert_eq!(sheet(&again, &scene_id(&again, 2)).objective, "Find the birds");
         assert!(sheet(&again, &scene_id(&again, 1)).is_blank(), "the scene now at the old index has no sheet");
+        assert!(sheet(&again, &scene_id(&again, 0)).is_blank());
+    }
+
+    fn stored(s: &Session, id: &str) -> Value {
+        s.project.clone().unwrap().side_row(T_SCENE_SHEET, id).unwrap().unwrap_or(Value::Null)
+    }
+
+    #[test]
+    fn the_status_takes_four_values_clears_with_null_and_refuses_the_rest_without_a_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, _) = project(dir.path());
+        let id = scene_id(&s, 0);
+        let start = s.undo_depth();
+        for (k, value) in ["idea", "in_progress", "written", "to_rewrite"].iter().enumerate() {
+            let done = set(&mut s, &id, json!({ "status": value }));
+            assert_eq!(done["changed"], true, "{value}");
+            assert_eq!(stored(&s, &id)["status"], *value);
+            assert_eq!(s.undo_depth(), start + k + 1, "one step each");
+        }
+        assert_eq!(set(&mut s, &id, json!({"status": "to_rewrite"}))["changed"], false, "the same status makes no step");
+        assert_eq!(s.undo_depth(), start + 4);
+        for bad in [json!("done"), json!(""), json!(2), json!("Written")] {
+            assert!(s.run("scene.setSheet", &json!({"scene": id, "status": bad})).is_err(), "{bad}");
+        }
+        assert_eq!((stored(&s, &id)["status"].clone(), s.undo_depth()), (json!("to_rewrite"), start + 4));
+        set(&mut s, &id, json!({"status": null}));
+        assert_eq!(stored(&s, &id), Value::Null, "a sheet with nothing left has no row");
+        assert!(s.undo());
+        assert_eq!(stored(&s, &id)["status"], "to_rewrite");
+    }
+
+    /// A later version may know more statuses: this one must carry the value through any other edit, a save and a reopen.
+    #[test]
+    fn a_status_this_version_does_not_know_survives_an_edit_a_save_and_a_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, root) = project(dir.path());
+        let id = scene_id(&s, 1);
+        let row = json!({"status": "archived", "objective": "Find the birds", "next_version_key": [1, 2]});
+        run(&mut s, "project.applyPatches", json!({"patches": [{"table": T_SCENE_SHEET, "id": id, "expect": null, "value": row}]}));
+        assert_eq!(stored(&s, &id)["status"], "archived");
+
+        set(&mut s, &id, json!({"conflict": "Rain"}));
+        let after = stored(&s, &id);
+        assert_eq!((after["status"].as_str(), after["next_version_key"].clone()), (Some("archived"), json!([1, 2])), "{after}");
+        run(&mut s, "file.save", json!({}));
+        run(&mut s, "project.close", json!({}));
+
+        let mut again = new_session(dir.path());
+        run(&mut again, "file.open", json!({"path": root.to_str().unwrap()}));
+        let back = stored(&again, &scene_id(&again, 1));
+        assert_eq!((back["status"].as_str(), back["conflict"].as_str()), (Some("archived"), Some("Rain")), "{back}");
+        assert_eq!(back["next_version_key"], json!([1, 2]));
+    }
+
+    #[test]
+    fn a_status_moves_with_its_scene_and_not_with_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, root) = project(dir.path());
+        let id = scene_id(&s, 0);
+        set(&mut s, &id, json!({"status": "written"}));
+        run(&mut s, "scene.move", json!({"from": 0, "to": 1}));
+        run(&mut s, "file.save", json!({}));
+        run(&mut s, "project.close", json!({}));
+        let mut again = new_session(dir.path());
+        run(&mut again, "file.open", json!({"path": root.to_str().unwrap()}));
+        assert_eq!(scene_id(&again, 1), id);
+        assert_eq!(stored(&again, &id)["status"], "written");
         assert!(sheet(&again, &scene_id(&again, 0)).is_blank());
     }
 
