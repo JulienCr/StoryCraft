@@ -27,6 +27,8 @@ pub struct PrintForm {
     pub theatre: bool,
     /// Print the cast page.
     pub cast_page: bool,
+    /// Print every bible description on the cast page, not only the canonical ones.
+    pub all_descriptions: bool,
     /// The role to highlight (an actor's script), among `roles`.
     pub role: Option<String>,
     pub roles: Vec<String>,
@@ -43,6 +45,9 @@ impl PrintForm {
         if let Some(o) = v.as_object_mut() {
             if self.theatre {
                 o.insert("castPage".into(), json!(self.cast_page));
+                if self.all_descriptions {
+                    o.insert("castDescriptions".into(), json!("all"));
+                }
             }
             if let Some(role) = &self.role {
                 o.insert("role".into(), json!(role));
@@ -59,6 +64,90 @@ impl PrintForm {
             }
         }
         v
+    }
+}
+
+/// What the page options depend on in the open script.
+pub(crate) struct Facts {
+    pub pages: usize,
+    pub has_title: bool,
+    pub revised: bool,
+    /// The cast comes from a project's bible, so its descriptions have a canon status.
+    pub bible: bool,
+}
+
+impl Facts {
+    pub(crate) fn of(app: &mut ScriptApp) -> Facts {
+        let theatre = app.session.script.settings.theatre.is_some();
+        let bible = theatre && app.session.run("theatre.cast", &json!({})).is_ok_and(|v| v["bible"] == true);
+        Facts {
+            pages: app.session.layout().script_pages().max(1),
+            has_title: !app.session.script.title.is_empty(),
+            revised: app.session.layout().page_rev.iter().any(Option::is_some),
+            bible,
+        }
+    }
+}
+
+impl PrintForm {
+    /// The choices a window opens with: every page, the title page when there is one, no printer.
+    pub(crate) fn new(app: &mut ScriptApp) -> PrintForm {
+        let theatre = app.session.script.settings.theatre.is_some();
+        PrintForm {
+            all: true,
+            from: 1,
+            to: app.session.layout().script_pages().max(1),
+            title_page: app.session.script.settings.title_page && !app.session.script.title.is_empty(),
+            revised_only: false,
+            theatre,
+            cast_page: true,
+            all_descriptions: false,
+            role: None,
+            roles: if theatre { app.session.script.characters() } else { Vec::new() },
+            printer: None,
+            copies: 1,
+            printers: Ok(Vec::new()),
+        }
+    }
+
+    /// The page options shared by the Print and PDF export windows.
+    pub(crate) fn options_ui(&mut self, ui: &mut egui::Ui, lang: crate::i18n::Language, facts: &Facts) {
+        let pages = facts.pages;
+        ui.radio_value(&mut self.all, true, lang.format("All pages (1–{pages})", &[("pages", (pages).to_string())]));
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut self.all, false, lang.text("Pages"));
+            let a = ui.add(egui::DragValue::new(&mut self.from).range(1..=pages));
+            ui.label(lang.text("to"));
+            let b = ui.add(egui::DragValue::new(&mut self.to).range(1..=pages));
+            if a.changed() || b.changed() {
+                self.all = false;
+                self.to = self.to.max(self.from);
+            }
+        });
+        ui.add_enabled_ui(facts.has_title, |ui| ui.checkbox(&mut self.title_page, lang.text("Include the title page")));
+        ui.add_enabled_ui(facts.revised || self.revised_only, |ui| ui.checkbox(&mut self.revised_only, lang.text("Only revised pages")));
+        if self.theatre {
+            ui.checkbox(&mut self.cast_page, lang.text("Include the cast page"));
+            if facts.bible {
+                ui.add_enabled_ui(self.cast_page, |ui| {
+                    ui.checkbox(&mut self.all_descriptions, lang.text("Also print the bible descriptions that are not canonical"))
+                });
+            }
+            ui.horizontal(|ui| {
+                ui.label(lang.text("Highlight a role (actor's script)"));
+                let shown = self.role.clone().unwrap_or_else(|| lang.text("No highlight").to_string());
+                egui::ComboBox::from_id_salt("print-role").selected_text(shown).show_ui(ui, |ui| {
+                    if ui.selectable_label(self.role.is_none(), lang.text("No highlight")).clicked() {
+                        self.role = None;
+                    }
+                    for r in self.roles.clone() {
+                        if ui.selectable_label(self.role.as_deref() == Some(r.as_str()), &r).clicked() {
+                            self.role = Some(r);
+                        }
+                    }
+                });
+            });
+        }
     }
 }
 
@@ -161,27 +250,10 @@ pub fn toggle_print(app: &mut ScriptApp) {
     if app.production.print.take().is_some() {
         return;
     }
-    let pages = app.session.layout().script_pages().max(1);
-    let title_page = app.session.script.settings.title_page && !app.session.script.title.is_empty();
     // Ask the system for its printers each time the dialog opens (they come and go).
     let printers = app.printer.as_mut().map_or_else(|| Ok(Vec::new()), |h| h.printers(true));
     let printer = printers.as_ref().ok().and_then(|l| l.iter().find(|p| p.default).or(l.first())).map(|p| p.name.clone());
-    let theatre = app.session.script.settings.theatre.is_some();
-    let roles = if theatre { app.session.script.characters() } else { Vec::new() };
-    app.production.print = Some(PrintForm {
-        all: true,
-        from: 1,
-        to: pages,
-        title_page,
-        revised_only: false,
-        theatre,
-        cast_page: true,
-        role: None,
-        roles,
-        printer,
-        copies: 1,
-        printers,
-    });
+    app.production.print = Some(PrintForm { printer, printers, ..PrintForm::new(app) });
 }
 
 /// Open in Viewer: render the chosen pages and hand the PDF to the system's viewer, whose Print
@@ -231,8 +303,7 @@ fn print_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
     let mut open = true;
     let mut go: Option<&str> = None;
     let mut cancelled = false;
-    let pages = app.session.layout().script_pages().max(1);
-    let has_title = !app.session.script.title.is_empty();
+    let facts = Facts::of(app);
     let has_printer = app.printer.is_some();
     let in_dialog = app.printer.as_ref().is_some_and(|h| h.chooses_in_dialog());
     egui::Window::new(lang.text("Print"))
@@ -242,37 +313,7 @@ fn print_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
         .pivot(egui::Align2::CENTER_TOP)
         .default_pos(ctx.content_rect().center_top() + vec2(0.0, 110.0))
         .show(ctx, |ui| {
-            ui.radio_value(&mut form.all, true, lang.format("All pages (1–{pages})", &[("pages", (pages).to_string())]));
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut form.all, false, lang.text("Pages"));
-                let a = ui.add(egui::DragValue::new(&mut form.from).range(1..=pages));
-                ui.label("to");
-                let b = ui.add(egui::DragValue::new(&mut form.to).range(1..=pages));
-                if a.changed() || b.changed() {
-                    form.all = false;
-                    form.to = form.to.max(form.from);
-                }
-            });
-            ui.add_enabled_ui(has_title, |ui| ui.checkbox(&mut form.title_page, lang.text("Include the title page")));
-            let revised = app.session.layout().page_rev.iter().any(Option::is_some);
-            ui.add_enabled_ui(revised || form.revised_only, |ui| ui.checkbox(&mut form.revised_only, lang.text("Only revised pages")));
-            if form.theatre {
-                ui.checkbox(&mut form.cast_page, lang.text("Include the cast page"));
-                ui.horizontal(|ui| {
-                    ui.label(lang.text("Highlight a role (actor's script)"));
-                    let shown = form.role.clone().unwrap_or_else(|| lang.text("No highlight").to_string());
-                    egui::ComboBox::from_id_salt("print-role").selected_text(shown).show_ui(ui, |ui| {
-                        if ui.selectable_label(form.role.is_none(), lang.text("No highlight")).clicked() {
-                            form.role = None;
-                        }
-                        for r in form.roles.clone() {
-                            if ui.selectable_label(form.role.as_deref() == Some(r.as_str()), &r).clicked() {
-                                form.role = Some(r);
-                            }
-                        }
-                    });
-                });
-            }
+            form.options_ui(ui, lang, &facts);
             ui.add_space(4.0);
             let shown = app.session.run("print.pages", &form.params()).ok().map_or(0, |v| v["count"].as_u64().unwrap_or(0));
             ui.add_space(4.0);

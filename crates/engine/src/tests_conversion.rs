@@ -127,8 +127,7 @@ fn a_fountain_export_over_its_source_says_where_the_original_is_kept() {
     let elsewhere = d.path().join("elsewhere.fountain");
     let other = run(&mut s, "file.exportFountain", json!({"path": elsewhere.to_str().unwrap(), "dryRun": true}));
     assert_eq!(item(&other["report"], "boneyardsDropped").unwrap()["recoverable"], "inSource");
-    // The legacy keys stay next to the new ones.
-    assert!(dry["report"]["native"].is_object() && dry["report"]["items"].is_array());
+    assert!(dry["report"]["items"].is_array() && dry["report"].get("native").is_none(), "the legacy report keys are gone");
     let real = run(&mut s, "file.exportFountain", json!({"path": source.to_str().unwrap()}));
     let kept = real["kept"][0].as_str().unwrap();
     assert_eq!(kept, boneyards["pristine"].as_str().unwrap());
@@ -281,6 +280,55 @@ fn the_breakdown_export_honours_dry_run_and_reports() {
     assert!(csv.get("data").is_some());
 }
 
+#[test]
+fn fdx_carries_text_notes_by_default_and_leaves_them_out_when_asked() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = opened(d.path(), SOURCE);
+    let with = d.path().join("with.fdx");
+    let without = d.path().join("without.fdx");
+    let kept = run(&mut s, "file.exportFdx", json!({"path": with.to_str().unwrap()}));
+    assert_eq!((count(&kept["report"], "textNotesCarried"), count(&kept["report"], "textNotesDropped")), (1, 0));
+    assert!(std::fs::read_to_string(&with).unwrap().contains("vérifier le prénom"), "the note travels by default");
+    let dry = run(&mut s, "file.exportFdx", json!({"path": without.to_str().unwrap(), "textNotes": false, "dryRun": true}));
+    assert!(!without.exists(), "a dry run writes nothing");
+    let off = run(&mut s, "file.exportFdx", json!({"path": without.to_str().unwrap(), "textNotes": false}));
+    assert_eq!(dry["report"], off["report"]);
+    let dropped = item(&off["report"], "textNotesDropped").unwrap();
+    assert_eq!((dropped["severity"].clone(), dropped["count"].clone(), dropped["recoverable"].clone()), (json!("lost"), json!(1), json!("inSource")));
+    assert_eq!(count(&off["report"], "textNotesCarried"), 0);
+    assert_eq!(off["report"]["lost"].as_u64().unwrap(), kept["report"]["lost"].as_u64().unwrap() + 1);
+    assert!(!std::fs::read_to_string(&without).unwrap().contains("prénom"), "the note is not in the file");
+    assert_eq!(s.script.paras.iter().map(|p| p.notes.len()).sum::<usize>(), 1, "the script keeps its note");
+    let data = run(&mut s, "document.export", json!({"format": "fdx", "textNotes": false}));
+    assert!(!String::from_utf8(b64::decode(data["data"].as_str().unwrap()).unwrap()).unwrap().contains("prénom"));
+}
+
+#[test]
+fn a_pdf_export_takes_the_print_options_and_reports_the_pages_it_prints() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Session::sample();
+    let full = d.path().join("full.pdf");
+    let part = d.path().join("part.pdf");
+    let all = run(&mut s, "file.exportPdf", json!({"path": full.to_str().unwrap()}));
+    let some = json!({"from": 2, "to": 2, "titlePage": false});
+    let wanted = run(&mut s, "print.pages", some.clone())["count"].as_u64().unwrap();
+    let mut params = some.clone();
+    params["path"] = json!(part.to_str().unwrap());
+    let one = run(&mut s, "file.exportPdf", params.clone());
+    assert_eq!(count(&one["report"], "pages"), wanted);
+    assert!(count(&all["report"], "pages") > wanted);
+    assert!(std::fs::metadata(&part).unwrap().len() < std::fs::metadata(&full).unwrap().len());
+    params["dryRun"] = json!(true);
+    params["path"] = json!(d.path().join("never.pdf").to_str().unwrap());
+    let dry = run(&mut s, "file.exportPdf", params);
+    assert_eq!(dry["report"], one["report"]);
+    assert!(!d.path().join("never.pdf").exists());
+    let err = s.run("file.exportPdf", &json!({"path": part.to_str().unwrap(), "from": 3, "to": 2})).unwrap_err();
+    assert!(err.to_string().contains("backwards"), "{err}");
+    let err = s.run("file.exportPdf", &json!({"path": part.to_str().unwrap(), "castDescriptions": "some"})).unwrap_err();
+    assert!(err.to_string().contains("castDescriptions"), "{err}");
+}
+
 /// The kind ids the report builders spell out: the first string of each item constructor and of the
 /// local helpers that wrap them, plus the layer kinds.
 fn emitted_kinds() -> std::collections::BTreeSet<String> {
@@ -411,7 +459,7 @@ mod project {
                 assert!(!r["report"].to_string().contains(sentinel), "{sentinel} is in the {format} report");
             }
         }
-        let job = crate::cmd::theatre::pdf_job(&mut s);
+        let job = crate::cmd::theatre::pdf_job(&mut s, &json!({})).unwrap();
         let drawn: String = scriptcraft_pdf::printed_lines(&job.layout, &job.pages, &job.extras).concat().concat();
         assert!(drawn.contains("Marta pours coffee") && !drawn.contains("SENTINEL"), "the page text is the script's, nothing else");
         let file = d.path().join("out.fdx");
@@ -431,7 +479,7 @@ mod project {
     }
 
     #[test]
-    fn the_pdf_report_counts_non_canonical_cast_descriptions_it_prints() {
+    fn the_cast_page_prints_canonical_descriptions_unless_asked_for_all() {
         let d = tempfile::tempdir().unwrap();
         let mut s = play_project(d.path());
         for (id, name, status, text) in [
@@ -445,12 +493,34 @@ mod project {
             let patches = s.bible().unwrap().unwrap().create_character(c).unwrap();
             run(&mut s, "bible.apply", json!({"patches": patches}));
         }
-        let pdf = run(&mut s, "document.export", json!({"format": "pdf", "dryRun": true}))["report"].clone();
-        assert_eq!(count(&pdf, "castDescriptionsFromBible"), 2, "an empty description prints nothing");
-        let other = item(&pdf, "castDescriptionsNotCanonical").unwrap();
+        let drawn = |s: &mut Session, extra: Value| -> String {
+            let job = crate::cmd::theatre::pdf_job(s, &extra).unwrap();
+            scriptcraft_pdf::printed_lines(&job.layout, &job.pages, &job.extras).concat().concat()
+        };
+        let default = run(&mut s, "document.export", json!({"format": "pdf", "dryRun": true}))["report"].clone();
+        assert_eq!(count(&default, "castDescriptionsFromBible"), 1, "an empty description prints nothing, a hypothesis is left out");
+        let left = item(&default, "castDescriptionsLeftOut").unwrap();
+        assert_eq!(
+            (left["count"].clone(), left["detail"].clone(), left["severity"].clone()),
+            (json!(1), json!(["ARMAND (hypothesis)"]), json!("info"))
+        );
+        assert!(item(&default, "castDescriptionsNotCanonical").is_none());
+        let page = drawn(&mut s, json!({}));
+        assert!(page.contains("Une femme du monde.") && !page.contains("Peut-etre son neveu."), "the cast page: {page}");
+        assert_eq!(run(&mut s, "theatre.cast", json!({}))["cast"][1]["description"], "", "theatre.cast says what the cast page prints");
+
+        let all = run(&mut s, "document.export", json!({"format": "pdf", "dryRun": true, "castDescriptions": "all"}))["report"].clone();
+        assert_eq!(count(&all, "castDescriptionsFromBible"), 2);
+        let other = item(&all, "castDescriptionsNotCanonical").unwrap();
         assert_eq!((other["count"].clone(), other["detail"].clone()), (json!(1), json!(["ARMAND (hypothesis)"])));
-        assert_eq!(other["severity"], "info", "the current default is shown, not changed");
-        let printed = run(&mut s, "theatre.cast", json!({}));
-        assert_eq!(printed["cast"][1]["description"], "Peut-etre son neveu.", "the cast page does print it today");
+        assert!(item(&all, "castDescriptionsLeftOut").is_none());
+        assert!(drawn(&mut s, json!({"castDescriptions": "all"})).contains("Peut-etre son neveu."));
+        assert_eq!(run(&mut s, "theatre.cast", json!({"castDescriptions": "all"}))["cast"][1]["description"], "Peut-etre son neveu.");
+
+        let render = |s: &mut Session, extra: Value| run(s, "print.render", extra)["data"].clone();
+        assert_ne!(render(&mut s, json!({})), render(&mut s, json!({"castDescriptions": "all"})), "the Print window prints the same cast page");
+        let file = d.path().join("cast.pdf");
+        let written = run(&mut s, "file.exportPdf", json!({"path": file.to_str().unwrap()}));
+        assert_eq!(written["report"], default, "the real export reports what the dry run did");
     }
 }

@@ -126,6 +126,25 @@ export. A file ScriptCraft wrote reports nothing.
 The census is by element name: a name the parser reads in any context is not reported, so an
 element read in one place and ignored in another (`ElementSettings` on the title page) is not.
 
+## What an export reports and carries
+
+The export window (File, Export Final Draft) runs the export as a dry run first and shows the same
+`report` the command returns, before anything is written. Cancel writes nothing.
+
+- **Notes in the text (`[[ ]]`).** A checkbox, checked by default, with the note count (D-019 d).
+  Checked, each note is written as a `<ScriptNote>`; unchecked, none is, and the report says so
+  (`textNotesDropped`, a `Lost` item, recoverable from the script). The command parameter is
+  `textNotes`. Project notes (annotations), public or private, never leave in any format.
+- **ScriptCraft-only data** (production tags, alternate lines, pending changes, locked pages,
+  omitted scenes, the theatre profile, beat links) is listed as `Extension` items: Final Draft
+  ignores it. Verse speeches are `Info`: one literal line feed in `<Text>`, Final Draft's form is
+  unconfirmed.
+- **What the source `.fountain` held** and no FDX can carry (comments between `/* */`, unknown title
+  page keys, page breaks) is listed as `Lost`, recoverable in the source file.
+- **What stays in the project** (bible, project notes with their private count, scene sheets, script
+  versions) is the `Not included` line. There is no project archive in S1 (D-019 f): the window
+  offers "Show the project folder" instead.
+
 ## Still unknown
 
 These need the four Final Draft 13 files requested in #44, or someone with Final Draft opening a

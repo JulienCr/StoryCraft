@@ -1227,8 +1227,13 @@ pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
                 let _ = app.execute("ui.save", json!({}));
             }
             if c == 2 || (c == 1 && !app.session.dirty) {
+                let was_dirty = app.session.dirty;
                 app.session.dirty = false;
                 let _ = app.execute(&id, params);
+                // A conversion notice may still be cancelled: the edits are not replaced yet.
+                if app.import_ui.is_open() {
+                    app.session.dirty = was_dirty;
+                }
             }
             app.confirm_replace = None;
         }

@@ -27,9 +27,9 @@ Bloc de texte A4 de 1,2 à 7,07 pouces (58 colonnes, centré sur la page), Couri
 
 ## PDF
 
-- La distribution suit la page de titre : rôles parlants dans l'ordre de première réplique, avec nom de référence et description de la bible quand un projet est ouvert (un rôle cité sous plusieurs noms ou alias n'est listé qu'une fois). Elle continue sur autant de pages que nécessaire, titrées « DISTRIBUTION (SUITE) ». L'impression, l'export PDF et `document.export` impriment la même distribution.
+- La distribution suit la page de titre : rôles parlants dans l'ordre de première réplique, avec nom de référence et description de la bible quand un projet est ouvert (un rôle cité sous plusieurs noms ou alias n'est listé qu'une fois). Par défaut, seules les descriptions des personnages canon sont imprimées (D-019 e) ; une case de la fenêtre d'impression et de la fenêtre d'export PDF (`castDescriptions: "all"`) imprime aussi les autres, et le compte rendu d'export compte les descriptions écartées. Elle continue sur autant de pages que nécessaire, titrées « DISTRIBUTION (SUITE) ». L'impression, l'export PDF et `document.export` impriment la même distribution.
 - Texte comédien : l'impression accepte un rôle (alias de la bible compris) dont les répliques sont surlignées.
-- Import : un PDF de pièce relu par l'importeur ignore les pages de distribution. Seul le style `centered` est relu correctement ; `inline` et `stacked` ne le sont pas encore (issue #97).
+- Import : un PDF de pièce relu par l'importeur ignore les pages de distribution et reconnaît les trois styles (`centered`, `inline`, `stacked` : test `every_theatre_style_round_trips_through_pdf`, issue #97 traitée par SC-017b). Un PDF qui ressemble à du théâtre sans que la mise en page se reconnaisse reçoit un avertissement `pdfLayoutGuess` dans la fenêtre « Ouvert avec conversion ».
 
 ## Vues théâtre (SC-012c)
 

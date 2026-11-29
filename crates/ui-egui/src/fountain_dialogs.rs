@@ -1,5 +1,5 @@
 //! Dialogs of the lossless Fountain save (ADR-002): encoding choice, losses of a full rewrite,
-//! a file changed on disk, data a `.fountain` cannot hold, the export report and open warnings.
+//! a file changed on disk, data a `.fountain` cannot hold, and open warnings.
 //!
 //! The engine stops on a typed [`Pending`] and writes nothing; each dialog re-runs the same
 //! command with the parameter that lifts the stop. Every string is an English key of the
@@ -18,19 +18,9 @@ pub struct Waiting {
     pub pending: Pending,
 }
 
-/// An export about to be written, with what it leaves out.
-pub struct ExportAsk {
-    pub path: String,
-    /// Every copy the export will keep of the file it overwrites.
-    pub will_keep: Vec<String>,
-    pub report: Value,
-    pub include_board: bool,
-}
-
 #[derive(Default)]
 pub struct State {
     pub waiting: Option<Waiting>,
-    pub export: Option<ExportAsk>,
     /// What the file just opened warns about (one sentence each).
     pub warnings: Option<Vec<String>>,
 }
@@ -60,32 +50,10 @@ pub(crate) fn after_open(app: &mut ScriptApp) {
     app.fountain.warnings = (!warnings.is_empty()).then_some(warnings);
 }
 
-/// `ui.exportFountain` once the path is known: show the report first when it has something to say.
-pub(crate) fn export(app: &mut ScriptApp, path: String) -> Result<Value, CmdError> {
-    let dry = app.session.run("file.exportFountain", &json!({"path": path, "dryRun": true}))?;
-    let report = dry["report"].clone();
-    let will_keep: Vec<String> =
-        dry["willKeep"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
-    let noteworthy = !will_keep.is_empty()
-        || !native_is_empty(&report["native"])
-        || report["boardIncluded"] == true
-        || report["notesMoved"].as_u64().unwrap_or(0) > 0
-        || report["emptyParagraphsDropped"].as_u64().unwrap_or(0) > 0;
-    if app.dialogs && noteworthy {
-        app.fountain.export = Some(ExportAsk { path, will_keep, report, include_board: true });
-        return Ok(json!({"pending": "export report"}));
-    }
-    app.session.run("file.exportFountain", &json!({"path": path}))
-}
-
 /// A `native_summary` with the spelling language named in the window's language.
 pub(crate) fn native_list(lang: crate::i18n::Language, summary: String) -> String {
     use scriptcraft_engine::fountain_file::{SPELL_LANG_LOSS, THEATRE_LOSS};
     summary.replace(SPELL_LANG_LOSS, lang.text(SPELL_LANG_LOSS)).replace(THEATRE_LOSS, lang.text(THEATRE_LOSS))
-}
-
-fn native_is_empty(n: &Value) -> bool {
-    n.as_object().is_none_or(|o| o.values().all(|v| v.as_u64() == Some(0) || v.as_bool() == Some(false)))
 }
 
 fn file_name(path: &std::path::Path) -> String {
@@ -168,9 +136,22 @@ pub(crate) fn ask(
     body: impl FnOnce(&mut egui::Ui),
     labels: &[String],
 ) -> Option<usize> {
+    ask_sized(app_buttons, ctx, title, 480.0, body, labels)
+}
+
+/// [`ask`] in a window of at most `width` points: the body, then one button per label (each also
+/// listed in `app_buttons` for agents). Returns the index of the button pressed.
+pub(crate) fn ask_sized(
+    app_buttons: &mut Vec<(String, egui::Rect)>,
+    ctx: &egui::Context,
+    title: &str,
+    width: f32,
+    body: impl FnOnce(&mut egui::Ui),
+    labels: &[String],
+) -> Option<usize> {
     let mut chosen = None;
     egui::Window::new(title).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)).show(ctx, |ui| {
-        ui.set_max_width(480.0);
+        ui.set_max_width(width);
         body(ui);
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -242,8 +223,8 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
             ui.label(lang.format("The original is copied to {path} before anything is written.", &[("path", pristine.display().to_string())]));
         }
         Pending::ImportLoss { path, report, pristine } => {
-            ui.label(format!("{} holds data a ScriptCraft save does not keep:", file_name(path)));
-            for line in report.loss_texts() {
+            ui.label(lang.format("{name} holds data that a StoryCraft save does not keep:", &[("name", file_name(path))]));
+            for line in crate::report_text::bullets(lang, &report.json()) {
                 ui.label(format!("• {line}"));
             }
             ui.label(lang.format("The original is copied to {path} before anything is written.", &[("path", pristine.display().to_string())]));
@@ -316,82 +297,6 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
     }
 }
 
-fn export_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
-    let lang = app.prefs.appearance.language;
-    let Some(ask_state) = app.fountain.export.as_mut() else { return };
-    let r = ask_state.report.clone();
-    let will_keep = ask_state.will_keep.clone();
-    let mut include = ask_state.include_board;
-    let labels = [lang.text("Export").to_string(), lang.text("Cancel").to_string()];
-    let chosen = ask(
-        &mut app.dialog_buttons,
-        ctx,
-        lang.text("Export Fountain"),
-        |ui| {
-            ui.label(lang.text("Export writes a clean Fountain file: formatting is normalized and comments are not carried over."));
-            let native = r["native"].clone();
-            let n = |k: &str| native[k].as_u64().unwrap_or(0);
-            let mut left_out = Vec::new();
-            for (k, label) in [
-                ("productionTags", "production tags: {n}"),
-                ("alternates", "alternate lines: {n}"),
-                ("revisionMarks", "revision marks: {n}"),
-                ("pendingChanges", "pending tracked changes: {n}"),
-                ("lockedPages", "locked pages: {n}"),
-                ("omittedScenes", "omitted scenes: {n}"),
-                ("boardOnEmptyParagraphs", "bookmarks and beat links on empty paragraphs: {n}"),
-            ] {
-                if n(k) > 0 {
-                    left_out.push(lang.format(label, &[("n", n(k).to_string())]));
-                }
-            }
-            if native["spellLang"] == true {
-                left_out.push(lang.text(scriptcraft_engine::fountain_file::SPELL_LANG_LOSS).to_string());
-            }
-            if native["theatre"] == true {
-                left_out.push(lang.text(scriptcraft_engine::fountain_file::THEATRE_LOSS).to_string());
-            }
-            if !left_out.is_empty() {
-                ui.label(lang.format("Not included: {list}", &[("list", left_out.join(", "))]));
-            }
-            if r["notesMoved"].as_u64().unwrap_or(0) > 0 {
-                ui.label(lang.format("Notes moved before their paragraph: {n}", &[("n", r["notesMoved"].to_string())]));
-            }
-            if r["emptyParagraphsDropped"].as_u64().unwrap_or(0) > 0 {
-                ui.label(lang.format("Empty paragraphs dropped: {n}", &[("n", r["emptyParagraphsDropped"].to_string())]));
-            }
-            for k in &will_keep {
-                ui.label(lang.format("This overwrites a file. A copy of what it holds is kept in {path} first.", &[("path", k.clone())]));
-            }
-            if r["boardIncluded"] == true {
-                ui.checkbox(
-                    &mut include,
-                    lang.format(
-                        "Include the private StoryCraft board comment ({beats} beats, {bookmarks} bookmarks, {links} beat links)",
-                        &[("beats", r["beats"].to_string()), ("bookmarks", r["bookmarks"].to_string()), ("links", r["beatLinks"].to_string())],
-                    ),
-                );
-            }
-        },
-        &labels,
-    );
-    if let Some(a) = app.fountain.export.as_mut() {
-        a.include_board = include;
-    }
-    match chosen {
-        Some(0) => confirm_export(app),
-        Some(_) => app.fountain.export = None,
-        None => {}
-    }
-}
-
-/// Write the export the dialog shows.
-pub fn confirm_export(app: &mut ScriptApp) {
-    let Some(a) = app.fountain.export.take() else { return };
-    // Through `execute`, so that an external change opens its dialog instead of failing quietly.
-    let _ = app.execute("file.exportFountain", json!({"path": a.path, "includeBoard": a.include_board}));
-}
-
 fn warnings_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
     let lang = app.prefs.appearance.language;
     let Some(list) = app.fountain.warnings.clone() else { return };
@@ -413,9 +318,10 @@ fn warnings_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
     }
 }
 
-/// Show whichever of the Fountain dialogs is open.
+/// Show whichever of the file dialogs is open: the Fountain ones, the export window and the import notice.
 pub fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
     waiting_dialog(app, ctx);
-    export_dialog(app, ctx);
+    crate::export_ui::dialogs(app, ctx);
+    crate::import_ui::dialogs(app, ctx);
     warnings_dialog(app, ctx);
 }

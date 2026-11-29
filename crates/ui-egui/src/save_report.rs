@@ -1,4 +1,4 @@
-//! What a save relocated: the status line says how many comments or notes changed place.
+//! What a save relocated or an export left out: the status line says how many, first.
 
 use serde_json::Value;
 
@@ -17,18 +17,24 @@ pub fn moved_count(result: &Value) -> usize {
     usize::try_from(moved).unwrap_or(usize::MAX)
 }
 
-/// After a successful save that moved comments or notes, put the count first in the status line.
-/// It leads because the status bar truncates the end, and the rest is already in the user's language.
+/// After a successful save or export, put what it cost first in the status line: the comments or
+/// notes a save moved, the items an export left out. It leads because the status bar truncates the
+/// end, and the rest is already in the user's language.
 pub(crate) fn announce(app: &mut ScriptApp, id: &str, result: &Value) {
-    if !matches!(id, "file.save" | "file.saveAs" | "project.save") {
-        return;
-    }
-    let moved = moved_count(result);
-    if moved == 0 {
-        return;
-    }
     let lang = app.prefs.appearance.language;
-    let report = lang.format("Comments or notes moved in the file: {n}", &[("n", moved.to_string())]);
+    let report = match id {
+        "file.save" | "file.saveAs" | "project.save" => match moved_count(result) {
+            0 => return,
+            n => lang.format("Comments or notes moved in the file: {n}", &[("n", n.to_string())]),
+        },
+        "file.exportPdf" | "file.exportFdx" | "file.exportFountain" if result["dryRun"] != true => {
+            match crate::report_text::lost(&result["report"]) {
+                0 => return,
+                n => lang.format("Left out of the export: {n}", &[("n", n.to_string())]),
+            }
+        }
+        _ => return,
+    };
     let sep = if lang == Language::French { "\u{202f}; " } else { "; " };
     let text = match app.status.take() {
         Some((saved, _)) => format!("{report}{sep}{}", lang.status(&saved)),

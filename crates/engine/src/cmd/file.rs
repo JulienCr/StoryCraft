@@ -17,18 +17,18 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("file.sample", "Open Sample Script", "Help", sample).pure(),
         CommandSpec::new("file.open", "Open", "File", open).params(r#"{"path": ".fountain|.fdx file, or .docx|.celtx|.pdf (imported), "encoding": "latin1"|"windows-1252" (a .fountain that is not UTF-8)}"#).pure(),
         CommandSpec::new("file.import", "Import", "File", import)
-            .params(r#"{"path": ".docx|.celtx|.pdf"} or {"name": "draft.docx", "data": base64} → {"paragraphs", "format", "notes", "report"}"#)
+            .params(r#"{"path": ".docx|.celtx|.pdf"} or {"name": "draft.docx", "data": base64} → {"paragraphs", "format", "name", "report"}"#)
             .pure(),
         CommandSpec::new("file.save", "Save", "File", save).key("Mod+S").params(r#"{"path": string (optional once saved), "allowLossy": bool, "allowNative": bool, "convertTo": "utf-8", "overwriteExternal": bool} (a .fountain save never loses data unless told to)"#).pure(),
         CommandSpec::new("file.saveAs", "Save As", "File", save_as).key("Mod+Shift+S").params(r#"{"path": ".fountain|.fdx", "allowLossy": bool, "allowNative": bool, "convertTo": "utf-8"}"#).pure(),
-        CommandSpec::new("file.exportPdf", "Export PDF", "File › Export", export_pdf).params(r#"{"path": ".pdf", "dryRun": bool} → {"report"}"#).pure(),
-        CommandSpec::new("file.exportFdx", "Export Final Draft (FDX)", "File › Export", export_fdx).params(r#"{"path": ".fdx", "dryRun": bool, "allowLossy": bool (to overwrite a Final Draft file that holds what ScriptCraft does not keep; it is kept first)} → {"report"}"#).pure(),
+        CommandSpec::new("file.exportPdf", "Export PDF", "File › Export", export_pdf).params(r#"{"path": ".pdf", "dryRun": bool, "from": page or label, "to": page or label, "titlePage": bool, "revisedOnly": bool, "castPage": bool, "role": a character name, "castDescriptions": "canonical" (default)|"all" (as print.render)} → {"report"}"#).pure(),
+        CommandSpec::new("file.exportFdx", "Export Final Draft (FDX)", "File › Export", export_fdx).params(r#"{"path": ".fdx", "dryRun": bool, "textNotes": bool (default true: carry the [[ ]] notes as script notes), "allowLossy": bool (to overwrite a Final Draft file that holds what ScriptCraft does not keep; it is kept first)} → {"report"}"#).pure(),
         CommandSpec::new("file.exportFountain", "Export Fountain", "File › Export", export_fountain).params(r#"{"path": ".fountain", "includeBoard": bool, "dryRun": bool} → {"report"}"#).pure(),
         CommandSpec::new("file.load", "Open from Data", "File", load)
             .params(r#"{"name": "draft.fdx|draft.fountain|draft.docx|draft.celtx|draft.pdf", "text": string} or {"name", "data": base64} (no file system: the browser, agents)"#)
             .pure(),
         CommandSpec::new("document.export", "Export as Data", "File › Export", export_data)
-            .params(r#"{"format": "pdf"|"fdx"|"fountain"|"csv" (the breakdown), "dryRun": bool (the report only, no data)} → {"name", "data": base64, "report"}"#)
+            .params(r#"{"format": "pdf"|"fdx"|"fountain"|"csv" (the breakdown), "dryRun": bool (the report only, no data), plus the options of the matching file.export* command} → {"name", "data": base64, "report"}"#)
             .pure(),
     ]
 }
@@ -64,7 +64,7 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
     s.replace_script(parsed.script);
     s.status = format!("Opened {}", path.display()) + &differs(differences);
     s.path = Some(path);
-    Ok(json!({"paragraphs": s.script.paras.len(), "notes": parsed.notes, "report": report}))
+    Ok(json!({"paragraphs": s.script.paras.len(), "report": report}))
 }
 
 /// The status-line tail of a file opened with `n` differences from what it held.
@@ -79,7 +79,7 @@ fn imported(s: &mut Session, parsed: Parsed, format: Format, name: &str) -> Valu
     s.path = None;
     s.dirty = true;
     s.status = format!("Imported {name}; save it as .fdx or .fountain to keep it");
-    json!({"paragraphs": s.script.paras.len(), "format": format.name(), "notes": parsed.notes, "name": name, "report": report})
+    json!({"paragraphs": s.script.paras.len(), "format": format.name(), "name": name, "report": report})
 }
 
 fn import(s: &mut Session, v: &Value) -> CmdResult {
@@ -164,7 +164,7 @@ fn export(s: &mut Session, v: &Value, want: Format) -> CmdResult {
     if want == Format::Fountain {
         return fountain_file::export(s, path, v);
     }
-    let (bytes, report) = encode_export(s, want)?;
+    let (bytes, report) = encode_export(s, want, v)?;
     let mut out = json!({"path": path.display().to_string(), "format": want.name(), "report": report.json()});
     let fdx = want == Format::Fdx;
     if p::bool(v, "dryRun").unwrap_or(false) {
@@ -194,15 +194,25 @@ fn export(s: &mut Session, v: &Value, want: Format) -> CmdResult {
 }
 
 /// The bytes of an FDX or PDF export of the session, with what they lose and carry.
-fn encode_export(s: &mut Session, want: Format) -> Result<(Vec<u8>, ConversionReport), CmdError> {
+fn encode_export(s: &mut Session, want: Format, v: &Value) -> Result<(Vec<u8>, ConversionReport), CmdError> {
     match want {
         Format::Pdf => {
-            let job = super::theatre::pdf_job(s);
+            let job = super::theatre::pdf_job(s, v)?;
             let bytes =
                 scriptcraft_pdf::export_pages_with(&s.script, &job.layout, &job.pages, &job.extras).map_err(|e| CmdError::Failed(e.to_string()))?;
             Ok((bytes, conversion::pdf(s, &job)))
         }
-        Format::Fdx => Ok((io::encode(&s.script, Format::Fdx).map_err(CmdError::Failed)?, conversion::fdx(s))),
+        Format::Fdx => {
+            let notes = p::bool(v, "textNotes").unwrap_or(true);
+            let bytes = if notes {
+                io::encode(&s.script, Format::Fdx)
+            } else {
+                let mut script = s.script.clone();
+                script.paras.iter_mut().for_each(|para| para.notes.clear());
+                io::encode(&script, Format::Fdx)
+            };
+            Ok((bytes.map_err(CmdError::Failed)?, conversion::fdx(s, notes)))
+        }
         other => Err(CmdError::Params(format!("{} is not an export format handled here", other.name()))),
     }
 }
@@ -240,7 +250,7 @@ fn load(s: &mut Session, v: &Value) -> CmdResult {
     s.replace_script(parsed.script);
     s.path = None;
     s.status = format!("Opened {name}") + &differs(differences);
-    Ok(json!({"paragraphs": s.script.paras.len(), "name": name, "notes": parsed.notes, "report": report}))
+    Ok(json!({"paragraphs": s.script.paras.len(), "name": name, "report": report}))
 }
 
 fn export_data(s: &mut Session, v: &Value) -> CmdResult {
@@ -265,14 +275,13 @@ fn export_data(s: &mut Session, v: &Value) -> CmdResult {
     };
     let stem = export_stem(s);
     let (bytes, report) = if format == Format::Fountain {
-        let (bytes, legacy) = storycraft_fountain_src::export_fountain(&s.script);
-        let report = conversion::fountain(s, &legacy, None);
-        (bytes, conversion::merged(fountain_file::export_report_json(&legacy), &report))
+        let options = storycraft_fountain_src::ExportOptions { include_board: p::bool(v, "includeBoard").unwrap_or(true) };
+        let (bytes, legacy) = storycraft_fountain_src::export_fountain_with(&s.script, options);
+        (bytes, conversion::fountain(s, &legacy, None))
     } else {
-        let (bytes, report) = encode_export(s, format)?;
-        (bytes, report.json())
+        encode_export(s, format, v)?
     };
-    let mut out = json!({"name": format!("{stem}.{ext}"), "bytes": bytes.len(), "report": report});
+    let mut out = json!({"name": format!("{stem}.{ext}"), "bytes": bytes.len(), "report": report.json()});
     if p::bool(v, "dryRun").unwrap_or(false) {
         out["dryRun"] = json!(true);
     } else {

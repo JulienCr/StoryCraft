@@ -261,12 +261,3 @@ impl ConversionReport {
         out
     }
 }
-
-/// The legacy `report` object of an export with the conversion report's keys added.
-pub(crate) fn merged(legacy: Value, report: &ConversionReport) -> Value {
-    let mut out = legacy;
-    if let (Some(o), Value::Object(extra)) = (out.as_object_mut(), report.json()) {
-        o.extend(extra);
-    }
-    out
-}

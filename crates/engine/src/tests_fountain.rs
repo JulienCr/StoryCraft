@@ -464,6 +464,10 @@ fn a_recovered_script_is_patched_onto_the_file_on_disk() {
     assert_eq!(fs::read_to_string(&p).unwrap(), NIGHT.replace("Not yet.", "Not yet. Soon."));
 }
 
+fn kind_count(report: &serde_json::Value, kind: &str) -> u64 {
+    report["items"].as_array().unwrap().iter().find(|i| i["kind"] == kind).map_or(0, |i| i["count"].as_u64().unwrap())
+}
+
 #[test]
 fn export_fountain_reports_what_is_not_included() {
     let d = Dir::new();
@@ -473,10 +477,10 @@ fn export_fountain_reports_what_is_not_included() {
     s.script.paras[2].page_lock = vec!["3".into()];
     let out = d.0.join("export.fountain");
     let dry = run(&mut s, "file.exportFountain", json!({"path": path_str(&out), "dryRun": true}));
-    assert_eq!(dry["report"]["native"]["lockedPages"], 1);
+    assert_eq!(kind_count(&dry["report"], "lockedPagesDropped"), 1);
     assert!(!out.exists(), "a dry run writes nothing");
     let r = run(&mut s, "file.exportFountain", json!({"path": path_str(&out)}));
-    assert_eq!(r["report"]["native"]["lockedPages"], 1);
+    assert_eq!(kind_count(&r["report"], "lockedPagesDropped"), 1);
     let text = fs::read_to_string(&out).unwrap();
     assert!(!text.contains("check the mug") && !text.contains('\r'), "an export is the canonical write");
     assert_eq!(fs::read(&p).unwrap(), NIGHT.as_bytes());

@@ -5,15 +5,16 @@
 use scriptcraft_pdf::Selection;
 use serde_json::{Value, json};
 
+use super::theatre::CastDescriptions;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("print.pages", "Pages to Print", "File › Print", pages)
-            .params(r#"{"from": page or label ("12A"), "to": page or label, "titlePage": bool (default true), "revisedOnly": bool, "castPage": bool (theatre: print the cast page, default true)} → {"pages": ["title", "cast", "1", "2", …]}"#)
+            .params(r#"{"from": page or label ("12A"), "to": page or label, "titlePage": bool (default true), "revisedOnly": bool, "castPage": bool (theatre: print the cast page, default true), "castDescriptions": "canonical" (default)|"all" (which bible descriptions the cast page prints)} → {"pages": ["title", "cast", "1", "2", …]}"#)
             .pure(),
         CommandSpec::new("print.render", "Print", "File › Print", render)
-            .params(r#"{"from": page or label ("12A"), "to": page or label, "titlePage": bool (default true), "revisedOnly": bool, "castPage": bool (theatre: print the cast page, default true), "role": a character name (actor's script: highlight that role's speeches)} → {"name", "data": base64 PDF, "pages", "bytes"}"#)
+            .params(r#"{"from": page or label ("12A"), "to": page or label, "titlePage": bool (default true), "revisedOnly": bool, "castPage": bool (theatre: print the cast page, default true), "castDescriptions": "canonical" (default)|"all", "role": a character name (actor's script: highlight that role's speeches)} → {"name", "data": base64 PDF, "pages", "bytes"}"#)
             .pure(),
         CommandSpec::new("print.printers", "Printers", "File › Print", needs_app)
             .params(r#"{"refresh": bool (ask the system again)} → {"printers": [{"name", "default"}], "default", "engine", "choosesInDialog": bool (the browser picks the printer in its own print window)}"#)
@@ -47,7 +48,7 @@ pub(crate) fn selection(v: &Value) -> Result<Selection, CmdError> {
 }
 
 /// Indices of the selected pages and whether the cast pages go with them; an error when none.
-fn chosen(s: &mut Session, v: &Value) -> Result<(std::sync::Arc<scriptcraft_layout::Layout>, Vec<usize>, bool), CmdError> {
+pub(crate) fn chosen(s: &mut Session, v: &Value) -> Result<(std::sync::Arc<scriptcraft_layout::Layout>, Vec<usize>, bool), CmdError> {
     let l = s.layout();
     let sel = selection(&with_labels_resolved(v, &l)?)?;
     let which = sel.pages(&l);
@@ -95,7 +96,7 @@ fn labels(l: &scriptcraft_layout::Layout, which: &[usize], cast: usize) -> Vec<S
 
 fn pages(s: &mut Session, v: &Value) -> CmdResult {
     let (l, which, cast) = chosen(s, v)?;
-    let extras = super::theatre::extras(s, cast, None);
+    let extras = super::theatre::extras(s, cast, None, CastDescriptions::from_params(v)?);
     let pages = labels(&l, &which, extras.cast.len());
     Ok(json!({"count": pages.len(), "pages": pages}))
 }
@@ -103,7 +104,7 @@ fn pages(s: &mut Session, v: &Value) -> CmdResult {
 fn render(s: &mut Session, v: &Value) -> CmdResult {
     let (l, which, cast) = chosen(s, v)?;
     let role = p::str(v, "role").map(str::trim).filter(|r| !r.is_empty());
-    let extras = super::theatre::extras(s, cast, role);
+    let extras = super::theatre::extras(s, cast, role, CastDescriptions::from_params(v)?);
     let bytes = scriptcraft_pdf::export_pages_with(&s.script, &l, &which, &extras).map_err(|e| CmdError::Failed(e.to_string()))?;
     let stem = s.path.as_ref().and_then(|p| p.file_stem()).and_then(|x| x.to_str()).map(str::to_string).unwrap_or_else(|| {
         let t = s.script.title.title.lines().next().unwrap_or("").trim();

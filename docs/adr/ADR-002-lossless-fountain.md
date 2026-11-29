@@ -197,6 +197,8 @@ Un fichier de repli n'est pas fidèle à la source. Une édition dans un bloc ne
 | **Exporter Fountain** | écriture complète canonique par `write`, avec rapport avant écriture : ce qui n'est pas inclus (bible, identités, couches, champs natifs) et ce qui est normalisé ou supprimé ; option de ne pas inclure le boneyard privé `ScriptCraft board` pour les autres outils |
 | **Exporter le projet complet** | archive StoryCraft (DATA-014), seule commande qui promet l'intégralité |
 
+**État (SC-017, 2026-11).** « Exporter Fountain » est une fenêtre : options, puis le compte rendu d'un essai à blanc (ce qui est perdu, approché, gardé tel quel, et la ligne « Non inclus » : bible, notes du projet avec leur nombre privé, fiches de scène, versions du script), puis Exporter ou Annuler ; Annuler n'écrit rien. FDX et PDF ont la même fenêtre et le même compte rendu. « Exporter le projet complet » (archive) reste en S2 (DATA-014, D-019 f) : en S1 la fenêtre propose « Afficher le dossier du projet », et les notes du projet, publiques ou privées, ne sortent dans aucun format.
+
 L'export est le moment où l'auteur consent à un reformatage total (« importer/écrire n'implique jamais un reformatage total sans consentement », section 3 de `02-DOMAIN-DATA.md`) ; l'enregistrement ne le fait jamais.
 
 ## 9. Interaction avec ADR-001 (identités)
