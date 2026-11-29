@@ -5,13 +5,23 @@
 //! as **changed**, with a word-level diff. A removed paragraph whose exact text comes back
 //! elsewhere is **moved**. What remains is **added** or **removed**. Duplicate paragraphs are
 //! matched in order, one to one.
+//!
+//! Two drafts with too little in common for the search to finish (see [`PARAGRAPH_BUDGET`]) give a
+//! **coarse** report: no line-by-line differences, only the fact, never a guess.
 
-use scriptcraft_doc::track::lcs_pairs;
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use scriptcraft_doc::track::{lcs_pairs, lcs_search};
 use scriptcraft_doc::{Element, Script};
 use serde::Serialize;
 
-/// Most cells for the paragraph and word tables (bigger inputs fall back to coarser diffs).
-const CAP: usize = 16_000_000;
+/// Work allowed to align the paragraphs of two drafts: about 2 000 changed paragraphs in a script of
+/// any length, a few tenths of a second at most.
+const PARAGRAPH_BUDGET: usize = 25_000_000;
+/// Work allowed to align the words of two paragraphs.
+const WORD_BUDGET: usize = 16_000_000;
+/// How many added paragraphs a removed one is compared with, counted from the last pair.
+const PAIR_WINDOW: usize = 64;
 
 /// What happened to a paragraph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -64,6 +74,28 @@ pub struct Report {
     pub moved: usize,
     pub unchanged: usize,
     pub diffs: Vec<Diff>,
+    /// The differences by scene, in reading order: runs of `diffs` that share a scene.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<SceneChanges>,
+    /// Scenes of the newer draft with no difference in them.
+    pub unchanged_scenes: usize,
+    /// The drafts have too little in common to be told apart paragraph by paragraph: `diffs` is empty
+    /// and `unchanged` counts only the paragraphs that surely match.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub coarse: bool,
+}
+
+/// The differences of one scene: `count` consecutive entries of `Report::diffs` from `first`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneChanges {
+    pub scene: String,
+    pub first: usize,
+    pub count: usize,
+    pub added: usize,
+    pub removed: usize,
+    pub changed: usize,
+    pub moved: usize,
 }
 
 /// Word tokens: runs of non-space and runs of space, so joining them gives the text back.
@@ -88,7 +120,7 @@ fn tokens(s: &str) -> Vec<&str> {
 /// Word-level diff of two texts.
 pub fn word_diff(a: &str, b: &str) -> Vec<Piece> {
     let (x, y) = (tokens(a), tokens(b));
-    let pairs = lcs_pairs(&x, &y, |p, q| p == q, CAP);
+    let pairs = lcs_pairs(&x, &y, |p, q| p == q, WORD_BUDGET);
     let mut out: Vec<Piece> = Vec::new();
     let mut push = |op: &'static str, t: &str| {
         if t.is_empty() {
@@ -121,22 +153,39 @@ pub fn word_diff(a: &str, b: &str) -> Vec<Piece> {
     out
 }
 
-/// How alike two texts are: shared words over all words (0.0–1.0).
-fn similarity(a: &str, b: &str) -> f32 {
-    let wa: Vec<String> = a.split_whitespace().map(str::to_lowercase).collect();
-    let wb: Vec<String> = b.split_whitespace().map(str::to_lowercase).collect();
+/// The lowercase words of a text, sorted: what [`similarity`] compares.
+fn bag(text: &str) -> Vec<String> {
+    let mut words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+    words.sort_unstable();
+    words
+}
+
+/// How alike two bags of words are: shared words over all words (0.0-1.0).
+fn similarity(wa: &[String], wb: &[String]) -> f32 {
     if wa.is_empty() && wb.is_empty() {
         return 1.0;
     }
-    let mut pool = wb.clone();
-    let mut shared = 0;
-    for w in &wa {
-        if let Some(k) = pool.iter().position(|x| x == w) {
-            pool.swap_remove(k);
-            shared += 1;
+    let (mut i, mut j, mut shared) = (0, 0, 0);
+    while let (Some(x), Some(y)) = (wa.get(i), wb.get(j)) {
+        match x.cmp(y) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                shared += 1;
+                i += 1;
+                j += 1;
+            }
         }
     }
     (2 * shared) as f32 / (wa.len() + wb.len()) as f32
+}
+
+/// The bag of words of paragraph `i`, made the first time it is asked for.
+fn bag_of<'a>(cache: &'a mut [Option<Vec<String>>], i: usize, text: &str) -> &'a [String] {
+    match cache.get_mut(i) {
+        Some(slot) => slot.get_or_insert_with(|| bag(text)),
+        None => &[],
+    }
 }
 
 fn scene_names(s: &Script) -> Vec<String> {
@@ -172,8 +221,13 @@ pub fn compare(old: &Script, new: &Script) -> Report {
     }
     let om = o.get(pre..o.len() - suf).unwrap_or(&[]);
     let nm = n.get(pre..n.len() - suf).unwrap_or(&[]);
-    let mut matched: Vec<(usize, usize)> = lcs_pairs(om, nm, key_eq, CAP).into_iter().map(|(i, j)| (i + pre, j + pre)).collect();
+    let found = lcs_search(om, nm, key_eq, PARAGRAPH_BUDGET);
+    let mut matched: Vec<(usize, usize)> = found.pairs.into_iter().map(|(i, j)| (i + pre, j + pre)).collect();
     let mut rep = Report { unchanged: pre + suf + matched.len(), ..Report::default() };
+    if !found.complete {
+        rep.coarse = true;
+        return rep;
+    }
     let (os, ns) = (scene_names(old), scene_names(new));
     let scene = |v: &[String], i: usize| v.get(i).cloned().unwrap_or_default();
 
@@ -183,6 +237,8 @@ pub fn compare(old: &Script, new: &Script) -> Report {
     let mut removed: Vec<usize> = Vec::new();
     let mut added: Vec<usize> = Vec::new();
     let mut changed: Vec<(usize, usize)> = Vec::new();
+    let mut old_bags: Vec<Option<Vec<String>>> = vec![None; o.len()];
+    let mut new_bags: Vec<Option<Vec<String>>> = vec![None; n.len()];
     for &(i, j) in &matched {
         let run_o: Vec<usize> = (prev.0..i).collect();
         let run_n: Vec<usize> = (prev.1..j).collect();
@@ -198,14 +254,17 @@ pub fn compare(old: &Script, new: &Script) -> Report {
         // Pair in order: each removed paragraph with the most alike added one after the last pair.
         let mut next_n = 0;
         for &a in &run_o {
-            let pa = o.get(a);
-            let best = run_n
-                .iter()
-                .enumerate()
-                .skip(next_n)
-                .filter_map(|(k, &b)| Some((k, b, similarity(&pa?.text, &n.get(b)?.text))))
-                .filter(|(_, b, sim)| *sim >= 0.5 || (o.get(a).map(|x| &x.text) == n.get(*b).map(|x| &x.text)))
-                .max_by(|x, y| x.2.total_cmp(&y.2));
+            let Some(pa) = o.get(a) else { continue };
+            let wa = bag_of(&mut old_bags, a, &pa.text);
+            let mut best: Option<(usize, usize, f32)> = None;
+            for (k, &b) in run_n.iter().enumerate().skip(next_n).take(PAIR_WINDOW) {
+                let Some(pb) = n.get(b) else { continue };
+                let sim = similarity(wa, bag_of(&mut new_bags, b, &pb.text));
+                let better = best.is_none_or(|(_, _, top)| sim.total_cmp(&top).is_ge());
+                if better && (sim >= 0.5 || pa.text == pb.text) {
+                    best = Some((k, b, sim));
+                }
+            }
             match best {
                 Some((k, b, _)) => {
                     added.extend(run_n.get(next_n..k).unwrap_or(&[]));
@@ -218,15 +277,26 @@ pub fn compare(old: &Script, new: &Script) -> Report {
         added.extend(run_n.get(next_n..).unwrap_or(&[]));
     }
     // Moves: a removed paragraph whose exact text was added elsewhere.
+    let mut by_text: HashMap<(Element, &str), VecDeque<usize>> = HashMap::new();
+    for &b in &added {
+        if let Some(pb) = n.get(b) {
+            by_text.entry((pb.element, pb.text.as_str())).or_default().push_back(b);
+        }
+    }
     let mut moved: Vec<(usize, usize)> = Vec::new();
+    let mut taken: HashSet<usize> = HashSet::new();
     removed.retain(|&a| {
         let Some(pa) = o.get(a).filter(|p| !p.text.trim().is_empty()) else { return true };
-        if let Some(k) = added.iter().position(|&b| n.get(b).is_some_and(|pb| key_eq(pa, pb))) {
-            moved.push((a, added.remove(k)));
-            return false;
+        match by_text.get_mut(&(pa.element, pa.text.as_str())).and_then(VecDeque::pop_front) {
+            Some(b) => {
+                taken.insert(b);
+                moved.push((a, b));
+                false
+            }
+            None => true,
         }
-        true
     });
+    added.retain(|b| !taken.contains(b));
     for (a, b) in changed {
         let (Some(pa), Some(pb)) = (o.get(a), n.get(b)) else { continue };
         rep.diffs.push(Diff {
@@ -279,19 +349,16 @@ pub fn compare(old: &Script, new: &Script) -> Report {
             scene: scene(&ns, b),
         });
     }
-    // Reading order of the newer draft (removed ones where they were).
-    let order = |d: &Diff| -> (usize, usize) {
+    // Reading order of the newer draft (removed ones where they were): the paragraph a difference
+    // stands at, and a removed one just after the newer paragraph that matched the one before it.
+    let stand = |d: &Diff| -> usize {
         match (d.new, d.old) {
-            (Some(b), _) => (b, 1),
-            (None, Some(a)) => {
-                // Just after the newer paragraph that matched the one before it.
-                let before = matched.iter().take_while(|(i, _)| *i < a).last().map_or(0, |(_, j)| j + 1);
-                (before, 0)
-            }
-            _ => (usize::MAX, 0),
+            (Some(b), _) => b,
+            (None, Some(a)) => matched.get(..matched.partition_point(|(i, _)| *i < a)).and_then(<[_]>::last).map_or(pre, |(_, j)| j + 1),
+            _ => usize::MAX,
         }
     };
-    rep.diffs.sort_by_key(order);
+    rep.diffs.sort_by_key(|d| (stand(d), d.new.is_some()));
     for d in &rep.diffs {
         match d.kind {
             DiffKind::Added => rep.added += 1,
@@ -300,12 +367,39 @@ pub fn compare(old: &Script, new: &Script) -> Report {
             DiffKind::Moved => rep.moved += 1,
         }
     }
+    group_by_scene(&mut rep, new, &stand);
     rep
+}
+
+/// Fill `scenes` and `unchanged_scenes` of a report whose `diffs` are in reading order.
+fn group_by_scene(rep: &mut Report, new: &Script, stand: &dyn Fn(&Diff) -> usize) {
+    for (index, d) in rep.diffs.iter().enumerate() {
+        if rep.scenes.last().is_none_or(|g| g.scene != d.scene) {
+            rep.scenes.push(SceneChanges { scene: d.scene.clone(), first: index, ..SceneChanges::default() });
+        }
+        if let Some(g) = rep.scenes.last_mut() {
+            g.count += 1;
+            match d.kind {
+                DiffKind::Added => g.added += 1,
+                DiffKind::Removed => g.removed += 1,
+                DiffKind::Changed => g.changed += 1,
+                DiffKind::Moved => g.moved += 1,
+            }
+        }
+    }
+    let is_heading = |i: usize| new.paras.get(i).is_some_and(|p| p.element == Element::SceneHeading);
+    let heading_at = |p: usize| (0..=p.min(new.paras.len().saturating_sub(1))).rev().find(|&i| is_heading(i));
+    let touched: HashSet<usize> = rep.diffs.iter().filter_map(|d| heading_at(stand(d))).collect();
+    let scenes = new.paras.iter().filter(|p| p.element == Element::SceneHeading).count();
+    rep.unchanged_scenes = scenes.saturating_sub(touched.len());
 }
 
 /// A plain-text report (the CLI).
 pub fn text_report(r: &Report) -> String {
     let mut out = format!("{} changed, {} added, {} removed, {} moved, {} unchanged\n", r.changed, r.added, r.removed, r.moved, r.unchanged);
+    if r.coarse {
+        out.push_str("too different to compare paragraph by paragraph\n");
+    }
     for d in &r.diffs {
         let tag = match d.kind {
             DiffKind::Added => "+",
@@ -450,5 +544,129 @@ mod tests {
         let r = compare(&a, &b);
         assert_eq!(r.changed, 1);
         let _ = text_report(&r);
+    }
+
+    /// `scenes` scenes of twelve paragraphs each, every paragraph unique; `edit(scene, line)` may rewrite one.
+    fn big(scenes: usize, edit: impl Fn(usize, usize, String) -> String) -> Script {
+        let mut paras = Vec::new();
+        for i in 0..scenes {
+            paras.push(Para::new(Element::SceneHeading, edit(i, 0, format!("INT. LIEU {i} - JOUR"))));
+            paras.push(Para::new(
+                Element::Action,
+                edit(i, 1, format!("Un long paragraphe d'action pour la scene {i}, avec sa lumiere et son bruit.")),
+            ));
+            for k in 0..5 {
+                paras.push(Para::new(Element::Character, edit(i, 2 + 2 * k, format!("PERSONNAGE {i}-{k}"))));
+                paras.push(Para::new(
+                    Element::Dialogue,
+                    edit(i, 3 + 2 * k, format!("Replique numero {i}.{k} : il faut continuer a ecrire jusqu'au bout.")),
+                ));
+            }
+        }
+        Script::from_paras(paras).unwrap_or_default()
+    }
+
+    #[test]
+    fn compare_reports_ten_changes_on_a_five_thousand_paragraph_script() {
+        let old = big(420, |_, _, t| t);
+        let new = big(420, |i, line, t| if i % 42 == 5 && line == 5 { format!("{t} Revu.") } else { t });
+        assert_eq!(old.paras.len(), 5040);
+        let r = compare(&old, &new);
+        assert_eq!((r.changed, r.added, r.removed, r.moved, r.unchanged), (10, 0, 0, 0, 5030), "{} diffs", r.diffs.len());
+        assert!(!r.coarse);
+        assert_eq!(r.scenes.len(), 10, "one group per touched scene");
+        assert!(r.scenes.iter().all(|g| g.changed == 1 && g.count == 1));
+        assert_eq!(r.unchanged_scenes, 410);
+    }
+
+    #[test]
+    fn compare_finds_a_cut_scene_a_new_scene_and_a_moved_scene_in_a_big_script() {
+        let old = big(420, |_, _, t| t);
+        let mut paras = old.paras.clone();
+        let moved: Vec<Para> = paras.drain(300 * 12..301 * 12).collect();
+        let cut: Vec<Para> = paras.drain(100 * 12..101 * 12).collect();
+        assert_eq!((moved.len(), cut.len()), (12, 12));
+        let fresh: Vec<Para> = (0..12).map(|k| Para::new(Element::Action, format!("Une scene toute neuve, ligne {k}."))).collect();
+        paras.splice(200 * 12..200 * 12, fresh);
+        paras.splice(50 * 12..50 * 12, moved);
+        let new = Script::from_paras(paras).unwrap_or_default();
+        let r = compare(&old, &new);
+        assert_eq!((r.changed, r.added, r.removed, r.moved), (0, 12, 12, 12), "{:?}", r.scenes);
+        assert_eq!(r.unchanged, 5040 - 24);
+        assert!(!r.coarse);
+    }
+
+    #[test]
+    fn two_drafts_with_nothing_in_common_are_too_different_not_changed_line_by_line() {
+        let old = big(700, |i, line, t| format!("a{i}.{line} {t}"));
+        let new = big(700, |i, line, t| format!("b{i}.{line} {t}"));
+        let r = compare(&old, &new);
+        assert!(r.coarse, "{} diffs", r.diffs.len());
+        assert!(r.diffs.is_empty() && r.scenes.is_empty());
+        assert_eq!((r.changed, r.added, r.removed, r.moved), (0, 0, 0, 0));
+        assert!(text_report(&r).contains("too different"));
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["coarse"], true);
+        assert!(serde_json::to_value(compare(&old, &old)).unwrap().get("coarse").is_none());
+    }
+
+    #[test]
+    fn a_long_run_of_edited_paragraphs_is_paired_in_linear_time() {
+        let said = |n: usize, mark: &str| {
+            (0..n).map(|i| (Element::Action, format!("the quick brown fox {i} jumps over the lazy dog{mark}"))).collect::<Vec<_>>()
+        };
+        let make = |v: Vec<(Element, String)>| Script::from_paras(v.into_iter().map(|(e, t)| Para::new(e, t)).collect()).unwrap_or_default();
+        let (old, new) = (make(said(3000, "")), make(said(3001, "!")));
+        let started = std::time::Instant::now();
+        let r = compare(&old, &new);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
+        assert_eq!((r.changed, r.added, r.removed), (3000, 1, 0));
+    }
+
+    #[test]
+    fn compare_groups_by_scene_with_counts() {
+        let old = s(&[
+            (Element::SceneHeading, "INT. A"),
+            (Element::Action, "The rain falls on the roof."),
+            (Element::Action, "A second line of rain."),
+            (Element::SceneHeading, "INT. B"),
+            (Element::Action, "Nothing happens here."),
+            (Element::SceneHeading, "INT. C"),
+            (Element::Action, "Marta pours coffee."),
+            (Element::Action, "Gone soon."),
+        ]);
+        let new = s(&[
+            (Element::SceneHeading, "INT. A"),
+            (Element::Action, "The rain hammers on the roof."),
+            (Element::Action, "A second line of heavy rain."),
+            (Element::SceneHeading, "INT. B"),
+            (Element::Action, "Nothing happens here."),
+            (Element::SceneHeading, "INT. C"),
+            (Element::Action, "Marta pours coffee."),
+            (Element::Action, "Somebody knocks twice."),
+        ]);
+        let r = compare(&old, &new);
+        let shape: Vec<(&str, usize, usize, usize, usize)> =
+            r.scenes.iter().map(|g| (g.scene.as_str(), g.first, g.count, g.changed, g.removed + g.added)).collect();
+        assert_eq!(
+            shape,
+            vec![("INT. A", 0, 2, 2, 0), ("INT. C", 2, 1, 1, 0)],
+            "{:?}",
+            r.diffs.iter().map(|d| (d.kind, d.scene.clone())).collect::<Vec<_>>()
+        );
+        assert_eq!(r.unchanged_scenes, 1, "scene B is untouched");
+        // A paragraph cut from scene B is counted in B, even though no newer paragraph stands there.
+        let cut = s(&[
+            (Element::SceneHeading, "INT. A"),
+            (Element::Action, "The rain falls on the roof."),
+            (Element::Action, "A second line of rain."),
+            (Element::SceneHeading, "INT. B"),
+            (Element::SceneHeading, "INT. C"),
+            (Element::Action, "Marta pours coffee."),
+            (Element::Action, "Gone soon."),
+        ]);
+        let r = compare(&old, &cut);
+        assert_eq!(r.scenes.iter().map(|g| (g.scene.as_str(), g.removed)).collect::<Vec<_>>(), vec![("INT. B", 1)]);
+        assert_eq!(r.unchanged_scenes, 2);
     }
 }
