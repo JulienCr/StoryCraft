@@ -296,11 +296,12 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
         by_text && by_colour && by_status
     };
     let narrowed = filter.is_active();
+    let can_drag = !narrowed;
     let groups = groups(&outline, narrowed, keep);
     let current = focus::current_scene(app);
     let current_id = current.as_ref().map(|c| c.id.clone());
     let last_id: Option<String> = ui.ctx().data(|d| d.get_temp(Id::new("board-last-current"))).flatten();
-    let drag: Option<CardDrag> = ui.ctx().data(|d| d.get_temp(drag_id())).filter(|_| !narrowed);
+    let drag: Option<CardDrag> = ui.ctx().data(|d| d.get_temp(drag_id())).filter(|_| can_drag);
     let env = Env {
         lang,
         t,
@@ -312,7 +313,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
         current: current.as_ref().map(|c| c.index),
         reveal_current: current_id != last_id,
         drag: drag.as_ref(),
-        can_drag: !narrowed,
+        can_drag,
     };
     let mut out = Out::default();
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

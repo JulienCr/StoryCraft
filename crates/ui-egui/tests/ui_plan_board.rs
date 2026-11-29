@@ -672,7 +672,7 @@ fn a_chip_stays_whole_when_the_row_is_full() {
     }
 
     // The same names as bible characters: buttons that open their sheet.
-    let script = "INT. SALON - JOUR\n\nLE DUC\nBonjour.\n\nLA COMTESSE\nBonsoir.\n\nARMAND DE LA TOUR\nSalut.\n\nMADAME DE ROCHEFORT\nEnfin.\n";
+    let script = "INT. SALON - JOUR\n\nLE DUC\nBonjour.\n\nLA COMTESSE\nBonsoir.\n\nARMAND DE LA TOUR\nSalut.\n\nMADAME DE ROCHEFORT\nEnfin.\n\nLE GRAND CHAMBELLAN DE FRANCE\nSire.\n";
     let (mut h, _) = project_plan_with_inspector(&scratch("chips-bible"), script, false, 180.0);
     let names = [("c-duc", "Le Duc"), ("c-com", "La Comtesse"), ("c-arm", "Armand de la Tour"), ("c-mad", "Madame de Rochefort")];
     for (id, name) in names {
@@ -686,6 +686,11 @@ fn a_chip_stays_whole_when_the_row_is_full() {
     for (_, name) in names {
         one_line(&h, &format!("Open the sheet of {name}"), 30.0);
     }
+    // A speaker the bible has no sheet for is plain text, which must not wrap inside its name either.
+    for n in h.query_all_by_label_contains("HAMBELLAN") {
+        eprintln!("DBG {:?} {:?}", n.accesskit_node().label(), n.rect());
+    }
+    one_line(&h, "LE GRAND CHAMBELLAN DE FRANCE", 20.0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
