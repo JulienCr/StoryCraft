@@ -996,6 +996,10 @@ impl ScriptApp {
                 if cmd == "file.exportFountain" {
                     return fountain_dialogs::export(self, path);
                 }
+                if cmd == "file.exportFdx" {
+                    // Through `execute`, so a question about the target is retried with its path and the consent.
+                    return self.execute(cmd, json!({"path": path}));
+                }
                 return self.session.run(cmd, &json!({"path": path}));
             }
             other => return Err(CmdError::Unknown(other.to_string())),

@@ -206,6 +206,38 @@ fn exporting_over_the_open_file_names_where_the_original_goes_and_guards_externa
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+const FOREIGN_FDX: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<FinalDraft DocumentType=\"Script\" Template=\"No\" Version=\"1\">
+<Content>
+<Paragraph Type=\"Cast List\"><Text>MARTA</Text></Paragraph>
+</Content>
+</FinalDraft>
+";
+
+#[test]
+fn exporting_fdx_over_a_foreign_file_keeps_the_consent_given_in_the_dialog() {
+    let dir = scratch("export-fdx-foreign");
+    let file = dir.join("night.fountain");
+    std::fs::write(&file, NIGHT).unwrap();
+    let target = dir.join("theirs.fdx");
+    std::fs::write(&target, FOREIGN_FDX).unwrap();
+    let mut h = harness(app_in(&dir));
+    step(&mut h, 2);
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    assert!(h.state_mut().execute("ui.exportFdx", json!({"path": target.to_str().unwrap()})).is_err());
+    step(&mut h, 3);
+    assert!(matches!(h.state().fountain.waiting.as_ref().map(|w| &w.pending), Some(Pending::ImportLoss { .. })));
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), FOREIGN_FDX, "nothing is written before the answer");
+
+    fountain_dialogs::answer(h.state_mut(), 0);
+    assert!(h.state().fountain.waiting.is_none(), "the answer settles the question");
+    assert_ne!(std::fs::read_to_string(&target).unwrap(), FOREIGN_FDX);
+    let pristine = dir.join("state").join("pristine");
+    let kept = pristine.read_dir().unwrap().next().unwrap().unwrap().path().join("original.fountain");
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), FOREIGN_FDX, "the original is kept");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn shows(h: &egui_kittest::Harness<'static, ScriptApp>, needle: &str) -> bool {
     h.root().children_recursive().any(|n| {
         let a = n.accesskit_node();
