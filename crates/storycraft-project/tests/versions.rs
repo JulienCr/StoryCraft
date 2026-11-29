@@ -166,6 +166,24 @@ fn a_version_row_cannot_be_deleted_or_re_pointed() {
     let m = p.record_version(DOC, &old_text(), &manual(Some("keep"), Some(1))).unwrap();
     let conn = db(dir.path());
     let refused = |sql: &str| conn.execute(sql, [m.version_id]).unwrap_err().to_string();
+    let rows = || -> String {
+        let sql = "SELECT json_group_array(json_array(version_id, doc_id, revision, kind, label, pinned, text_sha256, text_size, codec, taken_at_ms, origin_json, text_kept)) FROM script_versions";
+        conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    };
+    let before = rows();
+
+    // REPLACE deletes a colliding row without firing the DELETE trigger: a colliding insert must change nothing.
+    let columns = "doc_id, revision, kind, text_sha256, text_size, codec, taken_at_ms";
+    let zero = "hex(zeroblob(32)), 0, 'x', 0";
+    for sql in [
+        format!("INSERT OR REPLACE INTO script_versions(version_id, {columns}) VALUES (?1, 'doc1', 1, 'manual', {zero})"),
+        format!("REPLACE INTO script_versions(version_id, {columns}) VALUES (?1, 'doc1', 1, 'manual', {zero})"),
+        format!("INSERT OR REPLACE INTO script_versions({columns}) SELECT 'doc1', 1, 'checkpoint', {zero} WHERE ?1 IS NOT NULL"),
+        format!("REPLACE INTO script_versions({columns}) SELECT 'doc1', 1, 'checkpoint', {zero} WHERE ?1 IS NOT NULL"),
+    ] {
+        assert_eq!(conn.execute(&sql, [m.version_id]).unwrap(), 0, "{sql}");
+        assert_eq!(rows(), before, "{sql}");
+    }
 
     assert!(refused("DELETE FROM script_versions WHERE version_id = ?1").contains("never deleted"));
     assert!(refused("DELETE FROM script_versions WHERE ?1 IS NOT NULL").contains("never deleted"));
@@ -303,7 +321,7 @@ fn packages_from_schema_1_and_2_migrate_to_3_and_keep_their_data_and_a_backup() 
 
 #[test]
 fn a_migration_to_schema_3_that_fails_after_any_statement_rolls_back_completely() {
-    for after_statements in 1..=6 {
+    for after_statements in 1..=7 {
         let dir = tempfile::tempdir().unwrap();
         package_at_schema(dir.path(), &MIGRATIONS[..2]);
         let fault = storycraft_project::MigrationFault { after_statements, mode: FaultMode::Error };
@@ -379,6 +397,55 @@ fn verify_versions_reports_missing_corrupt_and_swapped_blobs() {
     fs::copy(blob_path(dir.path(), &sha256_hex(&new_text())), blob_path(dir.path(), &sha256_hex(&old_text()))).unwrap();
     assert_eq!(p.verify_versions().unwrap(), [VersionProblem::HashMismatch { sha256: sha256_hex(&old_text()), found: sha256_hex(&new_text()) }]);
     assert!(matches!(p.read_text(&sha256_hex(&old_text())), Err(Error::Invalid(_))));
+}
+
+/// A 64-character "hash" that climbs out of `<package>/versions/<xx>/`: it names a file beside the package.
+fn traversal_sha(name: &str) -> String {
+    let head = format!("../{name}");
+    format!("{head}{}", "a".repeat(64 - head.len()))
+}
+
+#[test]
+fn a_hash_that_climbs_out_of_the_package_is_never_read_by_verify_or_rebuild() {
+    let outer = tempfile::tempdir().unwrap();
+    let pkg = outer.path().join("pkg");
+    let p = seeded(&pkg);
+    let bad = traversal_sha("outside-");
+    // A sound blob beside the package: following the hash would find it and report a mismatch or add a row.
+    fs::copy(blob_path(&pkg, &sha256_hex(&old_text())), outer.path().join(&bad[3..])).unwrap();
+    drop(p);
+    let conn = db(&pkg);
+    let sql = "INSERT INTO script_versions(doc_id, kind, text_sha256, text_size, codec, taken_at_ms) VALUES ('doc1', 'manual', ?1, 0, 'x', 0)";
+    conn.execute(sql, [&bad]).unwrap();
+    conn.execute(
+        "INSERT INTO revisions(doc_id, revision, save_id, text_sha256, text_size, created_at_ms, side_json) VALUES ('doc1', 5, 's', ?1, 0, 0, '{}')",
+        [&bad],
+    )
+    .unwrap();
+    drop(conn);
+
+    let mut p = reopen(&pkg);
+    let problems = p.verify_versions().unwrap();
+    assert!(
+        matches!(&problems[..], [VersionProblem::Corrupt { sha256, reason }] if *sha256 == bad && reason.contains("lowercase hex")),
+        "{problems:?}"
+    );
+    assert_eq!(p.rebuild_versions_index().unwrap(), 0);
+    assert_eq!(p.versions(DOC).unwrap().len(), 2, "no row came from a file outside versions/");
+    assert!(matches!(p.read_text(&bad), Err(Error::Invalid(_))));
+}
+
+#[test]
+fn a_file_too_big_to_be_a_deflated_text_is_refused_without_being_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = seeded(dir.path());
+    let sha = sha256_hex(&old_text());
+    p.set_limits(Limits { max_text_bytes: 1000, ..Limits::default() });
+    fs::write(blob_path(dir.path(), &sha), vec![0u8; 5000]).unwrap();
+
+    assert!(matches!(p.read_text(&sha), Err(Error::Invalid(m)) if m.contains("more than a text can deflate to")));
+    let problems = p.verify_versions().unwrap();
+    assert!(matches!(&problems[..], [VersionProblem::Corrupt { reason, .. }] if reason.contains("5000 bytes")), "{problems:?}");
 }
 
 #[test]

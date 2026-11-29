@@ -39,6 +39,22 @@ fn an_asset_is_stored_by_content_with_its_size_mime_and_provenance() {
 }
 
 #[test]
+fn verification_never_follows_a_stored_hash_out_of_the_package() {
+    let outer = tempfile::tempdir().unwrap();
+    let pkg = outer.path().join("pkg");
+    let p = create(&pkg);
+    let bad = format!("../outside-{}", "a".repeat(64 - "../outside-".len()));
+    fs::write(outer.path().join(&bad[3..]), b"not ours").unwrap();
+    drop(p);
+    rusqlite::Connection::open(pkg.join(storycraft_project::DB_FILE))
+        .unwrap()
+        .execute("INSERT INTO assets(sha256, size, mime, imported_at_ms, provenance_json) VALUES (?1, 0, 'text/plain', 0, '{}')", [&bad])
+        .unwrap();
+    let p = reopen(&pkg);
+    assert_eq!(p.verify_assets().unwrap(), vec![AssetProblem::Missing { sha256: bad }], "a file beside the package is not an asset");
+}
+
+#[test]
 fn verification_finds_a_missing_or_altered_asset() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = create(dir.path());

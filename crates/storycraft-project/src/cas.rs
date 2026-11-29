@@ -6,16 +6,21 @@ use std::path::{Path, PathBuf};
 
 use storycraft_fs::atomic_write;
 
-use crate::error::Result;
+use crate::error::{Result, invalid};
+use crate::ids::is_sha256_hex;
 use crate::save::create_dir_all_durable;
 
-/// Package-relative path of the blob `sha256` under `dir`, forward slashes.
-pub(crate) fn rel_path(dir: &str, sha256: &str) -> String {
-    format!("{dir}/{}/{sha256}", sha256.get(..2).unwrap_or("00"))
+/// Package-relative path of the blob `sha256` under `dir`, forward slashes. The only way to build one:
+/// a hash read from a row or a caller that is not lowercase hex never reaches a path.
+pub(crate) fn rel_path(dir: &str, sha256: &str) -> Result<String> {
+    if !is_sha256_hex(sha256) {
+        return invalid(format!("{sha256:?} is not a lowercase hex SHA-256"));
+    }
+    Ok(format!("{dir}/{}/{sha256}", &sha256[..2]))
 }
 
-pub(crate) fn path(root: &Path, dir: &str, sha256: &str) -> PathBuf {
-    root.join(rel_path(dir, sha256))
+pub(crate) fn path(root: &Path, dir: &str, sha256: &str) -> Result<PathBuf> {
+    Ok(root.join(rel_path(dir, sha256)?))
 }
 
 /// Whether the file at `dest` exists and `is_current` accepts what it holds.

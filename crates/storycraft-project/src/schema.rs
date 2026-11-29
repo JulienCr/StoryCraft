@@ -160,7 +160,13 @@ const V3: &[&str] = &[
     "CREATE UNIQUE INDEX script_versions_checkpoint_once ON script_versions(doc_id, revision) WHERE kind = 'checkpoint'",
     "CREATE INDEX script_versions_by_doc ON script_versions(doc_id, version_id)",
     "CREATE INDEX script_versions_by_sha ON script_versions(text_sha256)",
-    // Only the label, the pin and `text_kept` may change; deleting a row waits for an explicit retention decision (H2).
+    // REPLACE deletes the row it collides with without firing the DELETE trigger, so a colliding insert is dropped.
+    "CREATE TRIGGER script_versions_insert_never_replaces BEFORE INSERT ON script_versions
+     WHEN EXISTS (SELECT 1 FROM script_versions WHERE version_id = NEW.version_id)
+       OR (NEW.kind = 'checkpoint' AND EXISTS (
+         SELECT 1 FROM script_versions WHERE kind = 'checkpoint' AND doc_id = NEW.doc_id AND revision = NEW.revision))
+     BEGIN SELECT RAISE(IGNORE); END",
+    // Only the label, the pin and `text_kept` may change; no version row can be deleted (retention is decision H2).
     "CREATE TRIGGER script_versions_identity_is_frozen
      BEFORE UPDATE OF version_id, doc_id, revision, kind, text_sha256, text_size, codec, taken_at_ms, origin_json ON script_versions
      BEGIN SELECT RAISE(ABORT, 'a script version keeps its text identity'); END",

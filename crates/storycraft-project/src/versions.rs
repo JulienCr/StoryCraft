@@ -5,6 +5,7 @@
 //! names it. Nothing here deletes a text or a row: retention is a later, explicit decision (H2).
 
 use std::io::{Read, Write};
+use std::path::Path;
 
 use flate2::Compression;
 use flate2::read::DeflateDecoder;
@@ -15,7 +16,7 @@ use storycraft_fs::sha256_hex;
 
 use crate::cas;
 use crate::error::{Error, Result, invalid};
-use crate::ids::{is_sha256_hex, validate_id};
+use crate::ids::validate_id;
 use crate::project::Project;
 
 /// Folder of the blobs, next to `assets/` and never under `backups/` (which may be erased).
@@ -129,10 +130,39 @@ fn decode(blob: &[u8], max: usize) -> std::result::Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// A blob file, read whole only when its size can still be ours.
+enum Blob {
+    Missing,
+    TooBig(u64),
+    Bytes(Vec<u8>),
+}
+
+/// Deflate never grows a text by more than a few bytes per 64 KiB; this bound is far above that.
+fn blob_bound(max_text: usize) -> u64 {
+    max_text as u64 + max_text as u64 / 64 + 1024
+}
+
+fn read_blob(path: &Path, max_text: usize) -> Result<Blob> {
+    let len = match std::fs::metadata(path) {
+        Ok(md) => md.len(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Blob::Missing),
+        Err(e) => return Err(e.into()),
+    };
+    if len > blob_bound(max_text) {
+        return Ok(Blob::TooBig(len));
+    }
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Blob::Bytes(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Blob::Missing),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// Keep `text` under its hash unless a sound copy is already there. Idempotent: recovery replays it.
-pub(crate) fn write_blob(root: &std::path::Path, sha256: &str, text: &[u8], max: usize) -> Result<()> {
-    let dest = cas::path(root, VERSIONS_DIR, sha256);
-    if !cas::holds(&dest, |blob| decode(blob, max).is_ok_and(|t| sha256_hex(&t) == sha256)) {
+pub(crate) fn write_blob(root: &Path, sha256: &str, text: &[u8], max: usize) -> Result<()> {
+    let dest = cas::path(root, VERSIONS_DIR, sha256)?;
+    let sound = matches!(read_blob(&dest, max)?, Blob::Bytes(b) if decode(&b, max).is_ok_and(|t| sha256_hex(&t) == sha256));
+    if !sound {
         cas::write(&dest, &encode(text)?)?;
     }
     Ok(())
@@ -192,13 +222,10 @@ impl Project {
 
     /// The kept text whose hash is `sha256` (a `revisions.text_sha256`), `None` when no file holds it.
     pub fn read_text(&self, sha256: &str) -> Result<Option<Vec<u8>>> {
-        if !is_sha256_hex(sha256) {
-            return invalid(format!("{sha256:?} is not a lowercase hex SHA-256"));
-        }
-        let blob = match std::fs::read(cas::path(&self.root, VERSIONS_DIR, sha256)) {
-            Ok(b) => b,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
+        let blob = match read_blob(&cas::path(&self.root, VERSIONS_DIR, sha256)?, self.limits.max_text_bytes)? {
+            Blob::Bytes(b) => b,
+            Blob::Missing => return Ok(None),
+            Blob::TooBig(len) => return invalid(format!("version text {sha256}: {len} bytes on disk is more than a text can deflate to")),
         };
         let text = decode(&blob, self.limits.max_text_bytes).map_err(|e| Error::Invalid(format!("version text {sha256}: {e}")))?;
         let found = sha256_hex(&text);
@@ -271,14 +298,23 @@ impl Project {
         let shas: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
         let mut problems = Vec::new();
         for sha256 in shas {
-            match std::fs::read(cas::path(&self.root, VERSIONS_DIR, &sha256)) {
-                Ok(blob) => match decode(&blob, self.limits.max_text_bytes) {
+            let path = match cas::path(&self.root, VERSIONS_DIR, &sha256) {
+                Ok(p) => p,
+                Err(e) => {
+                    problems.push(VersionProblem::Corrupt { sha256, reason: e.to_string() });
+                    continue;
+                }
+            };
+            match read_blob(&path, self.limits.max_text_bytes)? {
+                Blob::Bytes(blob) => match decode(&blob, self.limits.max_text_bytes) {
                     Ok(text) if sha256_hex(&text) == sha256 => {}
                     Ok(text) => problems.push(VersionProblem::HashMismatch { found: sha256_hex(&text), sha256 }),
                     Err(reason) => problems.push(VersionProblem::Corrupt { sha256, reason }),
                 },
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => problems.push(VersionProblem::Missing { sha256 }),
-                Err(e) => return Err(e.into()),
+                Blob::TooBig(len) => {
+                    problems.push(VersionProblem::Corrupt { sha256, reason: format!("{len} bytes on disk is more than a text can deflate to") })
+                }
+                Blob::Missing => problems.push(VersionProblem::Missing { sha256 }),
             }
         }
         Ok(problems)
@@ -298,7 +334,7 @@ impl Project {
         let (mut added, mut previous): (usize, Option<(String, String)>) = (0, None);
         for (doc_id, revision, sha, size, at) in rows {
             let changed = previous.as_ref().is_none_or(|(d, s)| *d != doc_id || *s != sha);
-            if changed && cas::path(&self.root, VERSIONS_DIR, &sha).is_file() {
+            if changed && cas::path(&self.root, VERSIONS_DIR, &sha).is_ok_and(|p| p.is_file()) {
                 added += insert_checkpoint(&tx, &doc_id, revision, &sha, size as usize, at)?;
             }
             previous = Some((doc_id, sha));
