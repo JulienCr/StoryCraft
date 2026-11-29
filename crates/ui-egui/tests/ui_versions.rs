@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use egui::{Event, Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use scriptcraft_engine::Session;
 use scriptcraft_ui_egui::ScriptApp;
 use scriptcraft_ui_egui::i18n::Language;
@@ -311,5 +311,31 @@ fn the_compare_drafts_window_does_not_call_two_unrelated_drafts_the_same() {
     h.get_by_label("Ces deux textes sont trop différents pour être comparés ligne à ligne.");
     assert!(h.query_by_label_contains("The drafts are the same").is_none());
     assert!(h.query_by_label_contains("unchanged").is_none(), "no counts line for a comparison that did not run");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_text_that_was_not_kept_cannot_be_picked_for_a_comparison() {
+    let dir = scratch("not-kept");
+    let mut h = project_window(&dir, Language::English, SCRIPT, egui::vec2(1280.0, 800.0));
+    type_at(&mut h, 1, " Une abeille entre.");
+    save(&mut h);
+    let root = h.state().session.project_root().unwrap();
+    let store = storycraft_project::Project::open(&root, &storycraft_project::OpenOptions { read_only: true, ..Default::default() }).unwrap();
+    let doc = store.documents().unwrap()[0].doc_id.clone();
+    let first = store.revisions(&doc).unwrap()[0].text_sha256.clone();
+    drop(store);
+    std::fs::remove_file(root.join("versions").join(&first[..2]).join(&first)).unwrap();
+    type_at(&mut h, 1, "!");
+    step(&mut h, 2);
+
+    let compare_is_disabled = |h: &Window| h.get_by_label("Compare with the current draft").accesskit_node().is_disabled();
+    assert!(compare_is_disabled(&h), "nothing is picked yet");
+    h.get_by_label("Text not kept").click();
+    step(&mut h, 3);
+    assert!(compare_is_disabled(&h), "a text that is gone is not a side of a comparison");
+    h.query_all_by_label("Saved version").next().unwrap().click();
+    step(&mut h, 3);
+    assert!(!compare_is_disabled(&h), "a kept text is");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -624,6 +624,20 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_paragraph_is_paired_only_with_the_next_sixty_four_added_ones() {
+        let old = s(&[(Element::Action, "alpha beta gamma delta epsilon")]);
+        let with_alike_at = |at: usize| {
+            let mut v: Vec<(Element, String)> = (0..71).map(|i| (Element::Action, format!("filler{i} unrelated{i}"))).collect();
+            v[at] = (Element::Action, "alpha beta gamma delta epsilon zeta".to_string());
+            Script::from_paras(v.into_iter().map(|(e, t)| Para::new(e, t)).collect()).unwrap_or_default()
+        };
+        let last_in_reach = compare(&old, &with_alike_at(63));
+        assert_eq!((last_in_reach.changed, last_in_reach.added, last_in_reach.removed), (1, 70, 0));
+        let out_of_reach = compare(&old, &with_alike_at(64));
+        assert_eq!((out_of_reach.changed, out_of_reach.added, out_of_reach.removed), (0, 71, 1), "reported as removed plus added, not changed");
+    }
+
+    #[test]
     fn compare_groups_by_scene_with_counts() {
         let old = s(&[
             (Element::SceneHeading, "INT. A"),
