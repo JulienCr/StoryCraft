@@ -127,6 +127,17 @@ fn refresh(app: &mut ScriptApp) {
     state.picked.retain(|p| *p == Pick::Draft || rows.iter().any(|r| &r.pick == p && r.kept));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn stamp(lang: Language, ms: i64) -> String {
+    crate::annotation_ui::stamp(lang, ms)
+}
+
+/// The browser build has no project package, so no version to date.
+#[cfg(target_arch = "wasm32")]
+fn stamp(_: Language, ms: i64) -> String {
+    ms.to_string()
+}
+
 fn kind_label(lang: Language, kind: &str) -> String {
     let key = match kind {
         "checkpoint" => "Saved version",
@@ -145,7 +156,7 @@ fn size_text(lang: Language, bytes: u64) -> String {
 
 /// What a side of a comparison is called: its name, else its date.
 fn side_name(lang: Language, meta: &Value) -> String {
-    let date = || crate::annotation_ui::stamp(lang, meta["takenAt"].as_i64().unwrap_or(0));
+    let date = || stamp(lang, meta["takenAt"].as_i64().unwrap_or(0));
     match meta["kind"].as_str() {
         Some("draft") => lang.text("Current draft").to_string(),
         _ => match meta["label"].as_str() {
@@ -281,7 +292,7 @@ fn list(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
                     if let Some(name) = &row.label {
                         ui.label(RichText::new(name).strong().color(ink));
                     }
-                    ui.label(RichText::new(crate::annotation_ui::stamp(lang, row.at)).color(if row.label.is_some() { t.text_soft } else { ink }));
+                    ui.label(RichText::new(stamp(lang, row.at)).color(if row.label.is_some() { t.text_soft } else { ink }));
                     if !row.kept {
                         ui.label(RichText::new(lang.text("Text not kept")).italics().size(11.5).color(t.text_soft));
                     }
