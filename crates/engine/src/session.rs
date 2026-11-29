@@ -547,6 +547,14 @@ impl Session {
         None
     }
 
+    /// The id of the document open in the project.
+    pub fn project_doc(&self) -> Option<String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.project.as_ref().map(crate::project_file::ProjectLink::doc_id);
+        #[cfg(target_arch = "wasm32")]
+        None
+    }
+
     /// An autosave found at open is waiting for the author's answer.
     pub fn project_offer_pending(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]

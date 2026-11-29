@@ -319,7 +319,7 @@ fn changes_window(app: &mut ScriptApp, ctx: &egui::Context) {
 
 /// Word pieces as one wrapped text: removed words struck through in red, added ones underlined
 /// in green.
-fn pieces_job(pieces: &[Value], ink: Color32) -> LayoutJob {
+pub(crate) fn pieces_job(pieces: &[Value], ink: Color32) -> LayoutJob {
     let mut job = LayoutJob::default();
     let font = FontId::monospace(12.0);
     for pc in pieces {
@@ -347,6 +347,8 @@ fn compare_window(app: &mut ScriptApp, ctx: &egui::Context) {
     let mut open = true;
     let mut go: Option<usize> = None;
     let (soft, ink) = (app.tokens().text_soft, app.tokens().text);
+    let lang = app.prefs.appearance.language;
+    let coarse = r["coarse"] == true;
     egui::Window::new("Compare Drafts")
         .open(&mut open)
         .collapsible(false)
@@ -364,17 +366,21 @@ fn compare_window(app: &mut ScriptApp, ctx: &egui::Context) {
                 })
                 .strong(),
             );
-            ui.label(
-                RichText::new(format!(
-                    "{} changed · {} added · {} removed · {} moved · {} unchanged",
-                    r["changed"], r["added"], r["removed"], r["moved"], r["unchanged"]
-                ))
-                .color(soft),
-            );
+            if coarse {
+                ui.label(RichText::new(lang.text("These two texts are too different to be compared line by line.")).color(soft));
+            } else {
+                ui.label(
+                    RichText::new(format!(
+                        "{} changed · {} added · {} removed · {} moved · {} unchanged",
+                        r["changed"], r["added"], r["removed"], r["moved"], r["unchanged"]
+                    ))
+                    .color(soft),
+                );
+            }
             ui.separator();
             egui::ScrollArea::vertical().max_height(440.0).show(ui, |ui| {
                 let diffs = r["diffs"].as_array().cloned().unwrap_or_default();
-                if diffs.is_empty() {
+                if diffs.is_empty() && !coarse {
                     ui.label(RichText::new("The drafts are the same.").italics().color(soft));
                 }
                 for d in diffs {

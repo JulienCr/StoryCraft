@@ -175,42 +175,134 @@ fn common(a: &str, b: &str) -> (usize, usize) {
     (p, s)
 }
 
-/// Longest common subsequence of two sequences: matched index pairs in order. Large inputs (over
-/// `cap` cells) get no matches (the caller treats everything as changed).
-pub fn lcs_pairs<T>(a: &[T], b: &[T], eq: impl Fn(&T, &T) -> bool, cap: usize) -> Vec<(usize, usize)> {
+/// A longest common subsequence: matched index pairs in order, and whether the search finished.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lcs {
+    pub pairs: Vec<(usize, usize)>,
+    /// `false` when the work budget ran out: a stretch was left unmatched, so `pairs` is valid
+    /// (equal items, in order) but may be shorter than the longest common subsequence.
+    pub complete: bool,
+}
+
+/// Longest common subsequence of two sequences: matched index pairs in order. Myers' linear-space
+/// diff, so the cost follows the number of differences, not the product of the lengths. `budget`
+/// bounds the work (diagonal steps and comparisons); see [`lcs_search`] for what a spent one leaves.
+pub fn lcs_pairs<T>(a: &[T], b: &[T], eq: impl Fn(&T, &T) -> bool, budget: usize) -> Vec<(usize, usize)> {
+    lcs_search(a, b, eq, budget).pairs
+}
+
+/// [`lcs_pairs`] that also says whether it finished. A stretch the budget did not allow to align is
+/// left with no pairs and `complete` is `false`; the matches around it are still exact.
+pub fn lcs_search<T>(a: &[T], b: &[T], eq: impl Fn(&T, &T) -> bool, budget: usize) -> Lcs {
     let (n, m) = (a.len(), b.len());
-    if n == 0 || m == 0 || n.saturating_mul(m) > cap {
-        return Vec::new();
+    let mut search =
+        Search { a, b, eq, vf: Frontier::new(n + m), vb: Frontier::new(n + m), work: 0, budget, out: Lcs { pairs: Vec::new(), complete: true } };
+    search.conquer(0, n, 0, m);
+    search.out
+}
+
+/// Furthest `x` reached on each diagonal `k`, for `k` in `-reach..=reach`.
+struct Frontier {
+    v: Vec<isize>,
+    reach: isize,
+}
+
+impl Frontier {
+    fn new(total: usize) -> Self {
+        let reach = (total as isize + 1) / 2 + 1;
+        Frontier { v: vec![0; 2 * reach as usize + 1], reach }
     }
-    // Lengths table, (n+1) × (m+1), filled from the end.
-    let w = m + 1;
-    let mut t = vec![0u32; (n + 1) * w];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            let v = match (a.get(i), b.get(j)) {
-                (Some(x), Some(y)) if eq(x, y) => t.get((i + 1) * w + j + 1).copied().unwrap_or(0) + 1,
-                _ => t.get((i + 1) * w + j).copied().unwrap_or(0).max(t.get(i * w + j + 1).copied().unwrap_or(0)),
-            };
-            if let Some(c) = t.get_mut(i * w + j) {
-                *c = v;
-            }
+    fn at(&self, k: isize) -> isize {
+        usize::try_from(k + self.reach).ok().and_then(|i| self.v.get(i)).copied().unwrap_or(0)
+    }
+    fn set(&mut self, k: isize, x: isize) {
+        if let Some(c) = usize::try_from(k + self.reach).ok().and_then(|i| self.v.get_mut(i)) {
+            *c = x;
         }
     }
-    let mut out = Vec::new();
-    let (mut i, mut j) = (0, 0);
-    let at = |i: usize, j: usize| t.get(i * w + j).copied().unwrap_or(0);
-    while i < n && j < m {
-        match (a.get(i), b.get(j)) {
-            (Some(x), Some(y)) if eq(x, y) => {
-                out.push((i, j));
-                i += 1;
-                j += 1;
-            }
-            _ if at(i + 1, j) >= at(i, j + 1) => i += 1,
-            _ => j += 1,
-        }
+}
+
+struct Search<'a, T, F> {
+    a: &'a [T],
+    b: &'a [T],
+    eq: F,
+    vf: Frontier,
+    vb: Frontier,
+    work: usize,
+    budget: usize,
+    out: Lcs,
+}
+
+impl<T, F: Fn(&T, &T) -> bool> Search<'_, T, F> {
+    fn same(&self, i: usize, j: usize) -> bool {
+        matches!((self.a.get(i), self.b.get(j)), (Some(x), Some(y)) if (self.eq)(x, y))
     }
-    out
+
+    /// Match `a[a0..a1]` with `b[b0..b1]`: strip the common ends, split at the middle of an optimal
+    /// path, and do each half the same way.
+    fn conquer(&mut self, mut a0: usize, mut a1: usize, mut b0: usize, mut b1: usize) {
+        let mut head = 0;
+        while a0 + head < a1 && b0 + head < b1 && self.same(a0 + head, b0 + head) {
+            self.out.pairs.push((a0 + head, b0 + head));
+            head += 1;
+        }
+        (a0, b0) = (a0 + head, b0 + head);
+        let mut tail = 0;
+        while a0 + tail < a1 && b0 + tail < b1 && self.same(a1 - 1 - tail, b1 - 1 - tail) {
+            tail += 1;
+        }
+        (a1, b1) = (a1 - tail, b1 - tail);
+        if a0 < a1 && b0 < b1 {
+            match self.middle(a0, a1, b0, b1) {
+                Some((x, y)) if (a0..=a1).contains(&x) && (b0..=b1).contains(&y) && (x, y) != (a0, b0) && (x, y) != (a1, b1) => {
+                    self.conquer(a0, x, b0, y);
+                    self.conquer(x, a1, y, b1);
+                }
+                _ => self.out.complete = false,
+            }
+        }
+        self.out.pairs.extend((0..tail).map(|k| (a1 + k, b1 + k)));
+    }
+
+    /// A point on an optimal edit path of the two ranges (Myers 1986, section 4b: the forward and the
+    /// reverse search meet in the middle). `None` when the budget is spent.
+    fn middle(&mut self, a0: usize, a1: usize, b0: usize, b1: usize) -> Option<(usize, usize)> {
+        let (n, m) = ((a1 - a0) as isize, (b1 - b0) as isize);
+        let delta = n - m;
+        let odd = delta % 2 != 0;
+        self.vf.set(1, 0);
+        self.vb.set(1, 0);
+        for d in 0..=(n + m + 1) / 2 {
+            if self.work > self.budget {
+                return None;
+            }
+            for k in (-d..=d).step_by(2) {
+                let mut x = if k == -d || (k != d && self.vf.at(k - 1) < self.vf.at(k + 1)) { self.vf.at(k + 1) } else { self.vf.at(k - 1) + 1 };
+                let x0 = x;
+                while x < n && x - k < m && self.same(a0 + x as usize, b0 + (x - k) as usize) {
+                    x += 1;
+                }
+                self.work += (x - x0) as usize + 1;
+                self.vf.set(k, x);
+                if odd && (k - delta).abs() < d && x + self.vb.at(delta - k) >= n {
+                    return Some((a0 + x0 as usize, b0 + (x0 - k) as usize));
+                }
+            }
+            for k in (-d..=d).step_by(2) {
+                let mut x = if k == -d || (k != d && self.vb.at(k - 1) < self.vb.at(k + 1)) { self.vb.at(k + 1) } else { self.vb.at(k - 1) + 1 };
+                let x0 = x;
+                while x < n && x - k < m && self.same(a1 - 1 - x as usize, b1 - 1 - (x - k) as usize) {
+                    x += 1;
+                }
+                self.work += (x - x0) as usize + 1;
+                self.vb.set(k, x);
+                if !odd && (delta - k).abs() <= d && x + self.vf.at(delta - k) >= n {
+                    return Some((a1 - x as usize, b1 - (x - k) as usize));
+                }
+            }
+        }
+        None
+    }
 }
 
 /// Paragraph alignment of two scripts: (old, new) index pairs that stay the same paragraph
@@ -985,7 +1077,89 @@ mod tests {
     fn lcs_basics() {
         let a = [1, 2, 3, 4];
         let b = [2, 4, 5];
-        assert_eq!(lcs_pairs(&a, &b, |x, y| x == y, 100), vec![(1, 0), (3, 1)]);
-        assert!(lcs_pairs(&a, &b, |x, y| x == y, 2).is_empty());
+        assert_eq!(lcs_pairs(&a, &b, |x, y| x == y, 1_000), vec![(1, 0), (3, 1)]);
+        assert!(lcs_search(&a, &b, |x, y| x == y, 1_000).complete);
+        let spent = lcs_search(&a, &b, |x, y| x == y, 0);
+        assert!(!spent.complete && spent.pairs.is_empty(), "no budget, no search");
+        assert_eq!(lcs_search(&a, &a, |x, y| x == y, 0).pairs.len(), 4, "identical ends need no search");
+    }
+
+    /// Longest common subsequence length by the full table, the reference for the search.
+    fn table_len(a: &[u8], b: &[u8]) -> usize {
+        let mut t = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+        for i in (0..a.len()).rev() {
+            for j in (0..b.len()).rev() {
+                t[i][j] = if a[i] == b[j] { t[i + 1][j + 1] + 1 } else { t[i + 1][j].max(t[i][j + 1]) };
+            }
+        }
+        t[0][0]
+    }
+
+    #[test]
+    fn lcs_is_as_long_as_the_table_says_and_every_pair_is_a_match() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = |bound: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % bound
+        };
+        for case in 0..4300 {
+            let bound = if case < 4000 { 40 } else { 300 };
+            let (n, m) = (next(bound) as usize, next(bound) as usize);
+            let alphabet = 2 + next(5);
+            let a: Vec<u8> = (0..n).map(|_| next(alphabet) as u8).collect();
+            let b: Vec<u8> = (0..m).map(|_| next(alphabet) as u8).collect();
+            let found = lcs_search(&a, &b, |x, y| x == y, usize::MAX / 2);
+            assert!(found.complete, "case {case}: {a:?} {b:?}");
+            assert_eq!(found.pairs.len(), table_len(&a, &b), "case {case}: {a:?} {b:?} -> {:?}", found.pairs);
+            assert!(found.pairs.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 < w[1].1), "case {case}: pairs not increasing");
+            assert!(found.pairs.iter().all(|&(i, j)| a[i] == b[j]), "case {case}: a pair that does not match");
+        }
+    }
+
+    #[test]
+    fn lcs_pairs_matches_two_thousand_paragraphs_above_the_old_cap() {
+        let a: Vec<u32> = (0..5000).collect();
+        // Ten items gone and ten new ones in their place: the other 4 990 still match.
+        let b: Vec<u32> = a.iter().map(|&x| if x % 500 == 7 { 100_000 + x } else { x }).collect();
+        let pairs = lcs_pairs(&a, &b, |x, y| x == y, 16_000_000);
+        assert_eq!(pairs.len(), 4990);
+        assert!(pairs.iter().all(|&(i, j)| i == j && a[i] == b[j]));
+    }
+
+    #[test]
+    fn lcs_search_says_so_when_two_sequences_are_too_different() {
+        let a: Vec<u32> = (0..3000).collect();
+        let b: Vec<u32> = (10_000..13_000).collect();
+        let found = lcs_search(&a, &b, |x, y| x == y, 1_000_000);
+        assert!(!found.complete);
+        assert!(found.pairs.is_empty());
+        // The ends that do match are still reported when the middle is too different.
+        let (mut c, mut d) = (a.clone(), b.clone());
+        c.insert(0, 7);
+        d.insert(0, 7);
+        c.push(8);
+        d.push(8);
+        let found = lcs_search(&c, &d, |x, y| x == y, 1_000_000);
+        assert!(!found.complete);
+        assert_eq!(found.pairs, vec![(0, 0), (3001, 3001)]);
+    }
+
+    #[test]
+    fn track_diff_above_four_million_cells_still_matches() {
+        let lines: Vec<(Element, String)> = (0..4400).map(|i| (Element::Action, format!("Paragraph number {i}."))).collect();
+        let old = script(&lines.iter().map(|(e, t)| (*e, t.as_str())).collect::<Vec<_>>());
+        let new = tracked(
+            &old,
+            |x| {
+                x.paras.insert(4300, Para::new(Element::Action, "A second new paragraph."));
+                x.paras.insert(100, Para::new(Element::Action, "A brand new paragraph."));
+            },
+            "Ana",
+        );
+        let touched = new.paras.iter().filter(|p| !p.changes.is_empty()).count();
+        assert!(touched <= 4, "{touched} of {} paragraphs carry a change for two inserted paragraphs", new.paras.len());
+        assert!(list(&new).len() <= 6);
     }
 }

@@ -206,6 +206,7 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 check(app, ui, "Outline", v == View::Outline, "ui.view.outline", json!({}));
                 check(app, ui, "Beat Board", v == View::BeatBoard, "ui.view.beats", json!({}));
                 check(app, ui, "Story Map", app.story_map, "ui.toggleStoryMap", json!({}));
+                check(app, ui, "Versions", app.versions_ui.open, "ui.versions", json!({}));
                 if crate::theatre_ui::available(app) {
                     let on = crate::theatre_ui::wanted(app);
                     check(app, ui, "Act and Scene Ribbon", on.ribbon, "ui.theatre.ribbon", json!({}));
