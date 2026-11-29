@@ -37,19 +37,19 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 
 ## 4. En vol (mise à jour 2026-11-29)
 
-Fusionnées : [#102](https://github.com/JulienCr/StoryCraft/pull/102), [#107](https://github.com/JulienCr/StoryCraft/pull/107), [#110](https://github.com/JulienCr/StoryCraft/pull/110), [#114](https://github.com/JulienCr/StoryCraft/pull/114), [#117](https://github.com/JulienCr/StoryCraft/pull/117), [#120](https://github.com/JulienCr/StoryCraft/pull/120).
+Fusionnées : [#102](https://github.com/JulienCr/StoryCraft/pull/102), [#107](https://github.com/JulienCr/StoryCraft/pull/107), [#110](https://github.com/JulienCr/StoryCraft/pull/110), [#114](https://github.com/JulienCr/StoryCraft/pull/114), [#117](https://github.com/JulienCr/StoryCraft/pull/117), [#120](https://github.com/JulienCr/StoryCraft/pull/120), [#127](https://github.com/JulienCr/StoryCraft/pull/127), [#129](https://github.com/JulienCr/StoryCraft/pull/129), [#135](https://github.com/JulienCr/StoryCraft/pull/135), [#140](https://github.com/JulienCr/StoryCraft/pull/140).
 
 | Travail | PR | Prochaine étape |
 | --- | --- | --- |
-| SC-016a déplacements gardés (`scene.moveUp/Down`, rapport des blocs libres) | — | PR brouillon puis revue interne |
-| SC-034 versions du script | plan | Décision sur la conservation des anciens textes (amendement d'ADR-003) |
+| SC-016c tableau du plan par acte, statut de scène | [#134](https://github.com/JulienCr/StoryCraft/pull/134) | Revue interne tour 2, puis intégrateur |
+| SC-034a stockage des versions | [#123](https://github.com/JulienCr/StoryCraft/pull/123) | Intégrateur (D-019 tranchée) |
 | SC-033 base de connaissance | `sc-033/craft-kb` (session `storycraft-98`) | PR par cette session |
 
 ## 5. Prochaines tâches
 
-1. **SC-016** : a en vol ; b (sélection simple, glisser-déposer du Navigator, recherche) ; c (tableau du plan par acte, statut de scène).
-2. **SC-034** : versions du script ; décision sur la conservation des anciens textes, amendement d'ADR-003 à soumettre à l'humain.
-3. **SC-017** (formats, imports/exports) et **SC-018** (gate S1).
+1. **SC-017c** après la fusion de #134 (locales partagées) : fenêtres d'export et d'import unifiées, i18n fr/en/ru (dont la fenêtre ImportLoss), recette `docs/qa/S1-FORMATS.md`, et D-019 : (d) notes `[[ ]]` en FDX derrière une case cochée par défaut, (e) page de distribution limitée au canon avec interrupteur, (f) bouton « Afficher le dossier du projet ».
+2. **SC-034b** (liste et comparaison, plafond LCS de `compare.with`) puis **SC-034c** (restauration, trace IA, élagage manuel avec plan, alerte à 200 Mo : D-019 b).
+3. **SC-018** (gate S1).
 4. Issues : #75, #76, #87, #90, #92, #96, #104, #108, #109, #111, #112, #113, #115, #116, #118, #119 (et celle du réimport PDF théâtre).
 5. Humain : ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`). Les validations de S0 et les validations visuelles sont accordées (D-018) ; la recette `docs/qa/S0-GATE.md` reste disponible.
 
