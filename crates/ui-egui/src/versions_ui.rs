@@ -60,6 +60,13 @@ impl Row {
     }
 }
 
+/// The project folder and the document in it: version ids mean nothing outside this pair.
+type Identity = (std::path::PathBuf, String);
+
+fn identity(app: &ScriptApp) -> Option<Identity> {
+    Some((app.session.project_root()?, app.session.project_doc()?))
+}
+
 /// What the panel and the comparison remember between frames.
 #[derive(Default)]
 pub struct State {
@@ -68,13 +75,13 @@ pub struct State {
     rows: Vec<Row>,
     draft_dirty: bool,
     /// The saved revision, the unsaved flag and the refresh counter the rows were read at.
-    seen: Option<(Option<std::path::PathBuf>, Option<i64>, bool, u32)>,
+    seen: Option<(Option<Identity>, Option<i64>, bool, u32)>,
     /// A name typed while the save it needs was waiting on a dialog.
     keep_after_save: Option<Option<String>>,
     refresh: u32,
     picked: Vec<Pick>,
     /// The last comparison and the project it was made in.
-    report: Option<(std::path::PathBuf, Value)>,
+    report: Option<(Identity, Value)>,
     /// The name being typed for a version about to be kept.
     naming: Option<String>,
     renaming: Option<(i64, String)>,
@@ -90,7 +97,7 @@ pub(crate) fn toggle(app: &mut ScriptApp, on: Option<bool>) {
 
 /// Compare two texts and show the result in place of the page.
 pub fn compare(app: &mut ScriptApp, a: &Pick, b: &Pick) -> Result<(), String> {
-    let Some(root) = app.session.project_root() else { return Err("no project is open".into()) };
+    let Some(root) = identity(app) else { return Err("no project is open".into()) };
     match app.session.run("version.compare", &json!({"a": a.json(), "b": b.json()})) {
         Ok(report) => {
             app.versions_ui.report = Some((root, report));
@@ -106,7 +113,7 @@ pub fn compare(app: &mut ScriptApp, a: &Pick, b: &Pick) -> Result<(), String> {
 
 /// The comparison replaces the page.
 pub fn showing(app: &ScriptApp) -> bool {
-    app.versions_ui.report.as_ref().is_some_and(|(root, _)| app.session.project_root().as_ref() == Some(root))
+    app.versions_ui.report.as_ref().is_some_and(|(root, _)| identity(app).as_ref() == Some(root))
 }
 
 pub fn close_compare(app: &mut ScriptApp) {
@@ -114,7 +121,7 @@ pub fn close_compare(app: &mut ScriptApp) {
 }
 
 fn refresh(app: &mut ScriptApp) {
-    let key = (app.session.project_root(), app.session.project_revision(), app.session.dirty, app.versions_ui.refresh);
+    let key = (identity(app), app.session.project_revision(), app.session.dirty, app.versions_ui.refresh);
     if app.versions_ui.seen.as_ref() == Some(&key) {
         return;
     }

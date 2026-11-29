@@ -382,3 +382,31 @@ fn a_named_version_waits_for_the_save_dialog_and_is_kept_once_it_is_answered() {
     assert_eq!(listed["versions"].as_array().unwrap().iter().filter(|v| v["label"] == "After the dialog").count(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn switching_to_another_document_of_the_project_does_not_keep_the_old_rows() {
+    let dir = scratch("two-documents");
+    let mut h = project_window(&dir, Language::English, SCRIPT, egui::vec2(1280.0, 800.0));
+    h.state_mut().execute("version.save", json!({"label": "Alpha"})).unwrap();
+    h.state_mut().execute("ui.versions", json!({"on": false})).unwrap();
+    h.state_mut().execute("ui.versions", json!({"on": true})).unwrap();
+    step(&mut h, 4);
+    h.get_by_label("Alpha");
+    let (root, revision) = (h.state().session.project_root().unwrap(), h.state().session.project_revision());
+
+    let mut store = storycraft_project::Project::open(&root, &storycraft_project::OpenOptions::default()).unwrap();
+    store.recover().unwrap();
+    store.register_document("doc2", "scripts/second.fountain").unwrap();
+    let request = storycraft_project::SaveRequest::new(
+        "INT. AUTRE - JOUR
+",
+        Default::default(),
+    );
+    store.save("doc2", 0, &request, &storycraft_project::SaveOptions::default()).unwrap();
+    drop(store);
+    h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap(), "doc": "doc2"})).unwrap();
+    step(&mut h, 4);
+    assert_eq!(h.state().session.project_revision(), revision, "the fixture needs the same revision and dirty flag");
+    assert!(h.query_by_label("Alpha").is_none(), "the rows of the other document are gone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
