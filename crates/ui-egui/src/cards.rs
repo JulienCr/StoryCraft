@@ -151,8 +151,9 @@ struct CardDrag {
     cancelled: bool,
 }
 
-fn drag_id() -> Id {
-    Id::new("board-drag")
+/// Keyed by the pane, so two boards in a split never consume each other's drag.
+fn drag_id(pane: Id) -> Id {
+    Id::new("board-drag").with(pane)
 }
 
 /// Where the pointer would put the card.
@@ -242,6 +243,7 @@ struct Env<'a> {
     current: Option<usize>,
     reveal_current: bool,
     drag: Option<&'a CardDrag>,
+    drag_key: Id,
     can_drag: bool,
 }
 
@@ -301,7 +303,8 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
     let current = focus::current_scene(app);
     let current_id = current.as_ref().map(|c| c.id.clone());
     let last_id: Option<String> = ui.ctx().data(|d| d.get_temp(Id::new("board-last-current"))).flatten();
-    let drag: Option<CardDrag> = ui.ctx().data(|d| d.get_temp(drag_id())).filter(|_| can_drag);
+    let drag_key = drag_id(ui.id());
+    let drag: Option<CardDrag> = ui.ctx().data(|d| d.get_temp(drag_key)).filter(|_| can_drag);
     let env = Env {
         lang,
         t,
@@ -313,6 +316,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
         current: current.as_ref().map(|c| c.index),
         reveal_current: current_id != last_id,
         drag: drag.as_ref(),
+        drag_key,
         can_drag,
     };
     let mut out = Out::default();
@@ -644,9 +648,9 @@ fn drive_drag(app: &mut ScriptApp, ui: &mut Ui, env: &Env, mut d: CardDrag, out:
         }
     }
     if released || !down {
-        ui.ctx().data_mut(|data| data.remove::<CardDrag>(drag_id()));
+        ui.ctx().data_mut(|data| data.remove::<CardDrag>(env.drag_key));
     } else {
-        ui.ctx().data_mut(|data| data.insert_temp(drag_id(), d));
+        ui.ctx().data_mut(|data| data.insert_temp(env.drag_key, d));
     }
 }
 
