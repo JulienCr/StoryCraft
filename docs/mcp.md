@@ -55,8 +55,12 @@ file as the base of the next save, so only the changed blocks are rewritten.
 
 `file.exportPdf`, `file.exportFdx`, `file.exportFountain`, `file.exportBreakdown` and `document.export` (every format, `csv` included) return a `report` (the Fountain
 export keeps its older keys inside it) and take `dryRun: true`: the report is returned, nothing is written
-(`document.export` then omits `data`). An FDX or PDF export overwrites its target as before; `willOverwrite` tells
-whether one exists, and `willKeep` is empty because only the Fountain export keeps a copy.
+(`document.export` then omits `data`). A PDF export overwrites its target as before; `willOverwrite` tells
+whether one exists, and `willKeep` is empty because only the Fountain and FDX exports keep a copy. An FDX export (and
+`file.save` / `file.saveAs` to `.fdx`) over a Final Draft file that holds anything ScriptCraft does not keep (see
+"Import reports") stops with the pending state `importLoss` unless `allowLossy: true`; the file is then kept
+byte for byte in the pristine store. The dry run returns `requiresAllowLossy` and `willKeep` (the copy it would make).
+A file that cannot be read as FDX is kept too, without a question.
 
 ```json
 {"direction": "export", "from": "fountain", "to": "fdx", "lost": 4,
@@ -88,4 +92,21 @@ whether one exists, and `willKeep` is empty because only the Fountain export kee
   store's message). The `notIncluded` layers are `bible`, `projectNotes` and `sceneSheets`.
 
 `scriptcraft-cli convert in out` prints the report on stderr and exits 0; `--strict` writes nothing and exits 1
-when a `lost` item exists.
+when a `lost` item exists. A target that is a foreign Final Draft file needs `--allow-lossy`.
+
+## Import reports
+
+`file.open`, `file.import` and `file.load` of an `.fdx`, `.docx`, `.celtx` or `.pdf` return `report` (the same shape,
+`"direction": "import"`, `"to": "script"`) next to the plain sentences in `notes`. A file ScriptCraft wrote reports no
+item. The first `file.save` / `file.saveAs` / `file.exportFdx` over a file whose read reports any item, `info` included,
+stops on `importLoss` (see above).
+
+- Kinds, FDX: `fdxParagraphTypesMapped` (`Cast List`, `New Act`, `Lyrics`... read as another element; `detail` names each
+  type), `fdxRunStylesIgnored` (`Strikeout`, `SmallCaps`...), `fdxTagsDropped`, `fdxRevisionMarksDropped`,
+  `fdxUnanchoredNotesDropped` (`detail` holds their first words), `fdxWatermarkDropped`, `fdxDeletedTextDropped`,
+  `fdxElementsIgnored` (`detail` names each element), `fdxSettingsIgnored` (`info`: `SmartType`, `Macros`, `SplitState`,
+  `TagData`), `fdxEntitiesDropped`, `fdxTextTooLong` (a paragraph past 64 KiB, cut), `fdxNestingIgnored` (deeper than
+  256 levels), `fdxEncodingGuessed` (not UTF-8, read as Latin-1). A UTF-16 file is refused.
+- Kinds, Word: `docxElementsFromStyles`, `docxElementsFromIndents`, `docxElementsFromText`. Celtx: `celtxScriptFile`.
+- Kinds, PDF: `pdfTheatreLayout` (`detail`: `inline` or `stacked`), `pdfLayoutGuess`, `pdfNothingRecognised`,
+  `pdfSpeechesJoined`, `pdfCastPagesSkipped`, `pdfPageFurnitureDropped`, `pdfActionMargin`.

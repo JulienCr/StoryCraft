@@ -53,10 +53,13 @@
 mod beats;
 mod outline;
 mod page;
+mod report;
 mod revision;
 mod title;
 mod track;
 mod voices;
+
+pub use report::{Report, TypeCount};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -139,13 +142,30 @@ struct Open {
     field: Option<String>,
     /// A header or footer line's tab stop types, in order.
     tabs: Vec<String>,
+    /// Text past `MAX_PARA_BYTES` was dropped (counted once per paragraph).
+    cut: bool,
+}
+
+impl Open {
+    fn cut_once(&mut self, report: &mut Report) {
+        if !self.cut {
+            self.cut = true;
+            report.text_too_long += 1;
+        }
+    }
 }
 
 /// Parse an FDX document.
 pub fn parse(src: &str) -> Result<Script, FdxError> {
+    parse_noted(src).map(|(s, _)| s)
+}
+
+/// Parse an FDX document, and report what the read did not keep (see [`Report`]).
+pub fn parse_noted(src: &str) -> Result<(Script, Report), FdxError> {
     if src.len() > MAX_INPUT {
         return Err(FdxError::TooLarge);
     }
+    let mut report = Report::default();
     let mut r = Reader::from_str(src);
     let mut stack: Vec<String> = Vec::new();
     let mut open: Vec<Open> = Vec::new();
@@ -183,6 +203,7 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
                         return Err(FdxError::NotFdx(name));
                     }
                 }
+                report.element(&name, &stack);
                 let attr = |k: &str| {
                     e.attributes()
                         .flatten()
@@ -274,6 +295,7 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
                             caps: false,
                             field: attr("ScriptCraftField"),
                             tabs: Vec::new(),
+                            cut: false,
                         };
                         if empty {
                             if let Kind::HeaderFooter(footer) = o.kind {
@@ -281,7 +303,7 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
                             } else if o.kind == Kind::Beat {
                                 beat_read.line(&o.text);
                             } else if !outline_read.take(&o, paras.len()) {
-                                finish(o, &mut open, &mut paras, &mut title_read, &mut dual_chars);
+                                finish(o, &mut open, &mut paras, &mut title_read, &mut dual_chars, &mut report);
                             }
                         } else {
                             open.push(o);
@@ -346,7 +368,7 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
                         if let Some(o) = open.last_mut().filter(|o| matches!(o.kind, Kind::HeaderFooter(_)))
                             && let Some(f) = attr("Type").and_then(|t| page::dynamic_label(&t))
                         {
-                            push_text(o, &f);
+                            push_text(o, &f, &mut report);
                         }
                     }
                     "Revisions" if !in_title => {
@@ -398,6 +420,8 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
                             } else {
                                 o.note = Some(n);
                             }
+                        } else if !empty {
+                            report.begin_unanchored();
                         }
                     }
                     "ScriptCraftChange" => {
@@ -424,6 +448,15 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
                         }
                     }
                     "Text" => {
+                        let kind = open.last().map(|o| o.kind);
+                        if matches!(kind, Some(Kind::Body | Kind::Title)) {
+                            if let Some(v) = attr("Style") {
+                                report.style(&v, kind == Some(Kind::Title));
+                            }
+                            if attr("TagNumber").is_some_and(|v| !v.trim().is_empty()) {
+                                report.tagged_runs += 1;
+                            }
+                        }
                         let st = attr("Style").map(|v| parse_style(&v)).unwrap_or_default();
                         let caps = attr("Style").is_some_and(|v| v.split('+').any(|x| x.trim() == "AllCaps"));
                         let rev = attr("RevisionID").and_then(|v| v.trim().parse::<u32>().ok());
@@ -449,8 +482,10 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
                 }
             }
             Event::Start(_) => {
+                report.too_deep += 1;
                 stack.push(String::new());
             }
+            Event::Empty(_) => report.too_deep += 1,
             Event::End(e) => {
                 let name = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
                 stack.pop();
@@ -464,6 +499,7 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
                     "ListItem" => beat_read.end_list_item(),
                     "DisplayBoard" => beat_read.board(None),
                     "ScriptNote" => {
+                        report.end_unanchored();
                         if let Some(o) = open.last_mut().filter(|o| o.kind == Kind::Body)
                             && let Some(n) = o.note.take()
                         {
@@ -489,7 +525,7 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
                             } else if o.kind == Kind::Beat {
                                 beat_read.line(&o.text);
                             } else if !outline_read.take(&o, paras.len()) {
-                                finish(o, &mut open, &mut paras, &mut title_read, &mut dual_chars);
+                                finish(o, &mut open, &mut paras, &mut title_read, &mut dual_chars, &mut report);
                             }
                         }
                     }
@@ -498,12 +534,12 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
             }
             Event::Text(t) => {
                 if let Some(o) = open.last_mut().filter(|o| o.in_text) {
-                    push_text(o, &t.decode().map_err(|e| FdxError::Xml(e.to_string()))?);
+                    push_text(o, &t.decode().map_err(|e| FdxError::Xml(e.to_string()))?, &mut report);
                 }
             }
             Event::CData(t) => {
                 if let Some(o) = open.last_mut().filter(|o| o.in_text) {
-                    push_text(o, &t.decode().map_err(|e| FdxError::Xml(e.to_string()))?);
+                    push_text(o, &t.decode().map_err(|e| FdxError::Xml(e.to_string()))?, &mut report);
                 }
             }
             Event::GeneralRef(g) => {
@@ -519,8 +555,9 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
                             _ => None,
                         },
                     };
-                    if let Some(c) = c {
-                        push_text(o, &c);
+                    match c {
+                        Some(c) => push_text(o, &c, &mut report),
+                        None => report.entities_dropped += 1,
                     }
                 }
             }
@@ -533,6 +570,9 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
     }
     if !root_seen {
         return Err(FdxError::NotFdx(String::new()));
+    }
+    if rev_read.sets.is_empty() {
+        report.revision_marks_dropped = paras.iter().flat_map(|p| p.revs.iter()).filter(|m| m.level != 0).count();
     }
     rev_read.remap(&mut paras);
     let tail = outline_read.apply(&mut paras);
@@ -568,10 +608,10 @@ pub fn parse(src: &str) -> Result<Script, FdxError> {
     voices_read.apply(&mut s);
     s.normalize().map_err(|_| FdxError::TooLarge)?;
     s.title = title_read.apply();
-    Ok(s)
+    Ok((s, report))
 }
 
-fn push_text(o: &mut Open, s: &str) {
+fn push_text(o: &mut Open, s: &str, report: &mut Report) {
     let upper;
     let s = if o.caps && o.kind == Kind::Title {
         upper = s.to_uppercase();
@@ -585,10 +625,13 @@ fn push_text(o: &mut Open, s: &str) {
                 Some((t, st)) if *st == o.style => t.push_str(s),
                 _ => runs.push((s.to_string(), o.style)),
             }
+        } else {
+            o.cut_once(report);
         }
         return;
     }
     if o.text.len() + s.len() > MAX_PARA_BYTES {
+        o.cut_once(report);
         return;
     }
     let at = o.text.len();
@@ -657,7 +700,7 @@ fn style_attr(st: Style) -> String {
     if parts.is_empty() { String::new() } else { format!(" Style=\"{}\"", parts.join("+")) }
 }
 
-fn finish(o: Open, open: &mut [Open], paras: &mut Vec<Para>, title_read: &mut title::Read, dual_chars: &mut Option<usize>) {
+fn finish(o: Open, open: &mut [Open], paras: &mut Vec<Para>, title_read: &mut title::Read, dual_chars: &mut Option<usize>, report: &mut Report) {
     match o.kind {
         Kind::Summary => {
             if let Some(parent) = open.iter_mut().rev().find(|p| p.kind == Kind::Body) {
@@ -680,6 +723,8 @@ fn finish(o: Open, open: &mut [Open], paras: &mut Vec<Para>, title_read: &mut ti
                     n.text.push('\n');
                 }
                 n.text.push_str(o.text.trim());
+            } else {
+                report.unanchored_line(&o.text);
             }
         }
         Kind::HeaderFooter(_) | Kind::Beat | Kind::Skip => {}
@@ -691,6 +736,7 @@ fn finish(o: Open, open: &mut [Open], paras: &mut Vec<Para>, title_read: &mut ti
                 Some("Lyrics") | Some("Cast List") => Element::Action,
                 _ => Element::General,
             });
+            report.paragraph(o.ty.as_deref(), element);
             let mut p = if o.runs.iter().any(|(_, st)| !st.is_plain()) { Para::styled(element, &o.runs) } else { Para::new(element, o.text) };
             p.page_lock = o.page_lock;
             p.omitted = o.omitted && element == Element::SceneHeading;
@@ -951,6 +997,9 @@ mod board_tests;
 #[cfg(test)]
 #[path = "compat_tests.rs"]
 mod compat_tests;
+#[cfg(test)]
+#[path = "report_tests.rs"]
+mod report_tests;
 #[cfg(test)]
 #[path = "theatre_tests.rs"]
 mod theatre_tests;

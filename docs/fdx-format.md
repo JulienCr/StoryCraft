@@ -63,7 +63,7 @@ Draft's own form.
 | Feature | What ScriptCraft writes | Form | Evidence |
 |---|---|---|---|
 | Script notes | `<ScriptNote ID Author Color Name Type>` holding `<Paragraph>`s, placed **among the paragraph's text runs where the note starts**, plus `Range="start,length"` (characters). On reading, a note without `Range` covers the rest of its paragraph, or the whole paragraph when it comes after all the text. Final Draft's default black marker colour reads as our default note colour. | FD, plus an SC `Range` | Notes inline 9/51: at the start of the paragraph in 5 files, between runs in 1 |
-| Note types, unanchored notes | Not written. On reading, `<ScriptNoteDefinitions>` and `<UnanchoredScriptNotes>` are skipped, because ScriptCraft notes have no type and are always anchored. | FD (not mapped) | `ScriptNoteDefinition` 11/51, `UnanchoredScriptNotes` 18/51 |
+| Note types, unanchored notes | Not written. On reading, `<ScriptNoteDefinitions>` and the text of `<UnanchoredScriptNotes>` are not kept, because ScriptCraft notes have no type and are always anchored; the import report lists them (see below). | FD (not mapped) | `ScriptNoteDefinition` 11/51, `UnanchoredScriptNotes` 18/51 |
 | Revision sets | `<Revisions ActiveSet RevisionMode="Yes/No" ShowAllMarks="No" ShowAllSets="No" ShowPageColor ScriptCraftShowMarks>` holding `<Revision ID Name Color PageColor Mark FullRevision Style ScriptCraftName ScriptCraftDate/>` | FD, plus SC exact name and date | 50/51 |
 | Set numbering | Set `i` is `ID="i+1"`, and text runs carry `RevisionID="i+1"`. On reading, `RevisionID="0"` is unrevised text, unless the file has a set `0` (older ScriptCraft files). | FD | IDs start at 1 in 50/50. `RevisionID="0"` is on 3,109 unrevised runs. |
 | Set colours | `Color="#000000000000"` (the colour of revised text) and `PageColor` (the page tint) | FD | `PageColor` on every set |
@@ -96,6 +96,35 @@ Draft's own form.
 |---|---|---|---|
 | Voices | `<Cast><Narrator Actor><Element Type="Character"/><Element Type="Dialogue"/></Narrator><Member Actor Character/></Cast>` and `<Actors><Actor MacVoice Name Pitch="Normal" Speed="Medium" WinVoice=""/></Actors>`, one actor per voice, named after it | FD, unconfirmed detail | `Cast` 48/51; the standard roster of 10 actors with `Pitch`/`Speed`; `<Narrator Actor="Man 1">` 48/51. Every public file leaves `MacVoice` empty, so whether Final Draft expects a plain voice name there is unconfirmed. On reading, an actor with no `MacVoice` is no assigned voice. |
 | Older ScriptCraft voices | `<ScriptCraftVoices>` still reads; no longer written | SC | none seen |
+
+## What a read reports
+
+Opening or importing a file returns `report` (the conversion report, `direction: import`) with one
+item per thing the file held that the script does not: `Lost` (absent), `Approximated` (read as
+something else), `Info` (a fact). The first write over a file with any item, `Info` included (a file
+holding only `SmartType` or `Macros` is foreign too), asks first (`Pending::ImportLoss`, `allowLossy`)
+and keeps the original, byte for byte, in the pristine store. That covers Save, Save As and the FDX
+export. A file ScriptCraft wrote reports nothing.
+
+| In the file | What the read does | Report item |
+|---|---|---|
+| `Cast List`, `Lyrics` paragraphs | Read as Action | `fdxParagraphTypesMapped`, with each type and its count |
+| `New Act` and other unknown types | Read as General | `fdxParagraphTypesMapped` |
+| Run styles other than `Bold`, `Italic`, `Underline` (`Strikeout`, `SmallCaps`, `AllCaps` outside the title page) | Text kept, style dropped | `fdxRunStylesIgnored`, with each style |
+| `TagNumber` on a run | Text kept, tag dropped | `fdxTagsDropped` |
+| `RevisionID` on a run, no `<Revision>` set | Mark dropped | `fdxRevisionMarksDropped` |
+| `<UnanchoredScriptNotes>` | Text dropped | `fdxUnanchoredNotesDropped`, with the first words of each |
+| `<Watermark>`, `<DeletedTextLocation>` | Dropped | `fdxWatermarkDropped`, `fdxDeletedTextDropped` |
+| Any other element the parser does not read | Dropped | `fdxElementsIgnored`, with each name and count |
+| `SmartType`, `Macros`, `SplitState`, `TagData` | Not read | `fdxSettingsIgnored` (`Info`) |
+| A paragraph of more than 64 KiB | The text past the limit is cut | `fdxTextTooLong` |
+| Nesting deeper than 256 levels | Not followed | `fdxNestingIgnored` |
+| `&name;` other than XML's five and character references | Read as nothing, never expanded | `fdxEntitiesDropped` |
+| Bytes that are not UTF-8 | Read as Latin-1 | `fdxEncodingGuessed` |
+| UTF-16 | Refused, with the reason | |
+
+The census is by element name: a name the parser reads in any context is not reported, so an
+element read in one place and ignored in another (`ElementSettings` on the title page) is not.
 
 ## Still unknown
 

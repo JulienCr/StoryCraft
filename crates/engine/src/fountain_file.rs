@@ -43,6 +43,8 @@ pub enum Pending {
     ProjectDiverged { path: PathBuf, doc: String },
     /// A project's script changed on disk since the project last saw it (`acceptExternal`).
     ProjectExternal { path: PathBuf, previous_copy: Option<PathBuf> },
+    /// The file about to be overwritten holds what a ScriptCraft save does not keep (`allowLossy`).
+    ImportLoss { path: PathBuf, report: crate::conversion::ConversionReport, pristine: PathBuf },
 }
 
 impl Pending {
@@ -57,6 +59,7 @@ impl Pending {
             Pending::ProjectBusy { .. } => "projectBusy",
             Pending::ProjectDiverged { .. } => "projectDiverged",
             Pending::ProjectExternal { .. } => "projectExternal",
+            Pending::ImportLoss { .. } => "importLoss",
         }
     }
 
@@ -79,6 +82,9 @@ impl Pending {
                 json!({"path": path.display().to_string(), "previousCopy": previous_copy.as_ref().map(|c| c.display().to_string())})
             }
             Pending::ProjectDiverged { path, doc } => json!({"path": path.display().to_string(), "doc": doc}),
+            Pending::ImportLoss { path, report, pristine } => {
+                json!({"path": path.display().to_string(), "report": report.json(), "pristine": pristine.display().to_string()})
+            }
         };
         if let Some(o) = v.as_object_mut() {
             o.insert("pending".into(), json!(self.id()));
@@ -132,6 +138,12 @@ impl Pending {
                     Some(c) => format!("A copy of the version the project last saved is kept in {}", c.display()),
                     None => "No copy of the version the project last saved exists".to_string(),
                 }
+            ),
+            Pending::ImportLoss { path, report, pristine } => format!(
+                "not saved: {} holds data that a ScriptCraft file does not keep: {}. Pass `allowLossy`: true to write it anyway; the original is kept first in {}",
+                path.display(),
+                report.loss_summary(),
+                pristine.display()
             ),
         }
     }
@@ -383,7 +395,7 @@ thread_local! {
 /// Replace `target` with `bytes`, but only if it still holds `seen` (`None` = absent) at the last
 /// moment before the rename; otherwise the temp is dropped, the file is untouched and the
 /// external change is reported (DATA-032).
-fn guarded_write(s: &mut Session, target: &Path, bytes: &[u8], seen: Option<&[u8]>) -> Result<(), CmdError> {
+pub(crate) fn guarded_write(s: &mut Session, target: &Path, bytes: &[u8], seen: Option<&[u8]>) -> Result<(), CmdError> {
     let mut changed = false;
     let written = atomic_write_with(target, bytes, || {
         #[cfg(test)]
@@ -402,12 +414,12 @@ fn guarded_write(s: &mut Session, target: &Path, bytes: &[u8], seen: Option<&[u8
     }
 }
 
-fn paths_json(paths: &[PathBuf]) -> Vec<String> {
+pub(crate) fn paths_json(paths: &[PathBuf]) -> Vec<String> {
     paths.iter().map(|p| p.display().to_string()).collect()
 }
 
 /// Status-line tail naming every copy kept of the user's files (DATA-010).
-fn kept_suffix(kept: &[PathBuf]) -> String {
+pub(crate) fn kept_suffix(kept: &[PathBuf]) -> String {
     if kept.is_empty() { String::new() } else { format!("; kept: {}", paths_json(kept).join(", ")) }
 }
 

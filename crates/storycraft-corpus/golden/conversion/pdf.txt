@@ -48,3 +48,8 @@ lost: 1 unknown title page key not in the output [no] (Revision)
 == verse-fr (lost 0)
 info: 2 pages printed (US Letter)
 info: 1 profile in use (film)
+== series-fr (lost 1)
+info: 3 pages printed (US Letter)
+info: 1 profile in use (film)
+info: 1 text note not printed
+lost: 1 boneyard (comments between /* and */) not in the output [no]

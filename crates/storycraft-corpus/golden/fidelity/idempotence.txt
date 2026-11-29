@@ -11,3 +11,4 @@
 == unclosed-region: idempotent=true
 == title-only: idempotent=true
 == verse-fr: idempotent=true
+== series-fr: idempotent=true

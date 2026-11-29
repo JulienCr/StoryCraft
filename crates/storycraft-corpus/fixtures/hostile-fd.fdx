@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<FinalDraft DocumentType="Script" Template="No" Version="6">
+  <Content>
+    <Paragraph Type="Cast List"><Text>LA COMTESSE, CLARA</Text></Paragraph>
+    <Paragraph Type="New Act"><Text>ACTE I</Text></Paragraph>
+    <Paragraph Type="Scene Heading" Number="1"><Text Style="AllCaps">int. salon - jour</Text></Paragraph>
+    <Paragraph Type="Action"><Text Style="Strikeout">Une phrase barree</Text><Text> reste lisible.</Text></Paragraph>
+    <Paragraph Type="Action"><Text Style="Bold">Gras</Text><Text Style="Italic+Underline"> puis italique souligne</Text><Text Style="SmallCaps"> et petites capitales.</Text></Paragraph>
+    <Paragraph Type="Lyrics"><Text>La la la, chante-t-elle.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>CLARA</Text></Paragraph>
+    <Paragraph Type="Parenthetical"><Text>(bas)</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text RevisionID="2">Un texte revise sans jeu de revisions.</Text></Paragraph>
+    <Paragraph Type="Voice Over"><Text>Une voix venue d'ailleurs.</Text></Paragraph>
+    <Paragraph Type="Action"><Text>Voir </Text><Text TagNumber="3">le fusil</Text><Text> au mur.</Text></Paragraph>
+    <Paragraph Type="Action">
+      <Text>Une action avec une note ancree. </Text>
+      <ScriptNote ID="1" Author="Camille" Color="#FFFF00000000">
+        <Paragraph><Text>Verifier le prenom.</Text></Paragraph>
+      </ScriptNote>
+      <Text>La suite.</Text>
+    </Paragraph>
+    <Paragraph Type="Transition"><Text>FONDU AU NOIR.</Text></Paragraph>
+  </Content>
+  <UnanchoredScriptNotes>
+    <ScriptNote ID="8" Author="Camille"><Paragraph><Text>Note libre sur le rythme du deuxieme acte.</Text></Paragraph></ScriptNote>
+    <ScriptNote ID="9"><Paragraph><Text>Autre note libre, sans auteur.</Text></Paragraph></ScriptNote>
+  </UnanchoredScriptNotes>
+  <ScriptNoteDefinitions>
+    <ScriptNoteDefinition ID="1" Name="Question" Type="Note"/>
+  </ScriptNoteDefinitions>
+  <TagData>
+    <TagCategories><TagCategory Id="1" Name="Accessoires" Number="1"/></TagCategories>
+    <TagDefinitions><TagDefinition Id="3" CategoryId="1" Label="fusil"/></TagDefinitions>
+  </TagData>
+  <DeletedText>
+    <DeletedTextLocation Offset="12" RevisionID="2"/>
+    <DeletedTextLocation Offset="40" RevisionID="2"/>
+  </DeletedText>
+  <Watermark>BROUILLON</Watermark>
+  <SmartType><Characters><Character>CLARA</Character></Characters></SmartType>
+  <Macros/>
+  <SplitState Position="0.5"/>
+  <CustomAnnotations><Annotation Id="1"/><Annotation Id="2"/></CustomAnnotations>
+</FinalDraft>

@@ -18,7 +18,7 @@ use quick_xml::events::{BytesStart, Event};
 use scriptcraft_doc::{Element, Script, Style};
 
 use crate::shape::{self, Builder, Geometry, Styled, TitleBlocks};
-use crate::{Imported, zip};
+use crate::{Imported, Level, Note, zip};
 
 /// Twips per inch.
 const TWIP: f32 = 1440.0;
@@ -395,7 +395,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
     for p in &mut paras {
         take_lead(p);
     }
-    let mut notes = Vec::new();
+    let mut items = Vec::new();
     let mut script = Script::new();
 
     // Title page: everything before the first page break, if it holds no scene heading.
@@ -485,7 +485,11 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
             }
             b.start(e, t);
         }
-        notes.push(if by_style { "elements read from paragraph styles".to_string() } else { "elements read from indents".to_string() });
+        items.push(if by_style {
+            Note::new("docxElementsFromStyles", Level::Info, 1, "elements read from paragraph styles")
+        } else {
+            Note::new("docxElementsFromIndents", Level::Approximated, 1, "elements read from indents")
+        });
     } else {
         // Plain text: read it as Fountain would.
         let has_blank = body.iter().any(|p| p.text.is_blank());
@@ -511,14 +515,14 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
             script.title = parsed.title;
             script.settings.title_page = true;
         }
-        notes.push("no styles or indents: elements read from the text".into());
-        return Ok(Imported { script, notes });
+        items.push(Note::new("docxElementsFromText", Level::Approximated, 1, "no styles or indents: elements read from the text"));
+        return Ok(Imported::new(script, items));
     }
     let paras = b.finish();
     if !paras.is_empty() {
         script.paras = paras;
     }
-    Ok(Imported { script, notes })
+    Ok(Imported::new(script, items))
 }
 
 #[cfg(test)]

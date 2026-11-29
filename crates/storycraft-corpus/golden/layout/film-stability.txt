@@ -11,6 +11,7 @@ poc-reordered-fr: pages=1695dc4e2ba316b5 speed=b0b9317e8806ffed pdf=a5bead83d4d3
 unclosed-region: pages=55d340b7dc210035 speed=ad6724334ffe719a pdf=52e4a52eae277ff0 pdf_bytes=10888
 title-only: pages=767edf397deee111 speed=895cdc1e65b68202 pdf=62b068df0c41406c pdf_bytes=8988
 verse-fr: pages=a1e7f84ede035e61 speed=b8f4b8dbce317e7d pdf=dc2f0929a4a4e136 pdf_bytes=12707
+series-fr: pages=2fca22e1fd883438 speed=b35f8808a682ce5f pdf=5821c254f3fae488 pdf_bytes=20552
 film-en.fdx: pages=043493740d249ab1 speed=9edd67ac71d771a7 pdf=d841e6ac04f83626 pdf_bytes=28816
 long: pages=0d61482b2630e9c4 speed=2c2fa60cdb9a338d pdf=efffd12e96218825 pdf_bytes=161430
 film-en-a4: pages=845535185ba45645 speed=5820adad20bdbfc0 pdf=edba16679a4ca6b8 pdf_bytes=28846

@@ -64,3 +64,19 @@ fn hostile_input_never_panics() {
     deep.extend(std::iter::repeat_n(b'[', 50_000));
     let _ = import(&deep, Kind::Pdf);
 }
+
+#[test]
+fn files_with_no_text_or_a_zip_bomb_are_refused_within_a_bound() {
+    let started = std::time::Instant::now();
+    // A PDF of pages with nothing to read (a scan): refused, with the reason.
+    let blank = crate::pdf::tests::build(&[vec![], vec![]]);
+    let e = import(&blank, Kind::Pdf).unwrap_err();
+    assert!(e.contains("no text"), "{e}");
+    // An entry that inflates past the cap is refused, not inflated to the end.
+    let big = vec![b'a'; crate::zip::MAX_ENTRY + 1024];
+    let docx = crate::zip::tests::build(&[("word/document.xml", &big)]);
+    assert!(import(&docx, Kind::Docx).is_err());
+    let celtx = crate::zip::tests::build(&[("script.html", &big)]);
+    assert!(import(&celtx, Kind::Celtx).is_err());
+    assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+}

@@ -111,7 +111,7 @@ pub fn answer(app: &mut ScriptApp, choice: usize) {
     match (&w.pending, choice) {
         (Pending::Encoding { .. }, 0) => retry(app, "encoding", json!("latin1")),
         (Pending::Encoding { .. }, 1) => retry(app, "encoding", json!("windows-1252")),
-        (Pending::Fallback { .. }, 0) => retry(app, "allowLossy", json!(true)),
+        (Pending::Fallback { .. } | Pending::ImportLoss { .. }, 0) => retry(app, "allowLossy", json!(true)),
         (Pending::EncodingConvert { .. }, 0) => retry(app, "convertTo", json!("utf-8")),
         (Pending::ExternalChange { path }, 0) => {
             // Reloading is the author's explicit choice: the unsaved edits go.
@@ -150,7 +150,7 @@ fn is_open(id: &str) -> bool {
 pub fn buttons(p: &Pending, command: &str) -> Vec<&'static str> {
     match p {
         Pending::Encoding { .. } => vec!["Latin-1 (ISO 8859-1)", "Windows-1252", "Cancel"],
-        Pending::Fallback { .. } => vec!["Save anyway", "Cancel"],
+        Pending::Fallback { .. } | Pending::ImportLoss { .. } => vec!["Save anyway", "Cancel"],
         Pending::EncodingConvert { .. } => vec!["Convert to UTF-8 and save", "Cancel"],
         Pending::ExternalChange { .. } => vec!["Reload from disk", "Overwrite, keeping their version", "Cancel"],
         Pending::NativeFields { .. } => vec!["Save as FDX…", "Save .fountain without them", "Cancel"],
@@ -241,6 +241,13 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
             }
             ui.label(lang.format("The original is copied to {path} before anything is written.", &[("path", pristine.display().to_string())]));
         }
+        Pending::ImportLoss { path, report, pristine } => {
+            ui.label(format!("{} holds data a ScriptCraft save does not keep:", file_name(path)));
+            for line in report.loss_texts() {
+                ui.label(format!("• {line}"));
+            }
+            ui.label(lang.format("The original is copied to {path} before anything is written.", &[("path", pristine.display().to_string())]));
+        }
         Pending::EncodingConvert { path, encoding, unrepresentable } => {
             ui.label(lang.format(
                 "{name} is {encoding} and cannot hold: {chars}. Convert the whole file to UTF-8, or cancel and edit those characters out.",
@@ -293,7 +300,7 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
     };
     let title = match &pending {
         Pending::Encoding { .. } => "Choose the file's encoding",
-        Pending::Fallback { .. } => "Saving would lose data",
+        Pending::Fallback { .. } | Pending::ImportLoss { .. } => "Saving would lose data",
         Pending::EncodingConvert { .. } => "The file's encoding cannot hold this text",
         Pending::ExternalChange { .. } => "The file changed on disk",
         Pending::NativeFields { .. } => "Data a .fountain cannot hold",

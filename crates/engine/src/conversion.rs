@@ -5,6 +5,7 @@
 mod breakdown;
 mod fdx;
 mod fountain;
+mod import;
 mod layers;
 mod pdf;
 mod source;
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 pub(crate) use breakdown::breakdown;
 pub(crate) use fdx::fdx;
 pub(crate) use fountain::fountain;
+pub(crate) use import::{fdx as fdx_import, notes as import_notes};
 pub(crate) use pdf::pdf;
 
 use crate::Session;
@@ -185,6 +187,36 @@ impl ConversionReport {
         if item.count > 0 {
             self.items.push(item);
         }
+    }
+
+    /// Whether writing the script back over the file it was read from would lose or change
+    /// something the file holds: an item that is `Lost` or `Approximated`.
+    pub fn loses_on_save(&self) -> bool {
+        self.items.iter().any(|i| matches!(i.severity, Severity::Lost | Severity::Approximated))
+    }
+
+    /// How many things the file held that the script does not: the sum of the counts of the
+    /// `Lost` and `Approximated` items.
+    pub fn differences(&self) -> usize {
+        self.items.iter().filter(|i| matches!(i.severity, Severity::Lost | Severity::Approximated)).map(|i| i.count).sum()
+    }
+
+    /// The sentence of each item, `Lost` first, then `Approximated`, `Extension` and `Info`.
+    pub fn loss_texts(&self) -> Vec<String> {
+        [Severity::Lost, Severity::Approximated, Severity::Extension, Severity::Info]
+            .into_iter()
+            .flat_map(|sev| self.of(sev))
+            .map(|i| i.text.clone())
+            .collect()
+    }
+
+    /// The items in a few words, for a message: the first four, `; ` apart, and how many more.
+    pub fn loss_summary(&self) -> String {
+        let mut parts = self.loss_texts();
+        let more = parts.len().saturating_sub(4);
+        parts.truncate(4);
+        let tail = if more > 0 { format!("; and {more} more") } else { String::new() };
+        format!("{}{tail}", parts.join("; "))
     }
 
     /// The items of one severity.

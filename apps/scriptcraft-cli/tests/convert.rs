@@ -51,3 +51,44 @@ fn strict_writes_nothing_when_content_would_be_lost() {
     assert!(ok.status.success() && output.exists(), "{}", String::from_utf8_lossy(&ok.stderr));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn convert_also_reports_what_reading_a_final_draft_file_loses() {
+    let dir = scratch("import");
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/storycraft-corpus/fixtures/hostile-fd.fdx");
+    let output = dir.join("out.fountain");
+    let r = convert(&input, &output, false);
+    let stderr = String::from_utf8_lossy(&r.stderr);
+    assert!(r.status.success() && output.exists(), "{stderr}");
+    assert!(stderr.contains("reading ") && stderr.contains("lost: 2 script notes on no paragraph"), "{stderr}");
+    let strict = convert(&input, &dir.join("strict.fountain"), true);
+    assert_eq!(strict.status.code(), Some(1), "{}", String::from_utf8_lossy(&strict.stderr));
+    assert!(!dir.join("strict.fountain").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn convert_onto_a_foreign_final_draft_file_asks_first_and_keeps_the_original() {
+    let dir = scratch("overwrite");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/storycraft-corpus/fixtures/hostile-fd.fdx");
+    let original = std::fs::read(&fixture).unwrap();
+    let target = dir.join("h.fdx");
+    std::fs::write(&target, &original).unwrap();
+
+    let refused = convert(&target, &target, false);
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("allowLossy"), "{stderr}");
+    assert_eq!(std::fs::read(&target).unwrap(), original, "a refused conversion writes nothing");
+
+    let ok = Command::new(env!("CARGO_BIN_EXE_scriptcraft-cli")).arg("convert").arg(&target).arg(&target).arg("--allow-lossy").output().unwrap();
+    assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
+    assert_ne!(std::fs::read(&target).unwrap(), original);
+    let kept: Vec<Vec<u8>> = std::fs::read_dir(dir.join(".storycraft-pristine"))
+        .unwrap()
+        .flatten()
+        .flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten().map(|f| std::fs::read(f.path()).unwrap()).collect::<Vec<_>>())
+        .collect();
+    assert!(kept.contains(&original), "the original is kept byte for byte");
+    let _ = std::fs::remove_dir_all(&dir);
+}

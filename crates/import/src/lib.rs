@@ -55,11 +55,54 @@ impl Kind {
     pub const EXTENSIONS: [&'static str; 3] = ["docx", "celtx", "pdf"];
 }
 
+/// How much of the file a note says the import kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    /// Content of the file is absent from the script.
+    Lost,
+    /// Content is there, but guessed or changed.
+    Approximated,
+    /// A fact about how the file was read.
+    Info,
+}
+
+/// One thing the importer noted about how it read a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    /// Stable id, camelCase: `docxElementsFromIndents`, `pdfLayoutGuess`.
+    pub kind: &'static str,
+    pub level: Level,
+    pub count: usize,
+    /// An English sentence.
+    pub text: String,
+    /// Short samples (names, positions).
+    pub detail: Vec<String>,
+}
+
+impl Note {
+    pub fn new(kind: &'static str, level: Level, count: usize, text: impl Into<String>) -> Note {
+        Note { kind, level, count, text: text.into(), detail: Vec::new() }
+    }
+    /// The same note with `detail` samples.
+    pub fn with_detail(mut self, detail: Vec<String>) -> Note {
+        self.detail = detail;
+        self
+    }
+}
+
 /// An imported script and notes on how it was read.
 #[derive(Debug)]
 pub struct Imported {
     pub script: Script,
+    /// The text of each note in `items`, for callers that show plain sentences.
     pub notes: Vec<String>,
+    pub items: Vec<Note>,
+}
+
+impl Imported {
+    pub(crate) fn new(script: Script, items: Vec<Note>) -> Imported {
+        Imported { script, notes: items.iter().map(|n| n.text.clone()).collect(), items }
+    }
 }
 
 /// Import a file's bytes.

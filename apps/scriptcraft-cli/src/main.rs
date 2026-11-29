@@ -35,7 +35,8 @@ when the conversion would lose content, and the exit code is 1.
 
 FOUNTAIN FLAGS (a .fountain is never saved with loss unless you say so):
   --encoding <latin1|windows-1252>  open a .fountain that is not UTF-8
-  --allow-lossy                     write a full rewrite when no verified patch exists (the original is kept first)
+  --allow-lossy                     write a full rewrite when no verified patch exists, or over a Final Draft file
+                                    that holds what ScriptCraft does not keep (the original is kept first)
   --allow-native                    save a .fountain even though it cannot hold the script's tags, revisions or tracked changes
   --convert-utf8                    convert a Latin-1 file to UTF-8 when a character needs it
   --overwrite-external              overwrite a file that changed on disk since it was opened (the other version is kept)
@@ -143,7 +144,13 @@ fn convert(a: &[String]) -> Result<(), String> {
     let (Some(input), Some(output)) = (a.first(), a.get(1)) else { return Err(format!("convert needs <in> <out>\n\n{USAGE}")) };
     let mut s = Session::new(scriptcraft_doc::Script::new());
     let flags = fountain_flags(a);
-    exec(&mut s, "file.open", with_flags(json!({"path": input}), &flags))?;
+    let opened = exec(&mut s, "file.open", with_flags(json!({"path": input}), &flags))?;
+    let read_lost = opened["report"]["lost"].as_u64().unwrap_or(0);
+    if opened["report"]["items"].as_array().is_some_and(|i| !i.is_empty()) {
+        eprintln!("reading {input}:");
+        print_report(&opened["report"]);
+        eprintln!("writing {output}:");
+    }
     let ext = std::path::Path::new(output).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let id = match ext.as_str() {
         "pdf" => "file.exportPdf",
@@ -155,13 +162,13 @@ fn convert(a: &[String]) -> Result<(), String> {
         exec(&mut s, "file.saveAs", with_flags(json!({"path": output}), &flags))?
     } else {
         if a.iter().any(|x| x == "--strict") {
-            let dry = exec(&mut s, id, json!({"path": output, "dryRun": true}))?;
-            if dry["report"]["lost"].as_u64().unwrap_or(0) > 0 {
+            let dry = exec(&mut s, id, with_flags(json!({"path": output, "dryRun": true}), &flags))?;
+            if read_lost + dry["report"]["lost"].as_u64().unwrap_or(0) > 0 {
                 print_report(&dry["report"]);
                 return Err(format!("{output} was not written: the conversion would lose content (--strict)"));
             }
         }
-        let r = exec(&mut s, id, json!({"path": output}))?;
+        let r = exec(&mut s, id, with_flags(json!({"path": output}), &flags))?;
         print_report(&r["report"]);
         r
     };

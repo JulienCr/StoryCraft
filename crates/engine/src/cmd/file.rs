@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::conversion::{self, ConversionReport};
-use crate::io::{self, Format};
-use crate::{CmdError, CmdResult, CommandSpec, Session, fountain_file, p};
+use crate::io::{self, Format, Parsed};
+use crate::{CmdError, CmdResult, CommandSpec, Session, fountain_file, overwrite, p};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -17,12 +17,12 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("file.sample", "Open Sample Script", "Help", sample).pure(),
         CommandSpec::new("file.open", "Open", "File", open).params(r#"{"path": ".fountain|.fdx file, or .docx|.celtx|.pdf (imported), "encoding": "latin1"|"windows-1252" (a .fountain that is not UTF-8)}"#).pure(),
         CommandSpec::new("file.import", "Import", "File", import)
-            .params(r#"{"path": ".docx|.celtx|.pdf"} or {"name": "draft.docx", "data": base64} → {"paragraphs", "format", "notes"}"#)
+            .params(r#"{"path": ".docx|.celtx|.pdf"} or {"name": "draft.docx", "data": base64} → {"paragraphs", "format", "notes", "report"}"#)
             .pure(),
         CommandSpec::new("file.save", "Save", "File", save).key("Mod+S").params(r#"{"path": string (optional once saved), "allowLossy": bool, "allowNative": bool, "convertTo": "utf-8", "overwriteExternal": bool} (a .fountain save never loses data unless told to)"#).pure(),
         CommandSpec::new("file.saveAs", "Save As", "File", save_as).key("Mod+Shift+S").params(r#"{"path": ".fountain|.fdx", "allowLossy": bool, "allowNative": bool, "convertTo": "utf-8"}"#).pure(),
         CommandSpec::new("file.exportPdf", "Export PDF", "File › Export", export_pdf).params(r#"{"path": ".pdf", "dryRun": bool} → {"report"}"#).pure(),
-        CommandSpec::new("file.exportFdx", "Export Final Draft (FDX)", "File › Export", export_fdx).params(r#"{"path": ".fdx", "dryRun": bool} → {"report"}"#).pure(),
+        CommandSpec::new("file.exportFdx", "Export Final Draft (FDX)", "File › Export", export_fdx).params(r#"{"path": ".fdx", "dryRun": bool, "allowLossy": bool (to overwrite a Final Draft file that holds what ScriptCraft does not keep; it is kept first)} → {"report"}"#).pure(),
         CommandSpec::new("file.exportFountain", "Export Fountain", "File › Export", export_fountain).params(r#"{"path": ".fountain", "includeBoard": bool, "dryRun": bool} → {"report"}"#).pure(),
         CommandSpec::new("file.load", "Open from Data", "File", load)
             .params(r#"{"name": "draft.fdx|draft.fountain|draft.docx|draft.celtx|draft.pdf", "text": string} or {"name", "data": base64} (no file system: the browser, agents)"#)
@@ -54,24 +54,32 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
     if Format::of(&path) == Some(Format::Fountain) {
         return fountain_file::open(s, path, v);
     }
-    let (script, format, notes) = io::read_noted(&path).map_err(CmdError::Failed)?;
+    let (parsed, format) = io::read_reported(&path).map_err(CmdError::Failed)?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("the file").to_string();
     if format.imported() {
-        return Ok(imported(s, script, format, &name, notes));
+        return Ok(imported(s, parsed, format, &name));
     }
-    s.replace_script(script);
-    s.status = format!("Opened {}", path.display());
+    let differences = parsed.report.differences();
+    let report = parsed.report.json();
+    s.replace_script(parsed.script);
+    s.status = format!("Opened {}", path.display()) + &differs(differences);
     s.path = Some(path);
-    Ok(json!({"paragraphs": s.script.paras.len()}))
+    Ok(json!({"paragraphs": s.script.paras.len(), "notes": parsed.notes, "report": report}))
+}
+
+/// The status-line tail of a file opened with `n` differences from what it held.
+fn differs(n: usize) -> String {
+    if n == 0 { String::new() } else { format!("; {n} not kept as written (saving over it asks first)") }
 }
 
 /// Take an imported script: not tied to its file (it can't be saved back), so it starts unsaved.
-fn imported(s: &mut Session, script: scriptcraft_doc::Script, format: Format, name: &str, notes: Vec<String>) -> Value {
-    s.replace_script(script);
+fn imported(s: &mut Session, parsed: Parsed, format: Format, name: &str) -> Value {
+    let report = parsed.report.json();
+    s.replace_script(parsed.script);
     s.path = None;
     s.dirty = true;
     s.status = format!("Imported {name}; save it as .fdx or .fountain to keep it");
-    json!({"paragraphs": s.script.paras.len(), "format": format.name(), "notes": notes, "name": name})
+    json!({"paragraphs": s.script.paras.len(), "format": format.name(), "notes": parsed.notes, "name": name, "report": report})
 }
 
 fn import(s: &mut Session, v: &Value) -> CmdResult {
@@ -79,9 +87,9 @@ fn import(s: &mut Session, v: &Value) -> CmdResult {
         let path = PathBuf::from(path);
         let format =
             Format::of(&path).filter(|f| f.imported()).ok_or_else(|| CmdError::Params("import takes a .docx, .celtx or .pdf file".into()))?;
-        let (script, _, notes) = io::read_noted(&path).map_err(CmdError::Failed)?;
+        let (parsed, _) = io::read_reported(&path).map_err(CmdError::Failed)?;
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("the file").to_string();
-        return Ok(imported(s, script, format, &name, notes));
+        return Ok(imported(s, parsed, format, &name));
     }
     let name = p::req_str(v, "name")?.to_string();
     let format = Format::of(std::path::Path::new(&name))
@@ -91,8 +99,8 @@ fn import(s: &mut Session, v: &Value) -> CmdResult {
     if bytes.len() as u64 > io::MAX_FILE {
         return Err(CmdError::Failed(format!("{name} is too large to open")));
     }
-    let (script, notes) = io::parse_noted(&bytes, format).map_err(CmdError::Failed)?;
-    Ok(imported(s, script, format, &name, notes))
+    let parsed = io::parse_reported(&bytes, format).map_err(CmdError::Failed)?;
+    Ok(imported(s, parsed, format, &name))
 }
 
 /// `file.save` and `file.saveAs` to a path of any writable format.
@@ -100,19 +108,30 @@ fn write_to(s: &mut Session, path: PathBuf, v: &Value) -> CmdResult {
     if Format::of(&path) == Some(Format::Fountain) {
         return fountain_file::save(s, path, v);
     }
-    let format = if Format::of(&path) == Some(Format::Pdf) {
-        let bytes = super::theatre::pdf_bytes(s).map_err(CmdError::Failed)?;
-        io::write_bytes(&path, &bytes).map_err(CmdError::Failed)?;
-        Format::Pdf
-    } else {
-        io::write(&s.script, &path).map_err(CmdError::Failed)?
+    let mut kept = Vec::new();
+    let format = match Format::of(&path) {
+        Some(Format::Pdf) => {
+            let bytes = super::theatre::pdf_bytes(s).map_err(CmdError::Failed)?;
+            io::write_bytes(&path, &bytes).map_err(CmdError::Failed)?;
+            Format::Pdf
+        }
+        Some(Format::Fdx) => {
+            kept = overwrite::save_fdx(s, &path, v)?;
+            Format::Fdx
+        }
+        _ => io::write(&s.script, &path).map_err(CmdError::Failed)?,
     };
-    s.status = format!("Saved {} ({})", path.display(), format.name());
+    s.status = format!("Saved {} ({})", path.display(), format.name()) + &fountain_file::kept_suffix(&kept);
     if format != Format::Pdf {
         s.path = Some(path.clone());
         s.dirty = false;
     }
-    Ok(json!({"path": path.display().to_string(), "format": format.name()}))
+    let mut out = json!({"path": path.display().to_string(), "format": format.name()});
+    if !kept.is_empty() {
+        out["kept"] = json!(fountain_file::paths_json(&kept));
+        out["pristine"] = json!(kept.first().map(|k| k.display().to_string()));
+    }
+    Ok(out)
 }
 
 fn save(s: &mut Session, v: &Value) -> CmdResult {
@@ -147,15 +166,30 @@ fn export(s: &mut Session, v: &Value, want: Format) -> CmdResult {
     }
     let (bytes, report) = encode_export(s, want)?;
     let mut out = json!({"path": path.display().to_string(), "format": want.name(), "report": report.json()});
+    let fdx = want == Format::Fdx;
     if p::bool(v, "dryRun").unwrap_or(false) {
         out["dryRun"] = json!(true);
         out["bytes"] = json!(bytes.len());
         out["willKeep"] = json!([]);
         out["willOverwrite"] = json!(path.exists());
+        if fdx {
+            let target = overwrite::Target::of(&path, &bytes);
+            out["willKeep"] = json!(fountain_file::paths_json(&target.will_keep(s, &path)));
+            out["requiresAllowLossy"] = json!(target.needs_consent());
+        }
         return Ok(out);
     }
-    io::write_bytes(&path, &bytes).map_err(CmdError::Failed)?;
-    s.status = format!("Saved {} ({})", path.display(), want.name());
+    let mut kept = Vec::new();
+    if fdx {
+        kept = overwrite::write_fdx(s, &path, &bytes, p::bool(v, "allowLossy").unwrap_or(false))?;
+    } else {
+        io::write_bytes(&path, &bytes).map_err(CmdError::Failed)?;
+    }
+    s.status = format!("Saved {} ({})", path.display(), want.name()) + &fountain_file::kept_suffix(&kept);
+    if !kept.is_empty() {
+        out["kept"] = json!(fountain_file::paths_json(&kept));
+        out["pristine"] = json!(kept.first().map(|k| k.display().to_string()));
+    }
     Ok(out)
 }
 
@@ -197,14 +231,16 @@ fn load(s: &mut Session, v: &Value) -> CmdResult {
     if format == Format::Fountain {
         return fountain_file::load(s, name, &bytes, v);
     }
-    let (script, notes) = io::parse_noted(&bytes, format).map_err(CmdError::Failed)?;
+    let parsed = io::parse_reported(&bytes, format).map_err(CmdError::Failed)?;
     if format.imported() {
-        return Ok(imported(s, script, format, name, notes));
+        return Ok(imported(s, parsed, format, name));
     }
-    s.replace_script(script);
+    let differences = parsed.report.differences();
+    let report = parsed.report.json();
+    s.replace_script(parsed.script);
     s.path = None;
-    s.status = format!("Opened {name}");
-    Ok(json!({"paragraphs": s.script.paras.len(), "name": name}))
+    s.status = format!("Opened {name}") + &differs(differences);
+    Ok(json!({"paragraphs": s.script.paras.len(), "name": name, "notes": parsed.notes, "report": report}))
 }
 
 fn export_data(s: &mut Session, v: &Value) -> CmdResult {

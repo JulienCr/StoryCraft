@@ -1,0 +1,40 @@
+title: "_Les Veilleurs_" | credit: "Épisode 3 — Le courrier du Nord" | author: "Camille Écrivain" | draftDate: "29/11/2026" | contact: ""
+paras: 32 | scenes: 4
+000 s0 SceneHeading INT. STATION MÉTÉO - COULOIR - NUIT
+      structure Act TEASER | summary 
+001 s0 Action Un néon grésille. MARA (quarantaine, voix éraillée) range des cartes dans un tiroir. Dehors, la tempête.
+002 s0 Character MARA
+003 s0 Parenthetical (sans se retourner)
+004 s0 Dialogue Tu as encore laissé la porte ouverte.
+005 s0 Character TOM
+006 s0 Dialogue C'est le vent. Il ne demande plus la permission.
+007 s0 Action GÉNÉRIQUE
+      note 0..0 Reprendre la réplique de Tom : trop écrite, couper « la permission ».
+008 s1 SceneHeading INT. STATION MÉTÉO - SALLE RADIO - JOUR
+      structure Act ACTE UN | summary 
+      structure Sequence La lettre | summary 
+009 s1 Action Une enveloppe jaunie sur le bureau. TOM la retourne, deux fois, avant de l'ouvrir.
+      span 53..62 b=false i=true u=false
+010 s1 Character TOM
+011 s1 Dialogue « Gull Point cessera d'émettre le trente et un. »
+012 s1 Character MARA
+013 s1 Dialogue Qui signe ?
+014 s1 Character TOM
+015 s1 Dialogue Personne. Un tampon, c'est tout.
+016 s1 Character SKIPPER (V.O.)
+017 s1 Dialogue Station, ici le Marguerite. Vous me recevez ?
+018 s1 Character MARA
+019 s1 Dialogue Cinq sur cinq. Où êtes-vous ?
+020 s1 Transition CUT TO:
+021 s2 SceneHeading EXT. FALAISES - JOUR
+      structure Act ACTE DEUX | summary 
+022 s2 Action Mara marche vers le bord, le vent plaque sa veste contre elle. Elle déchire l'enveloppe en quatre.
+023 s3 SceneHeading INT. STATION MÉTÉO - SALLE RADIO - NUIT
+024 s3 Action La lampe-tempête vacille. Tom a recollé l'enveloppe. Il ne dit rien.
+025 s3 Character MARA
+026 s3 Dialogue Donne-moi ça.
+027 s3 Character TOM
+028 s3 Parenthetical (doucement)
+029 s3 Dialogue Non.
+030 s3 Action FONDU AU NOIR.
+031 s3 Action À SUIVRE

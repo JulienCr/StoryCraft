@@ -14,7 +14,7 @@ use scriptcraft_doc::{Element, Script, Style};
 
 use crate::html::{Tok, tokens};
 use crate::shape::{Builder, Styled};
-use crate::{Imported, zip};
+use crate::{Imported, Level, Note, zip};
 
 fn element(class: &str) -> Option<Element> {
     Some(match class {
@@ -108,7 +108,7 @@ fn rdf_title(src: &str) -> Option<String> {
 }
 
 pub fn import(bytes: &[u8]) -> Result<Imported, String> {
-    let mut notes = Vec::new();
+    let mut items = Vec::new();
     let mut title = None;
     let (paras, known) = if zip::is_zip(bytes) {
         let z = zip::Zip::open(bytes)?;
@@ -127,7 +127,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
             title = rdf_title(&String::from_utf8_lossy(&rdf));
         }
         let (p, k, name) = best.ok_or("no script document in the Celtx project")?;
-        notes.push(format!("read the screenplay from {name}"));
+        items.push(Note::new("celtxScriptFile", Level::Info, 1, format!("read the screenplay from {name}")));
         (p, k)
     } else {
         read_html(&String::from_utf8_lossy(bytes))
@@ -148,7 +148,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
         script.title.title = t;
         script.settings.title_page = true;
     }
-    Ok(Imported { script, notes })
+    Ok(Imported::new(script, items))
 }
 
 #[cfg(test)]

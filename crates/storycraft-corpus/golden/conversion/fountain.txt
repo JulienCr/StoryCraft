@@ -23,3 +23,6 @@ lost: 1 unknown title page key not in the output [no] (Revision)
 approximated: 1 empty paragraph dropped (Fountain cannot hold them) [inSource]
 lost: 1 unknown title page key not in the output [no] (Revision)
 == verse-fr (lost 0)
+== series-fr (lost 1)
+info: 1 text note written as [[ ]]
+lost: 1 boneyard (comments between /* and */) not in the output [no]

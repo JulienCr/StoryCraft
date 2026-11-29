@@ -11,5 +11,6 @@ poc-reordered-fr: pages=2 script_pages=1 paras=10
 unclosed-region: pages=2 script_pages=1 paras=7
 title-only: pages=2 script_pages=1 paras=1
 verse-fr: pages=2 script_pages=1 paras=13
+series-fr: pages=3 script_pages=2 paras=32
 long-document(220 scenes): pages=132 script_pages=131 paras=2452
 long-document para->page: 0->1 250->14 500->27 750->40 1000->54 1250->67 1500->80 1750->93 2000->107 2250->120

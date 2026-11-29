@@ -90,7 +90,11 @@ fn dry_run_export_fdx_writes_nothing() {
         assert_untouched(path, was);
     }
     let r = run(&mut s, "file.exportFdx", json!({"path": fdx.to_str().unwrap(), "dryRun": true}));
-    assert_eq!((r["willOverwrite"].clone(), r["willKeep"].clone()), (json!(true), json!([])));
+    // The earlier export is not an FDX: it is kept first, and the dry run names the copy.
+    assert_eq!((r["willOverwrite"].clone(), r["requiresAllowLossy"].clone()), (json!(true), json!(false)));
+    let kept = r["willKeep"].as_array().unwrap();
+    assert_eq!(kept.len(), 1, "{r}");
+    assert!(!std::path::Path::new(kept[0].as_str().unwrap()).exists(), "a dry run keeps nothing");
     assert!(!s.status.contains("Saved"), "{}", s.status);
 }
 
@@ -283,12 +287,17 @@ fn emitted_kinds() -> std::collections::BTreeSet<String> {
     let sources = [
         include_str!("conversion/breakdown.rs"),
         include_str!("conversion/fdx.rs"),
+        include_str!("conversion/import.rs"),
+        include_str!("io.rs"),
+        include_str!("../../import/src/celtx.rs"),
+        include_str!("../../import/src/docx.rs"),
+        include_str!("../../import/src/pdf/mod.rs"),
         include_str!("conversion/fountain.rs"),
         include_str!("conversion/layers.rs"),
         include_str!("conversion/pdf.rs"),
         include_str!("conversion/source.rs"),
     ];
-    let openers = ["Item::lost(", "Item::approximated(", "Item::extension(", "Item::info(", "dropped(", "ext(", "kind: "];
+    let openers = ["Item::lost(", "Item::approximated(", "Item::extension(", "Item::info(", "dropped(", "ext(", "kind: ", "Note::new("];
     let mut kinds = std::collections::BTreeSet::new();
     for src in sources {
         for opener in openers {
