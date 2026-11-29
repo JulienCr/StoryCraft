@@ -168,7 +168,9 @@ fn drag_to_gap(h: &mut Window, from: usize, gap: usize) {
 }
 
 fn caret_scene_id(h: &Window) -> String {
-    scriptcraft_ui_egui::focus::current_scene(h.state()).unwrap().id
+    let s = &h.state().session;
+    let scene = s.script.scene_of(s.sel.focus.para).expect("the caret is in a scene");
+    s.scene_id_of(s.script.scenes()[scene].para).unwrap().to_string()
 }
 
 fn escape() -> Event {
@@ -233,6 +235,10 @@ fn a_scene_moved_by_the_control_channel_mid_drag_aborts_the_drop() {
 #[test]
 fn dropping_on_the_same_slot_adds_no_undo_step() {
     let (mut h, dir) = acts_window("same-slot");
+    // A real move first, so the drag works at all: that one is a step.
+    let start = depth(&h);
+    drag_to_gap(&mut h, 2, 1);
+    assert_eq!((headings(&h)[0].as_str(), depth(&h)), ("INT. GARDEN - DAY", start + 1));
     let (ids, before) = (scene_ids(&h), depth(&h));
     let from = grab(row(&h, 2));
     // Just under the row's own centre and just above it: both are the slot it already has.
@@ -343,6 +349,10 @@ fn escape_and_a_drop_outside_the_list_cancel_the_drag() {
     end_drag(&mut h, pos2(700.0, 300.0));
     assert_eq!((scene_ids(&h), depth(&h)), (ids, before), "a drop outside the list cancels");
     assert_eq!(h.state().status_message(), None);
+
+    // The same gesture, left alone, does move the scene.
+    drag_to_gap(&mut h, 5, 1);
+    assert_eq!(depth(&h), before + 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
