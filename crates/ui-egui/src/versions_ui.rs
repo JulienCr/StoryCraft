@@ -77,7 +77,7 @@ pub struct State {
     /// The saved revision, the unsaved flag and the refresh counter the rows were read at.
     seen: Option<(Option<Identity>, Option<i64>, bool, u32)>,
     /// A name typed while the save it needs was waiting on a dialog.
-    keep_after_save: Option<Option<String>>,
+    keep_after_save: Option<(Identity, Option<String>)>,
     refresh: u32,
     picked: Vec<Pick>,
     /// The last comparison and the project it was made in.
@@ -371,7 +371,7 @@ fn run(app: &mut ScriptApp, act: Act) {
             app.versions_ui.naming = None;
             // A draft with unsaved changes goes through the ordinary save first, which asks its own questions.
             if app.session.dirty && app.execute("file.save", json!({})).is_err() {
-                app.versions_ui.keep_after_save = app.fountain.waiting.is_some().then_some(name);
+                app.versions_ui.keep_after_save = identity(app).filter(|_| app.fountain.waiting.is_some()).map(|id| (id, name));
                 return;
             }
             keep(app, name);
@@ -393,13 +393,13 @@ fn keep(app: &mut ScriptApp, name: Option<String>) {
     app.versions_ui.refresh += 1;
 }
 
-/// Once the dialog a save was waiting on is answered: keep the name if the draft got saved, drop it if not.
+/// Once the dialog a save was waiting on is answered: keep the name if that draft got saved, drop it if not.
 pub(crate) fn resume(app: &mut ScriptApp) {
     if app.versions_ui.keep_after_save.is_none() || app.fountain.waiting.is_some() {
         return;
     }
-    let Some(name) = app.versions_ui.keep_after_save.take() else { return };
-    if !app.session.dirty {
+    let Some((at, name)) = app.versions_ui.keep_after_save.take() else { return };
+    if !app.session.dirty && identity(app).as_ref() == Some(&at) {
         keep(app, name);
     }
 }

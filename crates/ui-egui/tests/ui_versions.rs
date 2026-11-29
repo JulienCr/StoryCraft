@@ -410,3 +410,57 @@ fn switching_to_another_document_of_the_project_does_not_keep_the_old_rows() {
     assert!(h.query_by_label("Alpha").is_none(), "the rows of the other document are gone");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn named_version_waiting_on_the_save_dialog(dir: &Path) -> Window {
+    let mut h = project_window(dir, Language::English, SCRIPT, egui::vec2(1280.0, 800.0));
+    h.state_mut().dialogs = true;
+    h.state_mut().execute("track.toggle", json!({"on": true})).unwrap();
+    type_at(&mut h, 3, " Boom.");
+    h.get_by_label("Save a version…").click();
+    step(&mut h, 3);
+    h.state_mut().synthetic.push(Event::Text("Pending".into()));
+    step(&mut h, 3);
+    press(&mut h, Key::Enter);
+    step(&mut h, 3);
+    assert!(h.state().fountain.waiting.is_some(), "the save asks before dropping the tracked changes");
+    h
+}
+
+fn named_versions(h: &mut Window) -> usize {
+    let listed = h.state_mut().session.run("version.list", &json!({})).unwrap();
+    listed["versions"].as_array().unwrap().iter().filter(|v| v["label"] == "Pending").count()
+}
+
+#[test]
+fn cancelling_the_save_dialog_keeps_no_named_version() {
+    let dir = scratch("name-cancelled");
+    let mut h = named_version_waiting_on_the_save_dialog(&dir);
+    scriptcraft_ui_egui::fountain_dialogs::answer(h.state_mut(), 2);
+    step(&mut h, 4);
+    assert!(h.state().session.dirty, "nothing was saved");
+    assert_eq!(named_versions(&mut h), 0, "a name typed for a save that never happened is dropped");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_name_waiting_on_a_dialog_is_not_pinned_on_another_document() {
+    let dir = scratch("name-other-document");
+    let mut h = named_version_waiting_on_the_save_dialog(&dir);
+    let root = h.state().session.project_root().unwrap();
+    let mut store = storycraft_project::Project::open(&root, &storycraft_project::OpenOptions::default()).unwrap();
+    store.recover().unwrap();
+    store.register_document("doc2", "scripts/second.fountain").unwrap();
+    let request = storycraft_project::SaveRequest::new(
+        "INT. AUTRE - JOUR
+",
+        Default::default(),
+    );
+    store.save("doc2", 0, &request, &storycraft_project::SaveOptions::default()).unwrap();
+    drop(store);
+    h.state_mut().session.run("file.open", &json!({"path": root.to_str().unwrap(), "doc": "doc2"})).unwrap();
+    h.state_mut().fountain.waiting = None;
+    step(&mut h, 4);
+    assert!(!h.state().session.dirty);
+    assert_eq!(named_versions(&mut h), 0, "the name was typed for the first document");
+    let _ = std::fs::remove_dir_all(&dir);
+}
