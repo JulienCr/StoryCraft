@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use egui_kittest::kittest::NodeT;
+use egui_kittest::kittest::{NodeT, Queryable};
 use scriptcraft_engine::Session;
 use scriptcraft_engine::fountain_file::Pending;
 use scriptcraft_ui_egui::{ScriptApp, fountain_dialogs, persist};
@@ -39,6 +39,12 @@ fn scratch(name: &str) -> PathBuf {
 
 fn buttons(h: &egui_kittest::Harness<'static, ScriptApp>) -> Vec<String> {
     h.state().dialog_buttons.iter().map(|(n, _)| n.clone()).collect()
+}
+
+fn press(h: &mut egui_kittest::Harness<'static, ScriptApp>, label: &str) {
+    let (_, at) = h.state().dialog_buttons.iter().find(|(n, _)| n == label).cloned().unwrap_or_else(|| panic!("no {label} button"));
+    h.query_all_by_label(label).find(|n| n.rect() == at).expect("the button is drawn").click();
+    step(h, 3);
 }
 
 fn app_in(dir: &std::path::Path) -> ScriptApp {
@@ -169,7 +175,7 @@ fn export_shows_its_report_before_writing() {
     step(&mut h, 3);
     assert!(buttons(&h).contains(&"Export".to_string()), "{:?}", buttons(&h));
     assert!(!out.exists(), "the report comes first");
-    fountain_dialogs::confirm_export(h.state_mut());
+    press(&mut h, "Export");
     assert!(out.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -198,9 +204,9 @@ fn exporting_over_the_open_file_names_where_the_original_goes_and_guards_externa
     h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
     h.state_mut().execute("ui.exportFountain", json!({"path": file.to_str().unwrap()})).unwrap();
     step(&mut h, 3);
-    assert!(!h.state().fountain.export.as_ref().unwrap().will_keep.is_empty(), "the dialog says where the original goes");
+    assert!(shows(&h, "A copy of what it holds is kept in"), "the window says where the original goes");
     std::fs::write(&file, "changed elsewhere\n").unwrap();
-    fountain_dialogs::confirm_export(h.state_mut());
+    press(&mut h, "Export");
     assert!(matches!(h.state().fountain.waiting.as_ref().map(|w| &w.pending), Some(Pending::ExternalChange { .. })));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed elsewhere\n");
     let _ = std::fs::remove_dir_all(&dir);
@@ -224,8 +230,10 @@ fn exporting_fdx_over_a_foreign_file_keeps_the_consent_given_in_the_dialog() {
     let mut h = harness(app_in(&dir));
     step(&mut h, 2);
     h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
-    assert!(h.state_mut().execute("ui.exportFdx", json!({"path": target.to_str().unwrap()})).is_err());
+    h.state_mut().execute("ui.exportFdx", json!({"path": target.to_str().unwrap()})).unwrap();
     step(&mut h, 3);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), FOREIGN_FDX, "the window comes first");
+    press(&mut h, "Export");
     assert!(matches!(h.state().fountain.waiting.as_ref().map(|w| &w.pending), Some(Pending::ImportLoss { .. })));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), FOREIGN_FDX, "nothing is written before the answer");
 
@@ -266,10 +274,10 @@ fn play_asking(name: &str, language: scriptcraft_ui_egui::i18n::Language, comman
 fn the_export_dialog_lists_the_theatre_layout_as_left_out_in_the_window_language() {
     use scriptcraft_ui_egui::i18n::Language;
     let (h, dir) = play_asking("theatre-export-en", Language::English, "ui.exportFountain");
-    assert!(shows(&h, "a theatre layout"), "the English dialog names the loss");
+    assert!(shows(&h, "The theatre profile (A4, speech layout) is not in the file"), "the English window names the loss");
     let (h, dir_fr) = play_asking("theatre-export-fr", Language::French, "ui.exportFountain");
-    assert!(shows(&h, "une mise en page de th\u{e9}\u{e2}tre"), "and the French one says it in French");
-    assert!(!shows(&h, "a theatre layout"));
+    assert!(shows(&h, "Le profil th\u{e9}\u{e2}tre (A4, mise en page des r\u{e9}pliques)"), "and the French one says it in French");
+    assert!(!shows(&h, "The theatre profile"));
     let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(dir_fr));
 }
 

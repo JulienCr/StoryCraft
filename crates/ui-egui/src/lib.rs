@@ -19,11 +19,13 @@ mod chrome;
 pub mod collab_ui;
 pub mod control;
 pub mod drafts;
+pub mod export_ui;
 pub mod focus;
 pub mod fountain_dialogs;
 mod fuzzy;
 pub mod i18n;
 pub mod icons;
+pub mod import_ui;
 pub mod links_ui;
 pub mod outline;
 pub mod palette;
@@ -32,6 +34,7 @@ pub mod printing;
 pub mod production;
 pub mod project_ui;
 pub mod reorder;
+mod report_text;
 mod reports;
 pub mod save_report;
 pub mod scene_sheet;
@@ -261,8 +264,12 @@ pub struct ScriptApp {
     pub dialog_buttons: Vec<(String, egui::Rect)>,
     /// An open/new waiting for the user to save or discard unsaved changes.
     pub confirm_replace: Option<(String, Value)>,
-    /// The lossless Fountain dialogs: encoding, losses, external change, native data, export.
+    /// The lossless Fountain dialogs: encoding, losses, external change, native data.
     pub fountain: fountain_dialogs::State,
+    /// The export windows (SC-017c).
+    pub export_ui: export_ui::State,
+    /// The notice shown before a converted file replaces the script (SC-017c).
+    pub import_ui: import_ui::State,
     /// What the author answered "later" or "keep it" to in the project dialogs.
     pub project_ui: project_ui::State,
     /// The Ctrl+K command palette.
@@ -366,6 +373,8 @@ impl ScriptApp {
             last_autosave: 0.0,
             confirm_replace: None,
             fountain: fountain_dialogs::State::default(),
+            export_ui: export_ui::State::default(),
+            import_ui: import_ui::State::default(),
             project_ui: project_ui::State::default(),
             palette: palette::Palette::default(),
             #[cfg(feature = "test-hooks")]
@@ -912,7 +921,7 @@ impl ScriptApp {
             "ui.quit" => self.close_wanted = true,
             "ui.openRecent" => {
                 let path = path.or_else(|| self.prefs.files.recent.first().cloned()).ok_or_else(|| CmdError::Disabled("no recent files".into()))?;
-                return self.execute("file.open", json!({"path": path}));
+                return import_ui::open(self, "file.open", path);
             }
             "ui.clearRecent" => {
                 self.prefs.files.recent.clear();
@@ -945,9 +954,6 @@ impl ScriptApp {
                 }
             }
             "ui.save" | "ui.saveAs" if self.host.is_some() && path.is_none() => return self.host_save("fountain"),
-            "ui.exportPdf" if self.host.is_some() && path.is_none() => return self.host_save("pdf"),
-            "ui.exportFdx" if self.host.is_some() && path.is_none() => return self.host_save("fdx"),
-            "ui.exportFountain" if self.host.is_some() && path.is_none() => return self.host_save("fountain"),
             "ui.openProject" => {
                 let Some(path) = path.or_else(|| self.pick_folder("Open Project")) else { return Ok(json!({})) };
                 return self.execute("file.open", json!({"path": path}));
@@ -964,14 +970,14 @@ impl ScriptApp {
                 let Some(path) = path.or_else(|| self.pick(false, "Open Script", &scriptcraft_engine::io::OPEN_EXTENSIONS, "")) else {
                     return Ok(json!({}));
                 };
-                return self.execute("file.open", json!({"path": path}));
+                return import_ui::open(self, "file.open", path);
             }
             "ui.import" => {
                 let Some(path) = path.or_else(|| self.pick(false, "Import from Word, Celtx or PDF", &scriptcraft_engine::io::IMPORT_EXTENSIONS, ""))
                 else {
                     return Ok(json!({}));
                 };
-                return self.execute("file.import", json!({"path": path}));
+                return import_ui::open(self, "file.import", path);
             }
             "ui.save" => {
                 if self.session.path.is_some() && path.is_none() {
@@ -985,23 +991,7 @@ impl ScriptApp {
                 };
                 return self.execute("file.saveAs", json!({"path": path}));
             }
-            "ui.exportPdf" | "ui.exportFdx" | "ui.exportFountain" => {
-                let (ext, cmd) = match id {
-                    "ui.exportPdf" => ("pdf", "file.exportPdf"),
-                    "ui.exportFdx" => ("fdx", "file.exportFdx"),
-                    _ => ("fountain", "file.exportFountain"),
-                };
-                let stem = self.session.path.as_ref().and_then(|p| p.file_stem()).and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
-                let Some(path) = path.or_else(|| self.pick(true, "Export", &[ext], &format!("{stem}.{ext}"))) else { return Ok(json!({})) };
-                if cmd == "file.exportFountain" {
-                    return fountain_dialogs::export(self, path);
-                }
-                if cmd == "file.exportFdx" {
-                    // Through `execute`, so a question about the target is retried with its path and the consent.
-                    return self.execute(cmd, json!({"path": path}));
-                }
-                return self.session.run(cmd, &json!({"path": path}));
-            }
+            "ui.exportPdf" | "ui.exportFdx" | "ui.exportFountain" => return export_ui::command(self, id, path),
             other => return Err(CmdError::Unknown(other.to_string())),
         }
         Ok(
@@ -1011,7 +1001,13 @@ impl ScriptApp {
 
     /// Save through the host: export the script and hand the bytes over (a browser download).
     fn host_save(&mut self, format: &str) -> Result<Value, CmdError> {
-        let v = self.session.run("document.export", &json!({"format": format}))?;
+        self.host_save_with(json!({"format": format}))
+    }
+
+    /// [`ScriptApp::host_save`] with the options of `document.export` (`params` holds the `format`).
+    pub(crate) fn host_save_with(&mut self, params: Value) -> Result<Value, CmdError> {
+        let format = params["format"].as_str().unwrap_or("fountain").to_string();
+        let v = self.session.run("document.export", &params)?;
         let name = v["name"].as_str().unwrap_or("Untitled").to_string();
         let bytes = scriptcraft_engine::b64::decode(v["data"].as_str().unwrap_or("")).map_err(CmdError::Failed)?;
         if let Some(h) = &self.host {
@@ -1051,26 +1047,35 @@ impl ScriptApp {
                 let _ = drafts::run_compare(self, json!({"name": name, "data": data}));
                 continue;
             }
-            let _ = self.execute("file.load", json!({"name": name, "data": data}));
+            let _ = import_ui::load(self, &name, &bytes);
         }
     }
 
     /// A native file dialog (none in tests, headless runs or the browser).
     fn pick(&self, save: bool, title: &str, exts: &[&str], name: &str) -> Option<String> {
+        self.pick_in(save, title, exts, name, None)
+    }
+
+    /// [`ScriptApp::pick`] starting in `dir`, created first when it is a project's `exports` folder.
+    pub(crate) fn pick_in(&self, save: bool, title: &str, exts: &[&str], name: &str, dir: Option<&std::path::Path>) -> Option<String> {
         if !self.dialogs {
             return None;
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let d = rfd::FileDialog::new()
+            let mut d = rfd::FileDialog::new()
                 .set_title(self.prefs.appearance.language.text(title))
                 .add_filter(self.prefs.appearance.language.text("Script"), exts);
+            if let Some(dir) = dir {
+                let _ = std::fs::create_dir_all(dir);
+                d = d.set_directory(dir);
+            }
             let r = if save { d.set_file_name(name).save_file() } else { d.pick_file() };
             r.map(|p| p.display().to_string())
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (save, title, exts, name);
+            let _ = (save, title, exts, name, dir);
             None
         }
     }
