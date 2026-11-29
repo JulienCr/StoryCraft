@@ -99,7 +99,7 @@ fn a_version_is_picked_compared_with_the_draft_and_the_page_comes_back() {
     h.get_by_label("Close the comparison");
     h.get_by_label_contains("Version of ");
     h.get_by_label_contains("2 changes");
-    assert!(h.query_by_label_contains("INT. SALON - JOUR").is_none(), "an untouched scene is not listed");
+    assert!(h.query_by_label_contains("INT. SALON - JOUR   ·").is_none(), "an untouched scene is not listed in the comparison");
     h.get_by_label("2 unchanged scenes");
 
     h.get_by_label("Close the comparison").click();
