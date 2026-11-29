@@ -1,6 +1,7 @@
 //! Script versions (SC-034b): a bottom panel that lists the kept texts of the project, and a view
 //! that replaces the page while two texts are compared, grouped by scene. The window reads the
-//! engine's `version.*` commands and keeps nothing of its own but the picks and the last report.
+//! engine's `version.*` commands and keeps nothing of its own but the picks, the last report and
+//! the restore waiting for an answer (SC-034c1).
 
 use egui::{Color32, Frame, Margin, RichText, Sense, Stroke, Ui};
 use serde_json::{Value, json};
@@ -67,6 +68,14 @@ fn identity(app: &ScriptApp) -> Option<Identity> {
     Some((app.session.project_root()?, app.session.project_doc()?))
 }
 
+/// A restore waiting for the author's answer: the version and what the window calls it.
+#[derive(Clone, Debug)]
+struct Ask {
+    id: i64,
+    label: Option<String>,
+    at: i64,
+}
+
 /// What the panel and the comparison remember between frames.
 #[derive(Default)]
 pub struct State {
@@ -87,6 +96,8 @@ pub struct State {
     renaming: Option<(i64, String)>,
     /// Why the list could not be read.
     error: Option<String>,
+    /// The restore the confirmation window is about, and the project it was asked in.
+    restoring: Option<(Identity, Ask)>,
 }
 
 /// `ui.versions`: show or hide the panel.
@@ -128,7 +139,7 @@ fn refresh(app: &mut ScriptApp) {
     // Version ids are local to one project: nothing picked or typed there means anything in another.
     if app.versions_ui.seen.as_ref().map(|k| &k.0) != Some(&key.0) {
         let state = &mut app.versions_ui;
-        (state.picked, state.naming, state.renaming, state.keep_after_save) = (Vec::new(), None, None, None);
+        (state.picked, state.naming, state.renaming, state.keep_after_save, state.restoring) = (Vec::new(), None, None, None, None);
     }
     app.versions_ui.seen = Some(key);
     let listed = app.session.run("version.list", &json!({}));
@@ -231,6 +242,7 @@ enum Act {
     StartRenaming(i64, String),
     Rename(i64, Option<String>),
     StopNaming,
+    Restore(Ask),
 }
 
 fn actions(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
@@ -293,32 +305,48 @@ fn list(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
             let picked = app.versions_ui.picked.contains(&row.pick);
             let fill = if picked { t.accent_fill.gamma_multiply(if t.dark { 0.35 } else { 0.16 }) } else { Color32::TRANSPARENT };
             let ink = if row.kept { t.text } else { t.text_soft };
-            let shown = Frame::NONE.fill(fill).corner_radius(4.0).inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    if row.pick == Pick::Draft {
-                        ui.label(RichText::new(lang.text("Current draft")).strong().color(ink));
-                        if app.versions_ui.draft_dirty {
-                            ui.label(RichText::new(lang.text("Unsaved changes")).size(11.5).color(t.warn));
-                        }
-                        return;
-                    }
-                    ui.label(RichText::new(kind_label(lang, &row.kind)).size(11.0).color(if row.kind == "manual" { t.accent } else { t.text_soft }));
-                    if let Some(name) = &row.label {
-                        ui.label(RichText::new(name).strong().color(ink));
-                    }
-                    ui.label(RichText::new(stamp(lang, row.at)).color(if row.label.is_some() { t.text_soft } else { ink }));
-                    if !row.kept {
-                        ui.label(RichText::new(lang.text("Text not kept")).italics().size(11.5).color(t.text_soft));
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let numbered = row.revision.filter(|_| row.kind != "revision");
-                        let rev = numbered.map(|n| lang.format("Revision {n}", &[("n", n.to_string())])).unwrap_or_default();
-                        ui.label(RichText::new(format!("{rev}  {}", size_text(lang, row.size))).size(11.0).color(t.text_soft));
+            // The row senses the click before its content is laid out, so the buttons inside it stay on top;
+            // its labels are not selectable, or they would take the click.
+            let row_ui = egui::UiBuilder::new().id_salt(("version-row", i)).sense(Sense::click());
+            let click = ui
+                .scope_builder(row_ui, |ui| {
+                    ui.style_mut().interaction.selectable_labels = false;
+                    Frame::NONE.fill(fill).corner_radius(4.0).inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            if row.pick == Pick::Draft {
+                                ui.label(RichText::new(lang.text("Current draft")).strong().color(ink));
+                                if app.versions_ui.draft_dirty {
+                                    ui.label(RichText::new(lang.text("Unsaved changes")).size(11.5).color(t.warn));
+                                }
+                                return;
+                            }
+                            ui.label(RichText::new(kind_label(lang, &row.kind)).size(11.0).color(if row.kind == "manual" {
+                                t.accent
+                            } else {
+                                t.text_soft
+                            }));
+                            if let Some(name) = &row.label {
+                                ui.label(RichText::new(name).strong().color(ink));
+                            }
+                            ui.label(RichText::new(stamp(lang, row.at)).color(if row.label.is_some() { t.text_soft } else { ink }));
+                            if !row.kept {
+                                ui.label(RichText::new(lang.text("Text not kept")).italics().size(11.5).color(t.text_soft));
+                            }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if let (Pick::Version(id), true) = (&row.pick, row.kept)
+                                    && ui.small_button(lang.text("Restore this version")).clicked()
+                                {
+                                    *act = Some(Act::Restore(Ask { id: *id, label: row.label.clone(), at: row.at }));
+                                }
+                                let numbered = row.revision.filter(|_| row.kind != "revision");
+                                let rev = numbered.map(|n| lang.format("Revision {n}", &[("n", n.to_string())])).unwrap_or_default();
+                                ui.label(RichText::new(format!("{rev}  {}", size_text(lang, row.size))).size(11.0).color(t.text_soft));
+                            });
+                        });
                     });
-                });
-            });
-            let click = ui.interact(shown.response.rect, ui.id().with(("version-row", i)), Sense::click());
+                })
+                .response;
             if click.clicked() && row.kept {
                 *act = Some(Act::Pick(row.pick.clone()));
             }
@@ -376,6 +404,7 @@ fn run(app: &mut ScriptApp, act: Act) {
             }
             keep(app, name);
         }
+        Act::Restore(ask) => ask_restore(app, ask),
         Act::Rename(id, name) => {
             app.versions_ui.renaming = None;
             let _ = app.execute("version.label", json!({"version": id, "label": name}));
@@ -415,12 +444,28 @@ pub fn view(app: &mut ScriptApp, ui: &mut Ui) {
     let to_draft = report["newer"]["kind"] == "draft";
     let mut go: Option<usize> = None;
     let mut close = false;
+    let mut restore: Option<Ask> = None;
+    let sides: Vec<Ask> = ["older", "newer"]
+        .iter()
+        .filter_map(|k| {
+            Some(Ask { id: report[k]["id"].as_i64()?, label: report[k]["label"].as_str().map(str::to_string), at: report[k]["takenAt"].as_i64()? })
+        })
+        .collect();
     Frame::NONE.inner_margin(Margin::symmetric(24, 14)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(lang.format("{older} → {newer}", &[("older", older), ("newer", newer)])).size(16.0).strong().color(t.text));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button(lang.text("Close the comparison")).clicked() {
                     close = true;
+                }
+                for ask in sides.iter().rev() {
+                    let text = match sides.len() {
+                        1 => lang.text("Restore this version").to_string(),
+                        _ => lang.format("Restore {name}", &[("name", ask_name(lang, ask))]),
+                    };
+                    if ui.button(text).clicked() {
+                        restore = Some(ask.clone());
+                    }
                 }
             });
         });
@@ -438,6 +483,9 @@ pub fn view(app: &mut ScriptApp, ui: &mut Ui) {
     });
     if close {
         close_compare(app);
+    }
+    if let Some(ask) = restore {
+        ask_restore(app, ask);
     }
     if let Some(para) = go {
         close_compare(app);
@@ -527,4 +575,49 @@ fn diff(ui: &mut Ui, lang: Language, t: &crate::theme::Tokens, d: &Value, to_dra
         *go = Some(para as usize);
     }
     ui.add_space(5.0);
+}
+
+/// What the confirmation and the buttons call a version: its name, else its date.
+fn ask_name(lang: Language, ask: &Ask) -> String {
+    ask.label.clone().unwrap_or_else(|| lang.format("Version of {date}", &[("date", stamp(lang, ask.at))]))
+}
+
+fn ask_restore(app: &mut ScriptApp, ask: Ask) {
+    app.versions_ui.restoring = identity(app).map(|root| (root, ask));
+}
+
+/// The confirmation window of a restore, drawn above the page and the panel.
+pub(crate) fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
+    let Some((root, ask)) = app.versions_ui.restoring.take() else { return };
+    if identity(app).as_ref() != Some(&root) {
+        return;
+    }
+    let (t, lang) = (app.tokens(), app.prefs.appearance.language);
+    let labels = [lang.text("Restore").to_string(), lang.text("Cancel").to_string()];
+    let chosen = crate::fountain_dialogs::ask(
+        &mut app.dialog_buttons,
+        ctx,
+        lang.text("Restore this version?"),
+        |ui| {
+            ui.label(RichText::new(format!("{}   ·   {}", ask_name(lang, &ask), stamp(lang, ask.at))).strong());
+            ui.add_space(4.0);
+            ui.label(lang.text("Only the text is restored; notes, scene sheets and the bible do not change."));
+            ui.label(
+                RichText::new(lang.text("The current draft is kept first as a version (Before restore), and Ctrl+Z undoes the restore."))
+                    .color(t.text_soft),
+            );
+        },
+        &labels,
+    );
+    match chosen {
+        Some(0) => {
+            if app.execute("version.restore", json!({"versionId": ask.id})).is_ok() {
+                close_compare(app);
+                app.versions_ui.refresh += 1;
+                app.set_status(lang.format("Version of {date} restored. Ctrl+Z to undo.", &[("date", stamp(lang, ask.at))]));
+            }
+        }
+        Some(_) => {}
+        None => app.versions_ui.restoring = Some((root, ask)),
+    }
 }

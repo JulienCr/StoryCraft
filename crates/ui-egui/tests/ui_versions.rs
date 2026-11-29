@@ -193,6 +193,76 @@ fn the_panel_and_the_comparison_speak_french() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn press_ctrl_z(h: &mut Window) {
+    let modifiers = Modifiers::COMMAND;
+    h.state_mut().synthetic.push(Event::Key { key: Key::Z, physical_key: None, pressed: true, repeat: false, modifiers });
+    step(h, 3);
+}
+
+#[test]
+fn a_restore_asks_first_replaces_the_script_and_ctrl_z_brings_the_draft_back() {
+    let dir = scratch("restore");
+    let mut h = project_window(&dir, Language::English, SCRIPT, egui::vec2(1280.0, 800.0));
+    let first = h.state().session.script.clone();
+    type_at(&mut h, 1, " Une abeille entre.");
+    save(&mut h);
+    type_at(&mut h, 3, " Encore.");
+    let before = h.state().session.script.clone();
+    let steps = h.state().session.undo_depth();
+    assert_ne!(before, first);
+
+    let restore_buttons = |h: &Window| h.query_all_by_label("Restore this version").count();
+    assert_eq!(restore_buttons(&h), 2, "one button on each kept version");
+    h.query_all_by_label("Restore this version").nth(1).unwrap().click();
+    step(&mut h, 3);
+    h.get_by_label("Restore this version?");
+    h.get_by_label("Only the text is restored; notes, scene sheets and the bible do not change.");
+    assert_eq!(h.state().session.script, before, "nothing moves before the answer");
+    h.get_by_label("Cancel").click();
+    step(&mut h, 3);
+    assert!(h.query_by_label("Restore this version?").is_none());
+    assert_eq!((&h.state().session.script, h.state().session.undo_depth()), (&before, steps), "cancelling changes nothing");
+
+    h.query_all_by_label("Restore this version").nth(1).unwrap().click();
+    step(&mut h, 3);
+    h.get_by_label("Restore").click();
+    step(&mut h, 4);
+    assert!(h.query_by_label("Restore this version?").is_none());
+    assert!(h.state().session.script.same_content(&first), "the first version is back");
+    assert_eq!(h.state().session.undo_depth(), steps + 1, "one undo step");
+    assert!(h.state().session.dirty);
+    h.get_by_label_contains("restored. Ctrl+Z to undo.");
+    h.get_by_label("Before restore");
+
+    press_ctrl_z(&mut h);
+    assert_eq!(h.state().session.script, before, "Ctrl+Z gives back every block and every id");
+    assert_eq!(h.state().session.undo_depth(), steps);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_restore_started_from_the_comparison_closes_it() {
+    let dir = scratch("restore-compare");
+    let mut h = project_window(&dir, Language::French, SCRIPT, egui::vec2(1280.0, 800.0));
+    type_at(&mut h, 1, " Une abeille entre.");
+    save(&mut h);
+    let id = h.state_mut().session.run("version.list", &json!({})).unwrap()["versions"][1]["id"].as_i64().unwrap();
+    h.state_mut().execute("ui.versions", json!({"on": false})).unwrap();
+    versions_ui::compare(h.state_mut(), &versions_ui::Pick::Version(id), &versions_ui::Pick::Draft).unwrap();
+    step(&mut h, 4);
+    assert!(versions_ui::showing(h.state()));
+    h.get_by_label("Restaurer cette version").click();
+    step(&mut h, 3);
+    h.get_by_label("Restaurer cette version ?");
+    h.get_by_label("Seul le texte est restauré ; notes, fiches de scène et bible ne changent pas.");
+    h.get_by_label("Restaurer").click();
+    step(&mut h, 4);
+    assert!(!versions_ui::showing(h.state()), "the page is the restored script, not a stale comparison");
+    h.get_by_label_contains("restaurée. Ctrl+Z pour annuler.");
+    assert!(!h.state().session.script.paras[1].text.contains("abeille"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 const BAL: &str = "INT. LE JARDIN - JOUR\n\nUn jardin à la française. La Comtesse s'évente sur un banc de pierre.\n\nLA COMTESSE\nQuelle chaleur, mon cher Armand !\n\nARMAND\nMadame la Comtesse, vous êtes en avance.\n\nINT. LE SALON - JOUR\n\nJuliette apporte un plateau.\n\nJULIETTE\nMadame désire autre chose ?\n\nINT. LA CUISINE - NUIT\n\nLa cuisinière range les verres un à un.\n\nLA CUISINIÈRE\nLes invités ne partiront donc jamais ?\n";
 
 /// `STORYCRAFT_SHOTS=<folder> cargo test -p scriptcraft-ui-egui --test ui_versions -- --ignored renders`
@@ -329,6 +399,7 @@ fn a_text_that_was_not_kept_cannot_be_picked_for_a_comparison() {
     type_at(&mut h, 1, "!");
     step(&mut h, 2);
 
+    assert_eq!(h.query_all_by_label("Restore this version").count(), 1, "only the kept text has a restore button");
     let compare_is_disabled = |h: &Window| h.get_by_label("Compare with the current draft").accesskit_node().is_disabled();
     assert!(compare_is_disabled(&h), "nothing is picked yet");
     h.get_by_label("Text not kept").click();
@@ -462,5 +533,50 @@ fn a_name_waiting_on_a_dialog_is_not_pinned_on_another_document() {
     step(&mut h, 4);
     assert!(!h.state().session.dirty);
     assert_eq!(named_versions(&mut h), 0, "the name was typed for the first document");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `STORYCRAFT_SHOTS=<folder> cargo test -p scriptcraft-ui-egui --test ui_versions -- --ignored renders_the_restore`
+#[test]
+#[ignore = "needs a GPU adapter; writes PNGs of the restore confirmation and its result"]
+fn renders_the_restore_screenshots() {
+    let out = PathBuf::from(std::env::var("STORYCRAFT_SHOTS").expect("set STORYCRAFT_SHOTS to an output folder"));
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = scratch("render-restore");
+    let shot = |h: &mut Window, name: &str| {
+        step(h, 4);
+        h.render().expect("render").save(out.join(name)).expect("save");
+    };
+    let mut h = project_window(&dir, Language::French, BAL, egui::vec2(1536.0, 960.0));
+    type_at(&mut h, 1, " Une abeille bourdonne près d'elle.");
+    save(&mut h);
+    h.state_mut().execute("version.save", json!({"label": "Avant la lecture"})).unwrap();
+    type_at(&mut h, 9, " (elle sourit)");
+    save(&mut h);
+    type_at(&mut h, 11, " Dehors, la nuit tombe.");
+    step(&mut h, 3);
+    h.query_all_by_label("Restaurer cette version").nth(1).unwrap().click();
+    step(&mut h, 3);
+    for (dark, name) in [(false, "clair"), (true, "sombre")] {
+        h.state_mut().execute(if dark { "ui.theme.dark" } else { "ui.theme.light" }, json!({})).unwrap();
+        shot(&mut h, &format!("restore-01-confirmation-{name}.png"));
+    }
+    h.set_size(egui::vec2(1280.0, 720.0));
+    shot(&mut h, "restore-01-confirmation-1280x720.png");
+    h.state_mut().execute("ui.theme.light", json!({})).unwrap();
+    h.get_by_label("Restaurer").click();
+    step(&mut h, 4);
+    for (dark, name) in [(false, "clair"), (true, "sombre")] {
+        h.state_mut().execute(if dark { "ui.theme.dark" } else { "ui.theme.light" }, json!({})).unwrap();
+        shot(&mut h, &format!("restore-02-apres-liste-{name}.png"));
+    }
+    h.state_mut().execute("ui.theme.light", json!({})).unwrap();
+    shot(&mut h, "restore-02-apres-liste-1280x720.png");
+    h.state_mut().execute("ui.versions", json!({"on": false})).unwrap();
+    h.set_size(egui::vec2(1536.0, 960.0));
+    for (dark, name) in [(false, "clair"), (true, "sombre")] {
+        h.state_mut().execute(if dark { "ui.theme.dark" } else { "ui.theme.light" }, json!({})).unwrap();
+        shot(&mut h, &format!("restore-03-script-{name}.png"));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

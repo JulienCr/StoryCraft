@@ -1107,5 +1107,11 @@
   "{n} changes": "Изменений: {n}",
   "{n} unchanged scene": "Сцен без изменений: {n}",
   "{n} unchanged scenes": "Сцен без изменений: {n}",
-  "Versions are kept by an enriched project: File › Create Enriched Project…": "Версии хранит расширенный проект: Файл › Создать расширенный проект…"
+  "Versions are kept by an enriched project: File › Create Enriched Project…": "Версии хранит расширенный проект: Файл › Создать расширенный проект…",
+  "Restore this version": "Восстановить эту версию",
+  "Restore this version?": "Восстановить эту версию?",
+  "Only the text is restored; notes, scene sheets and the bible do not change.": "Восстанавливается только текст; заметки, карточки сцен и библия не меняются.",
+  "The current draft is kept first as a version (Before restore), and Ctrl+Z undoes the restore.": "Сначала текущий черновик сохраняется как версия («До восстановления»); Ctrl+Z отменяет восстановление.",
+  "Version of {date} restored. Ctrl+Z to undo.": "Версия от {date} восстановлена. Ctrl+Z — отменить.",
+  "Restore {name}": "Восстановить: {name}"
 }

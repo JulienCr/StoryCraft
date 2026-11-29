@@ -1277,6 +1277,7 @@ impl ScriptApp {
         collab_ui::window(self, &ctx);
         speech::windows(self, &ctx);
         drafts::dialogs(self, &ctx);
+        versions_ui::dialogs(self, &ctx);
         ai_ui::dialogs(self, &ctx);
     }
 }
