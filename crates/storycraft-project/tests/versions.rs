@@ -198,9 +198,19 @@ fn a_version_row_cannot_be_deleted_or_re_pointed() {
         "taken_at_ms = 0",
         "origin_json = '{}'",
         "version_id = 99",
+        "rowid = 99",
+        "_rowid_ = 99",
+        "oid = 99",
     ] {
         assert!(refused(&format!("UPDATE script_versions SET {column} WHERE version_id = ?1")).contains("keeps its text identity"), "{column}");
     }
+    // A rowid alias is the primary key: OR REPLACE on it would delete the other row past the DELETE trigger.
+    let other = p.record_version(DOC, &old_text(), &manual(Some("second"), Some(1))).unwrap();
+    assert_ne!(other.version_id, m.version_id);
+    let before = rows();
+    let sql = format!("UPDATE OR REPLACE script_versions SET rowid = {} WHERE version_id = ?1", m.version_id);
+    assert!(conn.execute(&sql, [other.version_id]).unwrap_err().to_string().contains("keeps its text identity"));
+    assert_eq!(rows(), before);
     // The same value is refused too: a trigger on the column cannot tell, and that is the safe side.
     assert!(refused("UPDATE script_versions SET text_sha256 = text_sha256 WHERE version_id = ?1").contains("keeps its text identity"));
     conn.execute("UPDATE script_versions SET label = 'renamed', pinned = 0, text_kept = 0 WHERE version_id = ?1", [m.version_id]).unwrap();

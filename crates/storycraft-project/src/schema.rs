@@ -168,7 +168,7 @@ const V3: &[&str] = &[
      BEGIN SELECT RAISE(IGNORE); END",
     // Only the label, the pin and `text_kept` may change; no version row can be deleted (retention is decision H2).
     "CREATE TRIGGER script_versions_identity_is_frozen
-     BEFORE UPDATE OF version_id, doc_id, revision, kind, text_sha256, text_size, codec, taken_at_ms, origin_json ON script_versions
+     BEFORE UPDATE OF rowid, _rowid_, oid, version_id, doc_id, revision, kind, text_sha256, text_size, codec, taken_at_ms, origin_json ON script_versions
      BEGIN SELECT RAISE(ABORT, 'a script version keeps its text identity'); END",
     "CREATE TRIGGER script_versions_never_deleted BEFORE DELETE ON script_versions
      BEGIN SELECT RAISE(ABORT, 'a script version row is never deleted'); END",
