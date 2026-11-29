@@ -769,7 +769,6 @@ fn scenes_tab(app: &mut ScriptApp, ui: &mut Ui, l: &scriptcraft_layout::Layout) 
     let scenes = app.session.script.scenes();
     if scenes.is_empty() {
         ui.label(RichText::new(lang.text("No scenes yet. Start a paragraph with INT. or EXT.")).color(t.text_soft));
-        return;
     }
     let cur = crate::focus::current_scene(app).map(|c| c.index);
     let query = crate::fuzzy::fold(app.nav_search.trim());
@@ -784,7 +783,7 @@ fn scenes_tab(app: &mut ScriptApp, ui: &mut Ui, l: &scriptcraft_layout::Layout) 
         let (tags, cast) = (sc.tags.join(" "), cues.get(n).map(|c| c.join(" ")).unwrap_or_default());
         scene_matches(&query, &[&number, &sc.heading, &sc.summary, &tags, &cast])
     });
-    if rows.is_empty() {
+    if rows.is_empty() && !scenes.is_empty() {
         ui.label(RichText::new(lang.text("No scene matches this search.")).color(t.text_soft));
     }
     let drag: Option<NavDrag> = ui.ctx().data(|d| d.get_temp(nav_drag_id())).filter(|_| !searching);
