@@ -89,6 +89,6 @@ fn convert_onto_a_foreign_final_draft_file_asks_first_and_keeps_the_original() {
         .flatten()
         .flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten().map(|f| std::fs::read(f.path()).unwrap()).collect::<Vec<_>>())
         .collect();
-    assert!(kept.iter().any(|b| *b == original), "the original is kept byte for byte");
+    assert!(kept.contains(&original), "the original is kept byte for byte");
     let _ = std::fs::remove_dir_all(&dir);
 }
