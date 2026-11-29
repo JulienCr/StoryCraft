@@ -139,7 +139,7 @@ mod native {
 
     /// The status of the scene whose heading is paragraph `para`, as stored, for the cards.
     pub fn status_of(app: &ScriptApp, para: usize) -> Option<String> {
-        app.scene_sheet.sheets.get(&scene_of(app, para)?)?.status.clone()
+        app.scene_sheet.sheets.get(&scene_of(app, para)?)?.status_text()
     }
 
     /// The names of the characters the author added by hand to the scene at paragraph `para`.
@@ -273,7 +273,8 @@ mod native {
     fn status_field(app: &mut ScriptApp, ui: &mut Ui, scene: &str, sheet: &SceneSheet) {
         let lang = app.prefs.appearance.language;
         crate::shell::section(ui, lang.text("Status"));
-        let stored = sheet.status.as_deref();
+        let status = sheet.status_text();
+        let stored = status.as_deref();
         let shown = stored.map_or_else(|| lang.text("No status").to_string(), |id| crate::cards::status_label(lang, id));
         let mut chosen: Option<Option<&str>> = None;
         egui::ComboBox::from_id_salt(("scene-status", scene)).selected_text(shown).show_ui(ui, |ui| {

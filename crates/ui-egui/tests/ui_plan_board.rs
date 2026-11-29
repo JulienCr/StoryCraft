@@ -687,9 +687,6 @@ fn a_chip_stays_whole_when_the_row_is_full() {
         one_line(&h, &format!("Open the sheet of {name}"), 30.0);
     }
     // A speaker the bible has no sheet for is plain text, which must not wrap inside its name either.
-    for n in h.query_all_by_label_contains("HAMBELLAN") {
-        eprintln!("DBG {:?} {:?}", n.accesskit_node().label(), n.rect());
-    }
     one_line(&h, "LE GRAND CHAMBELLAN DE FRANCE", 20.0);
     let _ = std::fs::remove_dir_all(&dir);
 }

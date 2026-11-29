@@ -31,9 +31,10 @@ const SCENE_STATUSES: [&str; 4] = ["idea", "in_progress", "written", "to_rewrite
 /// The row of one scene. Empty fields are not stored, and a sheet with nothing in it has no row.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SceneSheet {
-    /// One of [`SCENE_STATUSES`], or a value a later version wrote: kept as it is.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub status: Option<String>,
+    /// One of [`SCENE_STATUSES`] as a string, or whatever a later version wrote, of any JSON type:
+    /// kept as it is, so the row stays readable.
+    #[serde(default, deserialize_with = "keep_value", skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub objective: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -53,7 +54,20 @@ pub struct SceneSheet {
     pub extra: Map<String, Value>,
 }
 
+fn keep_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
+}
+
 impl SceneSheet {
+    /// The status as text: the string stored, or the JSON of any other value; `None` when there is none.
+    pub fn status_text(&self) -> Option<String> {
+        match self.status.as_ref()? {
+            Value::Null => None,
+            Value::String(s) => Some(s.clone()),
+            other => Some(other.to_string()),
+        }
+    }
+
     /// The sheet a stored row holds, `None` when the row is not one.
     pub fn from_row(row: &Value) -> Option<SceneSheet> {
         serde_json::from_value(row.clone()).ok()
@@ -146,7 +160,7 @@ pub(crate) fn set_sheet(s: &mut Session, v: &Value) -> CmdResult {
     };
     let mut next = current.clone();
     if let Some(status) = status_param(v)? {
-        next.status = status;
+        next.status = status.map(Value::String);
     }
     if let Some(t) = text_param(v, "objective")? {
         next.objective = t;
@@ -419,27 +433,39 @@ mod tests {
         assert_eq!(stored(&s, &id)["status"], "to_rewrite");
     }
 
-    /// A later version may know more statuses: this one must carry the value through any other edit, a save and a reopen.
+    /// A later version may know more statuses, or store them another way: whatever JSON is there must stay
+    /// readable and editable, and come back from any other edit, a save and a reopen as it was.
     #[test]
     fn a_status_this_version_does_not_know_survives_an_edit_a_save_and_a_reopen() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut s, root) = project(dir.path());
-        let id = scene_id(&s, 1);
-        let row = json!({"status": "archived", "objective": "Find the birds", "next_version_key": [1, 2]});
-        run(&mut s, "project.applyPatches", json!({"patches": [{"table": T_SCENE_SHEET, "id": id, "expect": null, "value": row}]}));
-        assert_eq!(stored(&s, &id)["status"], "archived");
+        for (k, unknown) in [json!("archived"), json!(3), json!({"x": 1}), json!([true]), json!(null)].into_iter().enumerate() {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut s, root) = project(dir.path());
+            let id = scene_id(&s, 1);
+            let row = json!({"status": unknown, "objective": "Find the birds", "next_version_key": [1, 2]});
+            run(&mut s, "project.applyPatches", json!({"patches": [{"table": T_SCENE_SHEET, "id": id, "expect": null, "value": row}]}));
+            let read = s.scene_sheets().unwrap().unwrap();
+            assert_eq!(read.get(&id).map(|sh| sh.objective.as_str()), Some("Find the birds"), "case {k}: the row is still read");
+            assert_eq!(stored(&s, &id)["status"], unknown, "case {k}");
 
-        set(&mut s, &id, json!({"conflict": "Rain"}));
-        let after = stored(&s, &id);
-        assert_eq!((after["status"].as_str(), after["next_version_key"].clone()), (Some("archived"), json!([1, 2])), "{after}");
-        run(&mut s, "file.save", json!({}));
-        run(&mut s, "project.close", json!({}));
+            set(&mut s, &id, json!({"conflict": "Rain"}));
+            let after = stored(&s, &id);
+            assert_eq!((after["status"].clone(), after["next_version_key"].clone()), (unknown.clone(), json!([1, 2])), "case {k}: {after}");
+            run(&mut s, "file.save", json!({}));
+            run(&mut s, "project.close", json!({}));
 
-        let mut again = new_session(dir.path());
-        run(&mut again, "file.open", json!({"path": root.to_str().unwrap()}));
-        let back = stored(&again, &scene_id(&again, 1));
-        assert_eq!((back["status"].as_str(), back["conflict"].as_str()), (Some("archived"), Some("Rain")), "{back}");
-        assert_eq!(back["next_version_key"], json!([1, 2]));
+            let mut again = new_session(dir.path());
+            run(&mut again, "file.open", json!({"path": root.to_str().unwrap()}));
+            let second = scene_id(&again, 1);
+            let back = stored(&again, &second);
+            assert_eq!((back["status"].clone(), back["conflict"].as_str()), (unknown.clone(), Some("Rain")), "case {k}: {back}");
+            assert_eq!(back["next_version_key"], json!([1, 2]));
+
+            // A command may only write a known status, and replaces the unknown one.
+            let refused = again.run("scene.setSheet", &json!({"scene": second, "status": unknown})).is_err();
+            assert_eq!(refused, !unknown.is_null(), "case {k}");
+            set(&mut again, &second, json!({"status": "written"}));
+            assert_eq!(stored(&again, &second)["status"], "written", "case {k}");
+        }
     }
 
     #[test]
