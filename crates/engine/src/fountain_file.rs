@@ -801,7 +801,12 @@ pub(crate) fn export(s: &mut Session, target: PathBuf, v: &Value) -> CmdResult {
     let (bytes, report) = export_fountain_with(&s.script, options);
     let over_source = s.has_source_for(&target);
     let store = pristine_store(s, &target);
-    let kept_original = over_source.then(|| store.original_path(&target));
+    // `keep` never replaces an existing copy, so it only holds the current source when it matches.
+    let kept_original = over_source.then(|| store.original_path(&target)).filter(|copy| match (std::fs::read(copy), &s.source) {
+        (Ok(held), Some(src)) => held == src.doc.original_bytes(),
+        (Err(_), _) => true,
+        _ => false,
+    });
     let conversion = crate::conversion::fountain(s, &report, kept_original.as_deref());
     let mut out = json!({
         "path": target.display().to_string(), "format": "Fountain",

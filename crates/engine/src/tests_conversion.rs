@@ -131,6 +131,26 @@ fn a_fountain_export_over_its_source_says_where_the_original_is_kept() {
     assert!(std::fs::read_to_string(kept).unwrap().contains("A boneyard before the first scene"));
 }
 
+#[test]
+fn a_stale_kept_copy_is_not_promised_as_the_recovery_place() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = opened(d.path(), SOURCE);
+    let source = d.path().join("source.fountain");
+    run(&mut s, "file.exportFountain", json!({"path": source.to_str().unwrap()}));
+    std::fs::write(
+        &source,
+        format!(
+            "{SOURCE}
+/* added later */
+"
+        ),
+    )
+    .unwrap();
+    run(&mut s, "file.open", json!({"path": source.to_str().unwrap()}));
+    let dry = run(&mut s, "file.exportFountain", json!({"path": source.to_str().unwrap(), "dryRun": true}));
+    assert_ne!(item(&dry["report"], "boneyardsDropped").unwrap()["recoverable"], "pristineCopy");
+}
+
 fn production_script() -> Session {
     let mut s = Session::new(
         Script::from_paras(vec![
