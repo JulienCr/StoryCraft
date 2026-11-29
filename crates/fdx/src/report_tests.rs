@@ -109,20 +109,6 @@ fn the_census_counts_every_element_the_file_holds() {
 const READ_NAMES: &[&str] = &["Paragraph", "Text", "Content", "ScriptNote"];
 
 #[test]
-fn parse_is_the_same_read_with_the_report_dropped() {
-    for xml in [
-        HOSTILE.to_string(),
-        write(&rich()),
-        write(&theatre()),
-        "<FinalDraft><Content><Paragraph><Text>x</Text></Paragraph></Content></FinalDraft>".into(),
-    ] {
-        assert_eq!(parse(&xml), parse_noted(&xml).map(|(s, _)| s));
-    }
-    assert_eq!(parse("<Other/>"), Err(FdxError::NotFdx("Other".into())));
-    assert!(matches!(parse("<FinalDraft><Content></FinalDraft>"), Err(FdxError::Xml(_))));
-}
-
-#[test]
 fn the_hostile_fixture_reads_as_it_did_before_the_report() {
     let s = parse(HOSTILE).unwrap();
     let got: Vec<String> = s.paras.iter().map(|p| format!("{:?}|{}|{}|{}", p.element, p.text, p.spans.len(), p.notes.len())).collect();
@@ -170,4 +156,56 @@ fn an_entity_other_than_xmls_own_reads_as_nothing_and_is_counted() {
     assert_eq!(s.paras[0].text, "a&bcA", "declared entities are never expanded");
     assert_eq!(r.entities_dropped, 2);
     assert!(!r.is_clean());
+}
+
+#[test]
+fn parse_refuses_what_it_refused() {
+    assert_eq!(parse("<Other/>"), Err(FdxError::NotFdx("Other".into())));
+    assert!(matches!(parse("<FinalDraft><Content></FinalDraft>"), Err(FdxError::Xml(_))));
+}
+
+/// The notes of `parse(xml)`, one list per paragraph, with the paragraph's text.
+fn notes_of(xml: &str) -> Vec<(String, Vec<String>)> {
+    let s = parse(xml).unwrap();
+    s.paras.iter().map(|p| (p.text.clone(), p.notes.iter().map(|n| n.text.clone()).collect())).collect()
+}
+
+/// Expected values recorded by running `parse` of 3a7e332, before `parse_noted` existed.
+#[test]
+fn a_note_inside_another_notes_paragraph_reads_as_it_did_before_the_report() {
+    let outer_first = "<FinalDraft><Content><Paragraph Type=\"Action\"><Text>Hello</Text><ScriptNote ID=\"1\"><Paragraph><Text>outer</Text><ScriptNote ID=\"2\"><Paragraph><Text>inner</Text></Paragraph></ScriptNote></Paragraph></ScriptNote></Paragraph></Content></FinalDraft>";
+    let inner_first = "<FinalDraft><Content><Paragraph Type=\"Action\"><Text>Hello</Text><ScriptNote ID=\"1\"><Paragraph><ScriptNote ID=\"2\"><Paragraph><Text>inner</Text></Paragraph></ScriptNote><Text>outer</Text></Paragraph></ScriptNote></Paragraph></Content></FinalDraft>";
+    for xml in [outer_first, inner_first] {
+        assert_eq!(notes_of(xml), [("Hello".to_string(), vec!["inner\nouter".to_string()])], "{xml}");
+        let (_, r) = parse_noted(xml).unwrap();
+        assert_eq!(r.unanchored_total, 0, "the text went into the note: nothing was dropped");
+    }
+}
+
+#[test]
+fn a_note_in_a_summary_or_a_title_page_is_dropped_as_before_and_now_reported() {
+    let summary = "<FinalDraft><Content><Paragraph Type=\"Scene Heading\"><SceneProperties><Summary><Paragraph><ScriptNote><Paragraph><Text>lost</Text></Paragraph></ScriptNote><Text>sum</Text></Paragraph></Summary></SceneProperties><Text>INT. A</Text></Paragraph></Content></FinalDraft>";
+    let title = "<FinalDraft><Content><Paragraph Type=\"Action\"><Text>a</Text></Paragraph></Content><TitlePage><Content><Paragraph><ScriptNote><Paragraph><Text>tn</Text></Paragraph></ScriptNote><Text>T</Text></Paragraph></Content></TitlePage></FinalDraft>";
+    assert_eq!(notes_of(summary), [("INT. A".to_string(), vec![])]);
+    assert_eq!(notes_of(title), [("a".to_string(), vec![])]);
+    assert_eq!(parse_noted(summary).unwrap().1.unanchored_notes, ["lost"]);
+    assert_eq!(parse_noted(title).unwrap().1.unanchored_notes, ["tn"]);
+}
+
+#[test]
+fn text_past_the_paragraph_limit_is_cut_and_counted() {
+    let big = "x".repeat(100 * 1024);
+    let one_run = format!("<FinalDraft><Content><Paragraph Type=\"Action\"><Text>{big}</Text></Paragraph></Content></FinalDraft>");
+    let (s, r) = parse_noted(&one_run).unwrap();
+    assert_eq!((s.paras[0].text.len(), r.text_too_long), (0, 1), "a run past the limit is dropped whole");
+    assert!(!r.is_clean());
+    // Runs that fit are kept, the one that does not is cut, and the paragraph counts once.
+    let runs = format!(
+        "<FinalDraft><Content><Paragraph Type=\"Action\"><Text>a</Text><Text>{big}</Text><Text>{big}</Text><Text>b</Text></Paragraph></Content></FinalDraft>"
+    );
+    let (s, r) = parse_noted(&runs).unwrap();
+    assert_eq!((s.paras[0].text.as_str(), r.text_too_long), ("ab", 1));
+    let fits =
+        format!("<FinalDraft><Content><Paragraph Type=\"Action\"><Text>{}</Text></Paragraph></Content></FinalDraft>", "x".repeat(MAX_PARA_BYTES));
+    assert_eq!(parse_noted(&fits).unwrap().1.text_too_long, 0, "exactly the limit fits");
 }

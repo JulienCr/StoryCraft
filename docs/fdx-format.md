@@ -101,9 +101,10 @@ Draft's own form.
 
 Opening or importing a file returns `report` (the conversion report, `direction: import`) with one
 item per thing the file held that the script does not: `Lost` (absent), `Approximated` (read as
-something else), `Info` (a fact). The first save over a file with a `Lost` or `Approximated` item
-asks first (`Pending::ImportLoss`, `allowLossy`) and keeps the original, byte for byte, in the
-pristine store. A file ScriptCraft wrote reports nothing.
+something else), `Info` (a fact). The first write over a file with any item, `Info` included (a file
+holding only `SmartType` or `Macros` is foreign too), asks first (`Pending::ImportLoss`, `allowLossy`)
+and keeps the original, byte for byte, in the pristine store. That covers Save, Save As and the FDX
+export. A file ScriptCraft wrote reports nothing.
 
 | In the file | What the read does | Report item |
 |---|---|---|
@@ -116,6 +117,7 @@ pristine store. A file ScriptCraft wrote reports nothing.
 | `<Watermark>`, `<DeletedTextLocation>` | Dropped | `fdxWatermarkDropped`, `fdxDeletedTextDropped` |
 | Any other element the parser does not read | Dropped | `fdxElementsIgnored`, with each name and count |
 | `SmartType`, `Macros`, `SplitState`, `TagData` | Not read | `fdxSettingsIgnored` (`Info`) |
+| A paragraph of more than 64 KiB | The text past the limit is cut | `fdxTextTooLong` |
 | Nesting deeper than 256 levels | Not followed | `fdxNestingIgnored` |
 | `&name;` other than XML's five and character references | Read as nothing, never expanded | `fdxEntitiesDropped` |
 | Bytes that are not UTF-8 | Read as Latin-1 | `fdxEncodingGuessed` |

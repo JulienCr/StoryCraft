@@ -201,19 +201,22 @@ impl ConversionReport {
         self.items.iter().filter(|i| matches!(i.severity, Severity::Lost | Severity::Approximated)).map(|i| i.count).sum()
     }
 
-    /// The sentence of each `Lost` and `Approximated` item.
+    /// The sentence of each item, `Lost` first, then `Approximated`, `Extension` and `Info`.
     pub fn loss_texts(&self) -> Vec<String> {
-        self.items.iter().filter(|i| matches!(i.severity, Severity::Lost | Severity::Approximated)).map(|i| i.text.clone()).collect()
+        [Severity::Lost, Severity::Approximated, Severity::Extension, Severity::Info]
+            .into_iter()
+            .flat_map(|sev| self.of(sev))
+            .map(|i| i.text.clone())
+            .collect()
     }
 
-    /// The `Lost` and `Approximated` items in a few words, for a message.
+    /// The items in a few words, for a message: the first four, `; ` apart, and how many more.
     pub fn loss_summary(&self) -> String {
-        let mut parts: Vec<&str> =
-            self.items.iter().filter(|i| matches!(i.severity, Severity::Lost | Severity::Approximated)).map(|i| i.text.as_str()).collect();
+        let mut parts = self.loss_texts();
         let more = parts.len().saturating_sub(4);
         parts.truncate(4);
-        let tail = if more > 0 { format!(", and {more} more") } else { String::new() };
-        format!("{}{tail}", parts.join(", "))
+        let tail = if more > 0 { format!("; and {more} more") } else { String::new() };
+        format!("{}{tail}", parts.join("; "))
     }
 
     /// The items of one severity.

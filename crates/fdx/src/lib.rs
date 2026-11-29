@@ -142,6 +142,17 @@ struct Open {
     field: Option<String>,
     /// A header or footer line's tab stop types, in order.
     tabs: Vec<String>,
+    /// Text past `MAX_PARA_BYTES` was dropped (counted once per paragraph).
+    cut: bool,
+}
+
+impl Open {
+    fn cut_once(&mut self, report: &mut Report) {
+        if !self.cut {
+            self.cut = true;
+            report.text_too_long += 1;
+        }
+    }
 }
 
 /// Parse an FDX document.
@@ -284,6 +295,7 @@ pub fn parse_noted(src: &str) -> Result<(Script, Report), FdxError> {
                             caps: false,
                             field: attr("ScriptCraftField"),
                             tabs: Vec::new(),
+                            cut: false,
                         };
                         if empty {
                             if let Kind::HeaderFooter(footer) = o.kind {
@@ -356,7 +368,7 @@ pub fn parse_noted(src: &str) -> Result<(Script, Report), FdxError> {
                         if let Some(o) = open.last_mut().filter(|o| matches!(o.kind, Kind::HeaderFooter(_)))
                             && let Some(f) = attr("Type").and_then(|t| page::dynamic_label(&t))
                         {
-                            push_text(o, &f);
+                            push_text(o, &f, &mut report);
                         }
                     }
                     "Revisions" if !in_title => {
@@ -522,12 +534,12 @@ pub fn parse_noted(src: &str) -> Result<(Script, Report), FdxError> {
             }
             Event::Text(t) => {
                 if let Some(o) = open.last_mut().filter(|o| o.in_text) {
-                    push_text(o, &t.decode().map_err(|e| FdxError::Xml(e.to_string()))?);
+                    push_text(o, &t.decode().map_err(|e| FdxError::Xml(e.to_string()))?, &mut report);
                 }
             }
             Event::CData(t) => {
                 if let Some(o) = open.last_mut().filter(|o| o.in_text) {
-                    push_text(o, &t.decode().map_err(|e| FdxError::Xml(e.to_string()))?);
+                    push_text(o, &t.decode().map_err(|e| FdxError::Xml(e.to_string()))?, &mut report);
                 }
             }
             Event::GeneralRef(g) => {
@@ -544,7 +556,7 @@ pub fn parse_noted(src: &str) -> Result<(Script, Report), FdxError> {
                         },
                     };
                     match c {
-                        Some(c) => push_text(o, &c),
+                        Some(c) => push_text(o, &c, &mut report),
                         None => report.entities_dropped += 1,
                     }
                 }
@@ -599,7 +611,7 @@ pub fn parse_noted(src: &str) -> Result<(Script, Report), FdxError> {
     Ok((s, report))
 }
 
-fn push_text(o: &mut Open, s: &str) {
+fn push_text(o: &mut Open, s: &str, report: &mut Report) {
     let upper;
     let s = if o.caps && o.kind == Kind::Title {
         upper = s.to_uppercase();
@@ -613,10 +625,13 @@ fn push_text(o: &mut Open, s: &str) {
                 Some((t, st)) if *st == o.style => t.push_str(s),
                 _ => runs.push((s.to_string(), o.style)),
             }
+        } else {
+            o.cut_once(report);
         }
         return;
     }
     if o.text.len() + s.len() > MAX_PARA_BYTES {
+        o.cut_once(report);
         return;
     }
     let at = o.text.len();
@@ -702,13 +717,14 @@ fn finish(o: Open, open: &mut [Open], paras: &mut Vec<Para>, title_read: &mut ti
             let runs = if o.runs.is_empty() { vec![(o.text, Style::PLAIN)] } else { o.runs };
             title_read.add(&o.align, &runs, o.field);
         }
-        Kind::Note if report.in_unanchored() => report.unanchored_line(&o.text),
         Kind::Note => {
             if let Some(n) = open.iter_mut().rev().find(|p| p.kind == Kind::Body).and_then(|p| p.note.as_mut()) {
                 if !n.text.is_empty() {
                     n.text.push('\n');
                 }
                 n.text.push_str(o.text.trim());
+            } else {
+                report.unanchored_line(&o.text);
             }
         }
         Kind::HeaderFooter(_) | Kind::Beat | Kind::Skip => {}

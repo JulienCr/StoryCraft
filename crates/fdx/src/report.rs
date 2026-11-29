@@ -100,6 +100,8 @@ pub struct Report {
     pub unanchored_total: usize,
     /// The text of the first of them, cut to [`MAX_TEXT`] characters.
     pub unanchored_notes: Vec<String>,
+    /// Paragraphs (or runs of an alternate) whose text passed the size limit and was cut.
+    pub text_too_long: usize,
     /// Elements nested deeper than the parser follows (they are ignored).
     pub too_deep: usize,
     /// References in text to entities other than the five of XML and character references
@@ -112,6 +114,8 @@ pub struct Report {
     /// Names neither read nor settings: their content is not kept.
     pub skipped: BTreeMap<String, usize>,
     open_note: Option<String>,
+    /// Script notes opened and not yet closed outside any paragraph's note (they nest).
+    open_depth: usize,
 }
 
 /// `name` cut to a short, single-line excerpt.
@@ -135,6 +139,7 @@ impl Report {
             && self.revision_marks_dropped == 0
             && self.unanchored_total == 0
             && self.too_deep == 0
+            && self.text_too_long == 0
             && self.entities_dropped == 0
             && self.skipped.is_empty()
     }
@@ -180,12 +185,10 @@ impl Report {
 
     /// A script note outside any paragraph opens.
     pub(crate) fn begin_unanchored(&mut self) {
-        self.open_note = Some(String::new());
-    }
-
-    /// Whether the note being read is an unanchored one.
-    pub(crate) fn in_unanchored(&self) -> bool {
-        self.open_note.is_some()
+        if self.open_note.is_none() {
+            self.open_note = Some(String::new());
+        }
+        self.open_depth += 1;
     }
 
     /// A line of the unanchored note being read.
@@ -202,6 +205,10 @@ impl Report {
 
     /// The unanchored note ends: a note with text is counted and its first words kept.
     pub(crate) fn end_unanchored(&mut self) {
+        self.open_depth = self.open_depth.saturating_sub(1);
+        if self.open_depth > 0 {
+            return;
+        }
         let Some(text) = self.open_note.take() else { return };
         if text.trim().is_empty() {
             return;

@@ -22,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("file.save", "Save", "File", save).key("Mod+S").params(r#"{"path": string (optional once saved), "allowLossy": bool, "allowNative": bool, "convertTo": "utf-8", "overwriteExternal": bool} (a .fountain save never loses data unless told to)"#).pure(),
         CommandSpec::new("file.saveAs", "Save As", "File", save_as).key("Mod+Shift+S").params(r#"{"path": ".fountain|.fdx", "allowLossy": bool, "allowNative": bool, "convertTo": "utf-8"}"#).pure(),
         CommandSpec::new("file.exportPdf", "Export PDF", "File › Export", export_pdf).params(r#"{"path": ".pdf", "dryRun": bool} → {"report"}"#).pure(),
-        CommandSpec::new("file.exportFdx", "Export Final Draft (FDX)", "File › Export", export_fdx).params(r#"{"path": ".fdx", "dryRun": bool} → {"report"}"#).pure(),
+        CommandSpec::new("file.exportFdx", "Export Final Draft (FDX)", "File › Export", export_fdx).params(r#"{"path": ".fdx", "dryRun": bool, "allowLossy": bool (to overwrite a Final Draft file that holds what ScriptCraft does not keep; it is kept first)} → {"report"}"#).pure(),
         CommandSpec::new("file.exportFountain", "Export Fountain", "File › Export", export_fountain).params(r#"{"path": ".fountain", "includeBoard": bool, "dryRun": bool} → {"report"}"#).pure(),
         CommandSpec::new("file.load", "Open from Data", "File", load)
             .params(r#"{"name": "draft.fdx|draft.fountain|draft.docx|draft.celtx|draft.pdf", "text": string} or {"name", "data": base64} (no file system: the browser, agents)"#)
@@ -166,15 +166,30 @@ fn export(s: &mut Session, v: &Value, want: Format) -> CmdResult {
     }
     let (bytes, report) = encode_export(s, want)?;
     let mut out = json!({"path": path.display().to_string(), "format": want.name(), "report": report.json()});
+    let fdx = want == Format::Fdx;
     if p::bool(v, "dryRun").unwrap_or(false) {
         out["dryRun"] = json!(true);
         out["bytes"] = json!(bytes.len());
         out["willKeep"] = json!([]);
         out["willOverwrite"] = json!(path.exists());
+        if fdx {
+            let target = overwrite::Target::of(&path, &bytes);
+            out["willKeep"] = json!(fountain_file::paths_json(&target.will_keep(s, &path)));
+            out["requiresAllowLossy"] = json!(target.needs_consent());
+        }
         return Ok(out);
     }
-    io::write_bytes(&path, &bytes).map_err(CmdError::Failed)?;
-    s.status = format!("Saved {} ({})", path.display(), want.name());
+    let mut kept = Vec::new();
+    if fdx {
+        kept = overwrite::write_fdx(s, &path, &bytes, p::bool(v, "allowLossy").unwrap_or(false))?;
+    } else {
+        io::write_bytes(&path, &bytes).map_err(CmdError::Failed)?;
+    }
+    s.status = format!("Saved {} ({})", path.display(), want.name()) + &fountain_file::kept_suffix(&kept);
+    if !kept.is_empty() {
+        out["kept"] = json!(fountain_file::paths_json(&kept));
+        out["pristine"] = json!(kept.first().map(|k| k.display().to_string()));
+    }
     Ok(out)
 }
 

@@ -140,7 +140,7 @@ impl Pending {
                 }
             ),
             Pending::ImportLoss { path, report, pristine } => format!(
-                "not saved: {} holds {} that a ScriptCraft save does not keep. Pass `allowLossy`: true to write it anyway; the original is kept first in {}",
+                "not saved: {} holds data that a ScriptCraft file does not keep: {}. Pass `allowLossy`: true to write it anyway; the original is kept first in {}",
                 path.display(),
                 report.loss_summary(),
                 pristine.display()

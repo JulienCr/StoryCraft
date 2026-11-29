@@ -100,6 +100,13 @@ pub(crate) fn fdx(r: &Report) -> ConversionReport {
         "in the text read as nothing: ScriptCraft never expands declared entities",
         there(),
     ));
+    out.add(Item::lost(
+        "fdxTextTooLong",
+        r.text_too_long,
+        ("paragraph", "paragraphs"),
+        "longer than 64 KiB: the text past the limit is not kept",
+        there(),
+    ));
     out.add(Item::lost("fdxNestingIgnored", r.too_deep, ("element", "elements"), "nested deeper than ScriptCraft follows, not read", there()));
     out
 }

@@ -340,7 +340,7 @@ fn assemble(mut pages: Vec<Page>, lh: f32, cast_pages: usize) -> Imported {
     let context = context_elements(&pages, first_body, base, right, lh, dialogue_gap, theatre.is_some());
     match (theatre, &context) {
         (Some(layout), _) => {
-            let text = format!("read as a {} theatre layout: speakers told by their look", layout.id());
+            let text = format!("read with the {} theatre layout: speakers told by their look", layout.id());
             items.push(Note::new("pdfTheatreLayout", Level::Info, 1, text).with_detail(vec![layout.id().to_string()]));
         }
         (None, Some(_)) => {

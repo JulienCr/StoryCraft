@@ -247,9 +247,15 @@ fn pending(s: &Session) -> &crate::fountain_file::Pending {
 
 #[test]
 fn saving_a_final_draft_file_in_place_asks_first_and_keeps_the_original() {
+    for name in ["script.fdx", "SCRIPT.FDX"] {
+        guard_flow(name);
+    }
+}
+
+fn guard_flow(name: &str) {
     use crate::fountain_file::Pending;
     let d = Dir::new("guard");
-    let path = d.0.join("script.fdx");
+    let path = d.0.join(name);
     std::fs::write(&path, HOSTILE_FD).unwrap();
     let mut s = d.session();
     let opened = s.run("file.open", &json!({"path": path.display().to_string()})).unwrap();
@@ -400,4 +406,125 @@ fn pdf_imports_return_typed_items_and_the_plain_sentences() {
     let v = u.run("file.load", &json!({"name": "play.pdf", "data": pdf["data"]})).unwrap();
     let layout = item(&v["report"], "pdfTheatreLayout").expect("the layout is named");
     assert_eq!(layout["detail"][0], "stacked");
+}
+
+// ---- Internal review, round 1 ----
+
+fn export_fdx(s: &mut Session, path: &std::path::Path, extra: serde_json::Value) -> Result<serde_json::Value, crate::CmdError> {
+    let mut v = json!({"path": path.display().to_string()});
+    if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+        o.extend(e.clone());
+    }
+    s.run("file.exportFdx", &v)
+}
+
+#[test]
+fn exporting_fdx_over_a_foreign_file_asks_first_and_keeps_the_original() {
+    use crate::fountain_file::Pending;
+    let d = Dir::new("export");
+    let path = d.0.join("h.fdx");
+    std::fs::write(&path, HOSTILE_FD).unwrap();
+
+    // The session that opened the file.
+    let mut s = d.session();
+    s.run("file.open", &json!({"path": path.display().to_string()})).unwrap();
+    let e = export_fdx(&mut s, &path, json!({})).unwrap_err().to_string();
+    assert!(e.contains("allowLossy"), "{e}");
+    assert!(matches!(pending(&s), Pending::ImportLoss { .. }));
+    assert_eq!(std::fs::read(&path).unwrap(), HOSTILE_FD.as_bytes());
+
+    // The dry run says so, names the copy, and writes nothing.
+    let dry = export_fdx(&mut s, &path, json!({"dryRun": true})).unwrap();
+    assert_eq!(dry["requiresAllowLossy"], true, "{dry}");
+    let promised = dry["willKeep"][0].as_str().expect("the copy is named").to_string();
+    assert_eq!(std::fs::read(&path).unwrap(), HOSTILE_FD.as_bytes());
+    assert!(!std::path::Path::new(&promised).exists());
+
+    // With consent: the copy is where the dry run said, byte for byte.
+    let done = export_fdx(&mut s, &path, json!({"allowLossy": true})).unwrap();
+    assert_eq!(done["pristine"].as_str(), Some(promised.as_str()));
+    assert_eq!(std::fs::read(&promised).unwrap(), HOSTILE_FD.as_bytes());
+    assert_ne!(std::fs::read(&path).unwrap(), HOSTILE_FD.as_bytes());
+
+    // Over the file ScriptCraft just wrote: no question, no copy asked for.
+    let again = export_fdx(&mut s, &path, json!({"dryRun": true})).unwrap();
+    assert_eq!((again["requiresAllowLossy"].clone(), again["willKeep"].clone()), (json!(false), json!([])), "{again}");
+    export_fdx(&mut s, &path, json!({})).unwrap();
+
+    // A second session that never opened the file is stopped the same way.
+    let other = d.0.join("other.fdx");
+    std::fs::write(&other, HOSTILE_FD).unwrap();
+    let mut t = d.session();
+    t.replace_script(crate::sample::script());
+    assert!(export_fdx(&mut t, &other, json!({})).is_err());
+    assert_eq!(std::fs::read(&other).unwrap(), HOSTILE_FD.as_bytes());
+}
+
+#[test]
+fn a_file_with_only_final_draft_settings_blocks_is_foreign_too() {
+    use crate::fountain_file::Pending;
+    let d = Dir::new("settings");
+    let mut own = d.session();
+    own.replace_script(crate::sample::script());
+    let clean = String::from_utf8(io::encode(&own.script, Format::Fdx).unwrap()).unwrap();
+    let with_settings = clean.replace("</FinalDraft>", "<SmartType><Characters/></SmartType><Macros/>\n</FinalDraft>");
+    assert_ne!(clean, with_settings);
+    let path = d.0.join("fd.fdx");
+    std::fs::write(&path, &with_settings).unwrap();
+
+    let mut s = d.session();
+    let opened = s.run("file.open", &json!({"path": path.display().to_string()})).unwrap();
+    assert_eq!(opened["report"]["lost"], 0, "{opened}");
+    assert_eq!(count(&opened["report"], "fdxSettingsIgnored"), 2);
+    s.run("text.insert", &json!({"text": "x"})).unwrap();
+    let e = s.run("file.save", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("settings block") && e.contains("allowLossy"), "{e}");
+    assert!(matches!(pending(&s), Pending::ImportLoss { .. }));
+    assert_eq!(std::fs::read(&path).unwrap(), with_settings.as_bytes());
+    let saved = s.run("file.save", &json!({"allowLossy": true})).unwrap();
+    assert_eq!(std::fs::read(saved["pristine"].as_str().unwrap()).unwrap(), with_settings.as_bytes());
+}
+
+#[test]
+fn a_paragraph_past_64_kib_is_reported_and_the_save_asks() {
+    let d = Dir::new("long");
+    let big = "x".repeat(100 * 1024);
+    let xml = format!(
+        "<FinalDraft><Content><Paragraph Type=\"Action\"><Text>short</Text></Paragraph><Paragraph Type=\"Action\"><Text>{big}</Text></Paragraph></Content></FinalDraft>"
+    );
+    let path = d.0.join("long.fdx");
+    std::fs::write(&path, &xml).unwrap();
+    let mut s = d.session();
+    let opened = s.run("file.open", &json!({"path": path.display().to_string()})).unwrap();
+    assert_eq!(count(&opened["report"], "fdxTextTooLong"), 1, "{}", opened["report"]);
+    assert_eq!(item(&opened["report"], "fdxTextTooLong").unwrap()["severity"], "lost");
+    s.run("text.insert", &json!({"text": "x"})).unwrap();
+    assert!(s.run("file.save", &json!({})).unwrap_err().to_string().contains("64 KiB"));
+    assert_eq!(std::fs::read(&path).unwrap(), xml.as_bytes());
+}
+
+#[test]
+fn the_guard_message_reads_as_a_sentence_and_the_pdf_layout_note_has_its_article() {
+    let d = Dir::new("wording");
+    let path = d.0.join("h.fdx");
+    std::fs::write(&path, HOSTILE_FD).unwrap();
+    let mut s = d.session();
+    s.run("file.open", &json!({"path": path.display().to_string()})).unwrap();
+    let e = s.run("file.save", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("holds data that a ScriptCraft file does not keep: 1 tagged text run"), "{e}");
+    assert!(e.contains("; ") && e.contains("; and "), "the items are set apart: {e}");
+    let text = pdf_layout_text();
+    assert_eq!(text, "read with the inline theatre layout: speakers told by their look");
+}
+
+fn pdf_layout_text() -> String {
+    use scriptcraft_doc::{Template, TheatreStyle};
+    let mut play = crate::sample::script();
+    Template::TheatreFr.apply(&mut play.settings);
+    play.settings.set_theatre_style(TheatreStyle::Inline);
+    play.normalize().unwrap();
+    let pdf = io::encode(&play, Format::Pdf).unwrap();
+    let mut s = Session::new(Script::new());
+    let v = s.run("file.load", &json!({"name": "play.pdf", "data": crate::b64::encode(&pdf)})).unwrap();
+    item(&v["report"], "pdfTheatreLayout").unwrap()["text"].as_str().unwrap().to_string()
 }

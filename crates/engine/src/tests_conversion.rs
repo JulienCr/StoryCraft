@@ -283,12 +283,17 @@ fn emitted_kinds() -> std::collections::BTreeSet<String> {
     let sources = [
         include_str!("conversion/breakdown.rs"),
         include_str!("conversion/fdx.rs"),
+        include_str!("conversion/import.rs"),
+        include_str!("io.rs"),
+        include_str!("../../import/src/celtx.rs"),
+        include_str!("../../import/src/docx.rs"),
+        include_str!("../../import/src/pdf/mod.rs"),
         include_str!("conversion/fountain.rs"),
         include_str!("conversion/layers.rs"),
         include_str!("conversion/pdf.rs"),
         include_str!("conversion/source.rs"),
     ];
-    let openers = ["Item::lost(", "Item::approximated(", "Item::extension(", "Item::info(", "dropped(", "ext(", "kind: "];
+    let openers = ["Item::lost(", "Item::approximated(", "Item::extension(", "Item::info(", "dropped(", "ext(", "kind: ", "Note::new("];
     let mut kinds = std::collections::BTreeSet::new();
     for src in sources {
         for opener in openers {
