@@ -39,13 +39,22 @@ fn parsed(data: &'static [u8], cell: &'static OnceLock<Option<ttf_parser::Face<'
     cell.get_or_init(|| ttf_parser::Face::parse(data, 0).ok()).as_ref()
 }
 
+static PRIMARY: OnceLock<Option<ttf_parser::Face<'static>>> = OnceLock::new();
+static EMOJI_FACE: OnceLock<Option<ttf_parser::Face<'static>>> = OnceLock::new();
+
+fn has_glyph(f: Option<&ttf_parser::Face<'static>>, c: char) -> bool {
+    f.is_some_and(|f| f.glyph_index(c).is_some())
+}
+
 /// Resolve the face for `c`: Courier Badi unless it lacks the glyph and the emoji font has one.
 /// Display only: the document text is never altered.
 pub fn face_for(c: char) -> Fallback {
-    static PRIMARY: OnceLock<Option<ttf_parser::Face<'static>>> = OnceLock::new();
-    static EMOJI_FACE: OnceLock<Option<ttf_parser::Face<'static>>> = OnceLock::new();
-    let has = |f: Option<&ttf_parser::Face<'static>>| f.is_some_and(|f| f.glyph_index(c).is_some());
-    if has(parsed(REGULAR, &PRIMARY)) || !has(parsed(EMOJI, &EMOJI_FACE)) { Fallback::Primary } else { Fallback::Emoji }
+    if has_glyph(parsed(REGULAR, &PRIMARY), c) || !has_glyph(parsed(EMOJI, &EMOJI_FACE), c) { Fallback::Primary } else { Fallback::Emoji }
+}
+
+/// Whether Courier Badi Regular or the emoji font has a glyph for `c`; `false` means a print draws a missing glyph.
+pub fn covers(c: char) -> bool {
+    has_glyph(parsed(REGULAR, &PRIMARY), c) || has_glyph(parsed(EMOJI, &EMOJI_FACE), c)
 }
 
 /// A piece of a line to draw: `text` starts at grid cell `col` (relative to the line text start).
@@ -153,6 +162,17 @@ mod tests {
         // The copyright and trademark signs exist in both fonts: only the priority picks Courier Badi.
         for c in ['a', '\u{e9}', '\u{a9}', '\u{2122}', '\u{ab}', '\u{bb}', '\u{2019}', '\u{2026}'] {
             assert_eq!(face_for(c), Fallback::Primary, "{c}");
+        }
+    }
+
+    #[test]
+    fn covers_tells_the_characters_no_embedded_face_can_draw() {
+        use super::covers;
+        for c in ['a', '\u{e9}', '\u{153}', '\u{2019}', '\u{1F600}', '\u{1F44D}'] {
+            assert!(covers(c), "U+{:04X}", c as u32);
+        }
+        for c in ['\u{1F1EB}', '\u{1F1F7}', '\u{4E2D}'] {
+            assert!(!covers(c), "U+{:04X}", c as u32);
         }
     }
 
