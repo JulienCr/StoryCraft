@@ -285,25 +285,141 @@ fn a_click_from_a_screen_that_shows_no_scene_opens_the_page() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn after_a_drop_the_inspector_shows_the_moved_scene_sheet_and_notes() {
-    let dir = scratch("inspector");
-    let mut h = project_window(&dir);
-    let cellar = scene_ids(&h)[3].clone();
-    h.state_mut().execute("scene.setSheet", json!({"scene": cellar, "objective": "Find the key"})).unwrap();
-    h.state_mut().execute("annotation.create", json!({"anchor": {"kind": "scene", "scene": cellar}, "text": "cellar-note"})).unwrap();
-    h.state_mut().execute("scene.goto", json!({"index": 0})).unwrap();
-    step(&mut h, 3);
-    assert_eq!(h.get_by_label(OBJECTIVE).accesskit_node().value().unwrap_or_default(), "", "the kitchen has no objective");
+/// Five scenes with the same heading and the same content: only their ids tell them apart.
+const TWINS: &str = "INT. GARDEN - DAY
 
-    // The cellar goes first in act I.
-    drag_to_gap(&mut h, 5, 1);
-    assert_eq!(headings(&h)[0], "INT. CELLAR - NIGHT");
-    assert_eq!(h.get_by_label(OBJECTIVE).accesskit_node().value().unwrap_or_default(), "Find the key", "the Scene tab follows the moved scene");
+Birds.
+
+INT. GARDEN - DAY
+
+Birds.
+
+INT. GARDEN - DAY
+
+Birds.
+
+INT. GARDEN - DAY
+
+Birds.
+
+INT. GARDEN - DAY
+
+Birds.
+";
+
+/// What the Inspector's Scene tab shows in the objective field.
+fn objective_shown(h: &mut Window) -> String {
+    h.state_mut().inspector_tab = scriptcraft_ui_egui::shell::INSPECTOR_SCENE;
+    step(h, 3);
+    h.get_by_label(OBJECTIVE).accesskit_node().value().unwrap_or_default().to_string()
+}
+
+#[test]
+fn after_a_drop_undo_and_redo_the_inspector_shows_the_moved_twin_sheet() {
+    let dir = scratch("inspector");
+    let mut h = window_over(&dir, TWINS, false);
+    let root = dir.join("Play.storycraft");
+    h.state_mut().execute("ui.createProject", json!({"path": root.to_str().unwrap()})).unwrap();
+    step(&mut h, 3);
+    let twin = scene_ids(&h)[3].clone();
+    h.state_mut().execute("scene.setSheet", json!({"scene": twin, "objective": "Find the key"})).unwrap();
+    h.state_mut().execute("annotation.create", json!({"anchor": {"kind": "scene", "scene": twin}, "text": "twin-note"})).unwrap();
+    step(&mut h, 3);
+    assert_eq!(objective_shown(&mut h), "", "the caret is on the first twin");
+
+    // The author selects the fourth twin, then drags it to second place: old 3, new 1, first twin 0.
+    let at = grab(row(&h, 3));
+    click(&mut h, at);
+    assert_eq!(objective_shown(&mut h), "Find the key");
+    drag_to_gap(&mut h, 3, 1);
+    assert_eq!(scene_ids(&h)[1], twin, "the twin is second now");
+    assert_eq!(objective_shown(&mut h), "Find the key", "after the drop");
     h.state_mut().inspector_tab = scriptcraft_ui_egui::shell::INSPECTOR_NOTES;
     step(&mut h, 3);
-    assert!(h.query_by_label("cellar-note").is_some(), "its note went with it");
+    assert!(h.query_by_label("twin-note").is_some(), "and its note");
+
+    h.state_mut().execute("edit.undo", json!({})).unwrap();
+    step(&mut h, 2);
+    assert_eq!(scene_ids(&h)[3], twin);
+    assert_eq!(objective_shown(&mut h), "Find the key", "after undo");
+    h.state_mut().execute("edit.redo", json!({})).unwrap();
+    step(&mut h, 2);
+    assert_eq!(scene_ids(&h)[1], twin);
+    assert_eq!(objective_shown(&mut h), "Find the key", "after redo");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_act_row_does_not_drag() {
+    let (mut h, dir) = acts_window("act-row");
+    let outline = h.state().session.script.outline();
+    let (ids, before) = (scene_ids(&h), depth(&h));
+    h.state_mut().set_status("");
+    // ACT II (position 3) is pulled to the top of the list, then into act I.
+    for gap in [0, 2] {
+        let from = grab(row(&h, 3));
+        let to = pos2(from.x, gap_before(&h, gap));
+        drag(&mut h, from, to);
+        assert_eq!(h.state().session.script.outline(), outline, "the outline is as it was (gap {gap})");
+        assert_eq!((scene_ids(&h), depth(&h)), (ids.clone(), before));
+        assert!(matches!(h.state().status_message(), None | Some("")), "and nothing was said: {:?}", h.state().status_message());
+    }
+    // A scene dragged the same way does move: the gesture itself is sound.
+    drag_to_gap(&mut h, 4, 2);
+    assert_eq!(depth(&h), before + 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What each follower shows as the current scene: the Navigator row, the ribbon cell, the Scene tab.
+fn followers(h: &mut Window) -> (Option<usize>, Option<usize>, bool, usize) {
+    let nav: Option<usize> = h.ctx.data(|d| d.get_temp::<Option<usize>>(Id::new("navigator-current"))).flatten();
+    let ribbon = h.state().theatre_ui.hits.current;
+    h.state_mut().inspector_tab = scriptcraft_ui_egui::shell::INSPECTOR_SCENE;
+    step(h, 2);
+    let tab = nav.is_some_and(|n| {
+        let heading = &h.state().session.script.scenes()[n].heading;
+        h.query_by_label(&format!("{}  {heading}", n + 1)).is_some()
+    });
+    let caret = h.state().session.script.scene_of(h.state().session.sel.focus.para).unwrap_or(usize::MAX);
+    (nav, ribbon, tab, caret)
+}
+
+#[test]
+fn the_navigator_the_ribbon_and_the_scene_tab_show_the_same_scene() {
+    let dir = scratch("followers");
+    let mut app = ScriptApp::new(Session::new(bal()));
+    app.dialogs = false;
+    app.canvas.blink = false;
+    app.prefs.appearance.language = Language::English;
+    app.prefs.layout.inspector_open = true;
+    let mut h = harness(app);
+    step(&mut h, 5);
+
+    let at = grab(row(&h, 6));
+    click(&mut h, at);
+    assert_eq!(followers(&mut h), (Some(4), Some(4), true, 4), "a Navigator click on the fifth scene");
+
+    let cell = h.state().theatre_ui.hits.ribbon.iter().find(|(i, _)| *i == 1).map(|(_, r)| r.center()).unwrap();
+    click(&mut h, cell);
+    assert_eq!(followers(&mut h), (Some(1), Some(1), true, 1), "a ribbon click on the second scene");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_ribbon_act_click_in_plan_selects_the_act_and_stays_in_plan() {
+    let mut app = ScriptApp::new(Session::new(bal()));
+    app.dialogs = false;
+    app.canvas.blink = false;
+    let mut h = harness(app);
+    step(&mut h, 5);
+    h.state_mut().execute("ui.mode", json!({"mode": "plan"})).unwrap();
+    step(&mut h, 3);
+    assert_eq!(scriptcraft_ui_egui::shell::mode(h.state()), Mode::Plan);
+    // The band of act II sits just above its first cell, which is scene 3.
+    let first = h.state().theatre_ui.hits.ribbon.iter().find(|(i, _)| *i == 3).map(|(_, r)| *r).unwrap();
+    click(&mut h, pos2(first.center().x, first.top() - 9.0));
+    assert_eq!(h.state().session.script.scene_of(h.state().session.sel.focus.para), Some(3), "the caret went to the act's heading");
+    assert_eq!(scriptcraft_ui_egui::shell::mode(h.state()), Mode::Plan);
 }
 
 #[test]

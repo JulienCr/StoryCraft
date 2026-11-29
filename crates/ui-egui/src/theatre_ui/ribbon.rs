@@ -27,6 +27,7 @@ pub(super) fn panel(app: &mut ScriptApp, ui: &mut Ui, v: &TheatreViews) {
     let follow = app.theatre_ui.followed != cur;
     let focus = super::cast::focus_index(app, v);
     let mut cells: Vec<(usize, Rect)> = Vec::new();
+    let mut highlighted: Option<usize> = None;
     let mut go: Option<Go> = None;
     egui::Panel::top("theatre-ribbon")
         .resizable(false)
@@ -84,6 +85,9 @@ pub(super) fn panel(app: &mut ScriptApp, ui: &mut Ui, v: &TheatreViews) {
                             continue;
                         }
                         cells.push((si, r));
+                        if current {
+                            highlighted = Some(si);
+                        }
                         let resp = ui.interact(r, Id::new(("theatre-cell", si)), Sense::click());
                         let present = focus.is_some_and(|f| scene.cast.iter().any(|c| c.role == f));
                         let fill = if present {
@@ -139,6 +143,7 @@ pub(super) fn panel(app: &mut ScriptApp, ui: &mut Ui, v: &TheatreViews) {
             });
         });
     app.theatre_ui.hits.ribbon = cells;
+    app.theatre_ui.hits.current = highlighted;
     app.theatre_ui.followed = cur;
     match go {
         Some(Go::Scene(i)) => jump_to_scene(app, i),

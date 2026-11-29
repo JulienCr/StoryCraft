@@ -2,8 +2,8 @@
 //! what undo restores); the "current scene" every view highlights is derived from it, and a
 //! scene is named by the id of its heading block, never by its index.
 //!
-//! A click goes through [`select_scene`] with a [`Reveal`]: the Navigator, the theatre views
-//! and the story map only select; a link that means "show me the text" asks for the page.
+//! A click goes through [`select_scene`] with a [`Reveal`]: the Navigator and the theatre views
+//! only select; a link that means "show me the text" asks for the page.
 
 use serde_json::json;
 

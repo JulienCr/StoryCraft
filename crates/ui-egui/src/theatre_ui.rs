@@ -45,6 +45,8 @@ pub struct Hits {
     pub ribbon: Vec<(usize, Rect)>,
     pub stage: Vec<(usize, Rect)>,
     pub cast: Vec<(usize, Rect)>,
+    /// The ribbon cell drawn as the current scene, if any.
+    pub current: Option<usize>,
 }
 
 struct Cache {

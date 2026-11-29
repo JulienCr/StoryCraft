@@ -9,6 +9,11 @@ pub fn navigator_rows_id() -> Id {
     Id::new("navigator-rows")
 }
 
+/// Egui temp-data id of the scene index the Navigator drew as selected last frame: `Option<usize>`.
+pub fn navigator_current_id() -> Id {
+    Id::new("navigator-current")
+}
+
 /// The gap a pointer at height `y` is nearest: 0 is before the first row, `rows.len()` after the last.
 pub fn gap_at(rows: &[Rect], y: f32) -> usize {
     rows.iter().position(|r| y < r.center().y).unwrap_or(rows.len())

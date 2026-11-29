@@ -790,6 +790,7 @@ fn scenes_tab(app: &mut ScriptApp, ui: &mut Ui, l: &scriptcraft_layout::Layout) 
     let drag: Option<NavDrag> = ui.ctx().data(|d| d.get_temp(nav_drag_id())).filter(|_| !searching);
     let list = ui.clip_rect();
     let (mut rects, mut started, mut select) = (Vec::<(usize, egui::Rect)>::new(), None, None);
+    let mut highlighted: Option<usize> = None;
     for row in &rows {
         let indent = row.depth as f32 * NAV_INDENT;
         match row.item {
@@ -818,6 +819,9 @@ fn scenes_tab(app: &mut ScriptApp, ui: &mut Ui, l: &scriptcraft_layout::Layout) 
             OutlineItem::Scene(n) => {
                 let Some(sc) = scenes.get(n) else { continue };
                 let on = cur == Some(n);
+                if on {
+                    highlighted = Some(n);
+                }
                 let sense = if searching { egui::Sense::click() } else { egui::Sense::click_and_drag() };
                 let height = if sc.summary.is_empty() { 26.0 } else { 42.0 };
                 let (full, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), sense);
@@ -875,7 +879,10 @@ fn scenes_tab(app: &mut ScriptApp, ui: &mut Ui, l: &scriptcraft_layout::Layout) 
             }
         }
     }
-    ui.ctx().data_mut(|d| d.insert_temp(crate::reorder::navigator_rows_id(), rects.clone()));
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(crate::reorder::navigator_rows_id(), rects.clone());
+        d.insert_temp(crate::reorder::navigator_current_id(), highlighted);
+    });
     if let Some(d) = started.or(drag) {
         drive_drag(app, ui, d, &rects, &rows, list);
     }
