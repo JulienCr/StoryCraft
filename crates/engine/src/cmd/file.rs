@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use crate::conversion::{self, ConversionReport};
 use crate::io::{self, Format};
 use crate::{CmdError, CmdResult, CommandSpec, Session, fountain_file, p};
 
@@ -20,14 +21,14 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("file.save", "Save", "File", save).key("Mod+S").params(r#"{"path": string (optional once saved), "allowLossy": bool, "allowNative": bool, "convertTo": "utf-8", "overwriteExternal": bool} (a .fountain save never loses data unless told to)"#).pure(),
         CommandSpec::new("file.saveAs", "Save As", "File", save_as).key("Mod+Shift+S").params(r#"{"path": ".fountain|.fdx", "allowLossy": bool, "allowNative": bool, "convertTo": "utf-8"}"#).pure(),
-        CommandSpec::new("file.exportPdf", "Export PDF", "File › Export", export_pdf).params(r#"{"path": ".pdf"}"#).pure(),
-        CommandSpec::new("file.exportFdx", "Export Final Draft (FDX)", "File › Export", export_fdx).params(r#"{"path": ".fdx"}"#).pure(),
+        CommandSpec::new("file.exportPdf", "Export PDF", "File › Export", export_pdf).params(r#"{"path": ".pdf", "dryRun": bool} → {"report"}"#).pure(),
+        CommandSpec::new("file.exportFdx", "Export Final Draft (FDX)", "File › Export", export_fdx).params(r#"{"path": ".fdx", "dryRun": bool} → {"report"}"#).pure(),
         CommandSpec::new("file.exportFountain", "Export Fountain", "File › Export", export_fountain).params(r#"{"path": ".fountain", "includeBoard": bool, "dryRun": bool} → {"report"}"#).pure(),
         CommandSpec::new("file.load", "Open from Data", "File", load)
             .params(r#"{"name": "draft.fdx|draft.fountain|draft.docx|draft.celtx|draft.pdf", "text": string} or {"name", "data": base64} (no file system: the browser, agents)"#)
             .pure(),
         CommandSpec::new("document.export", "Export as Data", "File › Export", export_data)
-            .params(r#"{"format": "pdf"|"fdx"|"fountain"|"csv" (the breakdown)} → {"name", "data": base64}"#)
+            .params(r#"{"format": "pdf"|"fdx"|"fountain"|"csv" (the breakdown), "dryRun": bool (the report only, no data)} → {"name", "data": base64, "report"}"#)
             .pure(),
     ]
 }
@@ -94,9 +95,10 @@ fn import(s: &mut Session, v: &Value) -> CmdResult {
     Ok(imported(s, script, format, &name, notes))
 }
 
-fn write_to(s: &mut Session, path: PathBuf, keep: bool, v: &Value) -> CmdResult {
+/// `file.save` and `file.saveAs` to a path of any writable format.
+fn write_to(s: &mut Session, path: PathBuf, v: &Value) -> CmdResult {
     if Format::of(&path) == Some(Format::Fountain) {
-        return if keep { fountain_file::save(s, path, v) } else { fountain_file::export(s, path, v) };
+        return fountain_file::save(s, path, v);
     }
     let format = if Format::of(&path) == Some(Format::Pdf) {
         let bytes = super::theatre::pdf_bytes(s).map_err(CmdError::Failed)?;
@@ -106,7 +108,7 @@ fn write_to(s: &mut Session, path: PathBuf, keep: bool, v: &Value) -> CmdResult 
         io::write(&s.script, &path).map_err(CmdError::Failed)?
     };
     s.status = format!("Saved {} ({})", path.display(), format.name());
-    if keep && format != Format::Pdf {
+    if format != Format::Pdf {
         s.path = Some(path.clone());
         s.dirty = false;
     }
@@ -122,7 +124,7 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
         Some(p) => PathBuf::from(p),
         None => s.path.clone().ok_or_else(|| CmdError::Params("`path` is required (the script has not been saved yet)".into()))?,
     };
-    write_to(s, path, true, v)
+    write_to(s, path, v)
 }
 
 fn save_as(s: &mut Session, v: &Value) -> CmdResult {
@@ -132,7 +134,7 @@ fn save_as(s: &mut Session, v: &Value) -> CmdResult {
         ));
     }
     let path = PathBuf::from(p::req_str(v, "path")?);
-    write_to(s, path, true, v)
+    write_to(s, path, v)
 }
 
 fn export(s: &mut Session, v: &Value, want: Format) -> CmdResult {
@@ -140,7 +142,35 @@ fn export(s: &mut Session, v: &Value, want: Format) -> CmdResult {
     if Format::of(&path) != Some(want) {
         return Err(CmdError::Params(format!("the path must end in .{}", want.ext())));
     }
-    write_to(s, path, false, v)
+    if want == Format::Fountain {
+        return fountain_file::export(s, path, v);
+    }
+    let (bytes, report) = encode_export(s, want)?;
+    let mut out = json!({"path": path.display().to_string(), "format": want.name(), "report": report.json()});
+    if p::bool(v, "dryRun").unwrap_or(false) {
+        out["dryRun"] = json!(true);
+        out["bytes"] = json!(bytes.len());
+        out["willKeep"] = json!([]);
+        out["willOverwrite"] = json!(path.exists());
+        return Ok(out);
+    }
+    io::write_bytes(&path, &bytes).map_err(CmdError::Failed)?;
+    s.status = format!("Saved {} ({})", path.display(), want.name());
+    Ok(out)
+}
+
+/// The bytes of an FDX or PDF export of the session, with what they lose and carry.
+fn encode_export(s: &mut Session, want: Format) -> Result<(Vec<u8>, ConversionReport), CmdError> {
+    match want {
+        Format::Pdf => {
+            let job = super::theatre::pdf_job(s);
+            let bytes =
+                scriptcraft_pdf::export_pages_with(&s.script, &job.layout, &job.pages, &job.extras).map_err(|e| CmdError::Failed(e.to_string()))?;
+            Ok((bytes, conversion::pdf(s, &job)))
+        }
+        Format::Fdx => Ok((io::encode(&s.script, Format::Fdx).map_err(CmdError::Failed)?, conversion::fdx(s))),
+        other => Err(CmdError::Params(format!("{} is not an export format handled here", other.name()))),
+    }
 }
 
 fn export_pdf(s: &mut Session, v: &Value) -> CmdResult {
@@ -183,7 +213,13 @@ fn export_data(s: &mut Session, v: &Value) -> CmdResult {
         let l = s.layout();
         let bytes = crate::breakdown::csv(&s.script, &l).into_bytes();
         let stem = export_stem(s);
-        return Ok(json!({"name": format!("{stem} Breakdown.csv"), "data": crate::b64::encode(&bytes), "bytes": bytes.len()}));
+        let mut out = json!({"name": format!("{stem} Breakdown.csv"), "bytes": bytes.len(), "report": conversion::breakdown(s).json()});
+        if p::bool(v, "dryRun").unwrap_or(false) {
+            out["dryRun"] = json!(true);
+        } else {
+            out["data"] = json!(crate::b64::encode(&bytes));
+        }
+        return Ok(out);
     }
     let (format, ext) = match f.as_str() {
         "pdf" => (Format::Pdf, "pdf"),
@@ -192,13 +228,21 @@ fn export_data(s: &mut Session, v: &Value) -> CmdResult {
         other => return Err(CmdError::Params(format!("unknown format `{other}` (pdf, fdx, fountain or csv)"))),
     };
     let stem = export_stem(s);
-    if format == Format::Fountain {
-        let (bytes, report) = storycraft_fountain_src::export_fountain(&s.script);
-        let report = fountain_file::export_report_json(&report);
-        return Ok(json!({"name": format!("{stem}.{ext}"), "data": crate::b64::encode(&bytes), "bytes": bytes.len(), "report": report}));
+    let (bytes, report) = if format == Format::Fountain {
+        let (bytes, legacy) = storycraft_fountain_src::export_fountain(&s.script);
+        let report = conversion::fountain(s, &legacy, None);
+        (bytes, conversion::merged(fountain_file::export_report_json(&legacy), &report))
+    } else {
+        let (bytes, report) = encode_export(s, format)?;
+        (bytes, report.json())
+    };
+    let mut out = json!({"name": format!("{stem}.{ext}"), "bytes": bytes.len(), "report": report});
+    if p::bool(v, "dryRun").unwrap_or(false) {
+        out["dryRun"] = json!(true);
+    } else {
+        out["data"] = json!(crate::b64::encode(&bytes));
     }
-    let bytes = if format == Format::Pdf { super::theatre::pdf_bytes(s) } else { io::encode(&s.script, format) }.map_err(CmdError::Failed)?;
-    Ok(json!({"name": format!("{stem}.{ext}"), "data": crate::b64::encode(&bytes), "bytes": bytes.len()}))
+    Ok(out)
 }
 
 /// The file name stem for exports: the script's file, else its title, else Untitled.

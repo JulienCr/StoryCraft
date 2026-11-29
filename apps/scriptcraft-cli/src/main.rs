@@ -1,7 +1,7 @@
 //! `scriptcraft-cli`: ScriptCraft without a window.
 //!
 //! ```text
-//! scriptcraft-cli convert in.fountain out.pdf        # .fountain/.fdx → .pdf/.fdx/.fountain
+//! scriptcraft-cli convert in.fountain out.pdf        # .fountain/.fdx → .pdf/.fdx/.fountain, reports what it loses
 //! scriptcraft-cli commands [--json]                  # every command id
 //! scriptcraft-cli run [--open f | --sample] --cmd 'text.insert={"text":"Hi"}' … [--save out.fdx]
 //! scriptcraft-cli new tv-multi-camera pilot.fdx       # a new script from a template
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 const USAGE: &str = "ScriptCraft command line
 
 USAGE:
-  scriptcraft-cli convert <in.fountain|in.fdx|in.docx|in.celtx|in.pdf> <out.pdf|out.fdx|out.fountain>
+  scriptcraft-cli convert <in.fountain|in.fdx|in.docx|in.celtx|in.pdf> <out.pdf|out.fdx|out.fountain> [--strict]
   scriptcraft-cli commands [--json]
   scriptcraft-cli run [--open <file> | --sample] [--cmd 'id' | --cmd 'id={json}']... [--save <file>] [FOUNTAIN FLAGS]
   scriptcraft-cli new <feature|tv-single-camera|tv-multi-camera|stage-play> <out.fdx|out.fountain|out.pdf>
@@ -29,6 +29,9 @@ USAGE:
   scriptcraft-cli parity
   scriptcraft-cli mcp [--connect 127.0.0.1:<port>]
   scriptcraft-cli version
+
+CONVERT prints what the output loses, approximates or carries on stderr (exit 0). With --strict nothing is written
+when the conversion would lose content, and the exit code is 1.
 
 FOUNTAIN FLAGS (a .fountain is never saved with loss unless you say so):
   --encoding <latin1|windows-1252>  open a .fountain that is not UTF-8
@@ -151,11 +154,33 @@ fn convert(a: &[String]) -> Result<(), String> {
     let r = if ext == "txt" || ext == "spmd" {
         exec(&mut s, "file.saveAs", with_flags(json!({"path": output}), &flags))?
     } else {
-        exec(&mut s, id, json!({"path": output}))?
+        if a.iter().any(|x| x == "--strict") {
+            let dry = exec(&mut s, id, json!({"path": output, "dryRun": true}))?;
+            if dry["report"]["lost"].as_u64().unwrap_or(0) > 0 {
+                print_report(&dry["report"]);
+                return Err(format!("{output} was not written: the conversion would lose content (--strict)"));
+            }
+        }
+        let r = exec(&mut s, id, json!({"path": output}))?;
+        print_report(&r["report"]);
+        r
     };
     let pages = exec(&mut s, "document.stats", json!({}))?;
     println!("{} → {} ({} pages, {} scenes)", input, r["path"].as_str().unwrap_or(output), pages["pages"], pages["scenes"]);
     Ok(())
+}
+
+/// The conversion report of an export on stderr, one line per item: `severity: text (details)`.
+fn print_report(report: &Value) {
+    for item in report["items"].as_array().into_iter().flatten() {
+        let detail: Vec<&str> = item["detail"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let detail = if detail.is_empty() { String::new() } else { format!(" ({})", detail.join(", ")) };
+        eprintln!("{}: {}{detail}", item["severity"].as_str().unwrap_or(""), item["text"].as_str().unwrap_or(""));
+    }
+    for layer in report["notIncluded"].as_array().into_iter().flatten() {
+        let private = layer["private"].as_u64().map(|n| format!(", {n} private")).unwrap_or_default();
+        eprintln!("not included: {} {}{private}", layer["count"], layer["kind"].as_str().unwrap_or(""));
+    }
 }
 
 fn commands(as_json: bool) -> Result<(), String> {

@@ -1,0 +1,25 @@
+== film-en (lost 0)
+== film-fr (lost 0)
+== theatre-fr (lost 0)
+info: 1 text note written as [[ ]]
+== duplicates (lost 0)
+== unicode (lost 0)
+== boneyard-notes (lost 5)
+approximated: 1 note moved before the paragraph [inSource]
+info: 2 text notes written as [[ ]]
+lost: 4 boneyards (comments between /* and */) not in the output [no]
+lost: 1 page break (===) not in the output [no]
+== forced-elements (lost 1)
+lost: 1 page break (===) not in the output [no]
+approximated: 1 hard line break folded into the neighbouring line [no]
+== whitespace (lost 0)
+== poc-theatre-fr (lost 1)
+lost: 1 boneyard (comments between /* and */) not in the output [no]
+== poc-reordered-fr (lost 0)
+== unclosed-region (lost 2)
+lost: 1 unclosed region (the text after is not read, so not in the output) [no] (comment /* on line 16)
+lost: 1 unknown title page key not in the output [no] (Revision)
+== title-only (lost 1)
+approximated: 1 empty paragraph dropped (Fountain cannot hold them) [inSource]
+lost: 1 unknown title page key not in the output [no] (Revision)
+== verse-fr (lost 0)

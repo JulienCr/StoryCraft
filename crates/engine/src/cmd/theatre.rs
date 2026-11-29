@@ -49,9 +49,15 @@ fn set_style(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"style": style.id(), "pages": s.layout().script_pages()}))
 }
 
+/// A role of the cast page and, when the bible knows the character, its canon status (`canonical`, `hypothesis`...).
+pub struct CastRole {
+    pub entry: CastEntry,
+    pub canon: Option<&'static str>,
+}
+
 /// The roles of the cast page: each speaking character once, in order of first cue. With a
 /// project the bible's reference name and description stand in for the cue.
-pub fn cast_entries(s: &Session) -> (Vec<CastEntry>, bool) {
+pub fn cast_roles(s: &Session) -> (Vec<CastRole>, bool) {
     let cues = s.script.characters();
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(Ok(bible)) = s.bible() {
@@ -60,15 +66,34 @@ pub fn cast_entries(s: &Session) -> (Vec<CastEntry>, bool) {
         for cue in &cues {
             match bible.resolve_name(cue) {
                 Some(c) if seen.insert(c.id.clone()) => {
-                    out.push(CastEntry { name: c.name.to_uppercase(), description: c.description.trim().to_string() });
+                    let entry = CastEntry { name: c.name.to_uppercase(), description: c.description.trim().to_string() };
+                    out.push(CastRole { entry, canon: Some(canon_id(c.standing.status)) });
                 }
                 Some(_) => {}
-                None => out.push(CastEntry { name: cue.clone(), description: String::new() }),
+                None => out.push(CastRole { entry: CastEntry { name: cue.clone(), description: String::new() }, canon: None }),
             }
         }
         return (out, true);
     }
-    (cues.into_iter().map(|name| CastEntry { name, description: String::new() }).collect(), false)
+    (cues.into_iter().map(|name| CastRole { entry: CastEntry { name, description: String::new() }, canon: None }).collect(), false)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn canon_id(c: storycraft_bible::CanonStatus) -> &'static str {
+    use storycraft_bible::CanonStatus;
+    match c {
+        CanonStatus::Canonical => "canonical",
+        CanonStatus::Hypothesis => "hypothesis",
+        CanonStatus::ToVerify => "toVerify",
+        CanonStatus::AiProposal => "aiProposal",
+        CanonStatus::Obsolete => "obsolete",
+    }
+}
+
+/// [`cast_roles`] without the standing: what the cast page prints.
+pub fn cast_entries(s: &Session) -> (Vec<CastEntry>, bool) {
+    let (roles, bible) = cast_roles(s);
+    (roles.into_iter().map(|r| r.entry).collect(), bible)
 }
 
 /// What a PDF of the open script adds: the cast pages when `cast` and the script is a play, and
@@ -78,11 +103,24 @@ pub fn extras(s: &Session, cast: bool, role: Option<&str>) -> scriptcraft_pdf::E
     scriptcraft_pdf::Extras { cast, highlight: role.map(|r| role_keys(s, r)).unwrap_or_default() }
 }
 
+/// The pages and extras of the PDF the session writes for the whole script.
+pub struct PdfJob {
+    pub layout: std::sync::Arc<scriptcraft_layout::Layout>,
+    pub pages: Vec<usize>,
+    pub extras: scriptcraft_pdf::Extras,
+}
+
+/// The whole script as a PDF job: every laid-out page, with the cast pages of a play.
+pub fn pdf_job(s: &mut Session) -> PdfJob {
+    let layout = s.layout();
+    let pages = (0..layout.pages.len()).collect();
+    PdfJob { layout, pages, extras: extras(s, true, None) }
+}
+
 /// The whole script as a PDF, with the cast pages of a play (bible names and descriptions included).
 pub fn pdf_bytes(s: &mut Session) -> Result<Vec<u8>, String> {
-    let l = s.layout();
-    let all: Vec<usize> = (0..l.pages.len()).collect();
-    scriptcraft_pdf::export_pages_with(&s.script, &l, &all, &extras(s, true, None)).map_err(|e| e.to_string())
+    let job = pdf_job(s);
+    scriptcraft_pdf::export_pages_with(&s.script, &job.layout, &job.pages, &job.extras).map_err(|e| e.to_string())
 }
 
 fn cast(s: &mut Session, _: &Value) -> CmdResult {

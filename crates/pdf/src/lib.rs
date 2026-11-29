@@ -182,6 +182,44 @@ fn suffix_draws(line: &scriptcraft_layout::Line) -> Vec<Draw<'_>> {
     draws(line.x + line.text.chars().count() as f32 * CHAR_W, line.baseline(), &line.suffix)
 }
 
+/// The pages a PDF of `which` prints, in sheet order: laid-out pages and cast pages.
+fn sheets<'a>(l: &'a Layout, which: &[usize], extras: &'a Extras) -> Vec<&'a Page> {
+    sheet_order(l, which, extras.cast.len())
+        .into_iter()
+        .filter_map(|sheet| match sheet {
+            Sheet::Page(i) => l.pages.get(i),
+            Sheet::Cast(i) => extras.cast.get(i),
+        })
+        .collect()
+}
+
+/// The text each draw call of a line sets, in drawing order: its segments, then its display-only suffix.
+fn line_draws(line: &scriptcraft_layout::Line) -> Vec<Draw<'_>> {
+    let mut out: Vec<Draw<'_>> =
+        line.segments().into_iter().flat_map(|(col, text, _)| draws(line.x + col as f32 * CHAR_W, line.baseline(), text)).collect();
+    out.extend(suffix_draws(line));
+    out
+}
+
+/// What a PDF of `which` prints, per sheet and per line: the text of the line's draw calls, joined.
+/// Whitespace-only runs are not drawn, so they are absent here too.
+pub fn printed_lines(l: &Layout, which: &[usize], extras: &Extras) -> Vec<Vec<String>> {
+    sheets(l, which, extras).into_iter().map(|page| page.lines.iter().map(|ln| line_draws(ln).iter().map(|d| d.text).collect()).collect()).collect()
+}
+
+/// The characters a PDF of `which` draws with no glyph in any embedded face, with how often each is drawn, by code point.
+pub fn missing_glyphs(l: &Layout, which: &[usize], extras: &Extras) -> Vec<(char, usize)> {
+    let mut found: std::collections::BTreeMap<char, usize> = std::collections::BTreeMap::new();
+    for page in sheets(l, which, extras) {
+        for d in page.lines.iter().flat_map(line_draws).filter(|d| !d.emoji) {
+            for c in d.text.chars().filter(|c| !scriptcraft_fonts::covers(*c)) {
+                *found.entry(c).or_default() += 1;
+            }
+        }
+    }
+    found.into_iter().collect()
+}
+
 /// Export an existing layout of `script`.
 pub fn export_layout(script: &Script, l: &Layout) -> Result<Vec<u8>, PdfError> {
     export_pages_with(script, l, &(0..l.pages.len()).collect::<Vec<_>>(), &Extras::for_script(script))
@@ -456,6 +494,18 @@ mod tests {
         assert_eq!(highlights(page, &speakers(&s), &other).len(), 2);
         let extras = Extras { highlight: roles, ..Extras::default() };
         assert_ne!(export_pages_with(&s, &l, &[0], &extras).unwrap(), export_pages(&s, &l, &[0]).unwrap());
+    }
+
+    #[test]
+    fn the_audit_names_what_no_face_can_draw_and_reads_what_the_pdf_sets() {
+        let s = Script::from_paras(vec![Para::new(Element::Action, "Caf\u{e9} \u{1F600} \u{1F1EB}\u{1F1F7} \u{1F1EB}")]).unwrap();
+        let l = layout(&s);
+        let all: Vec<usize> = (0..l.pages.len()).collect();
+        let none = Extras::default();
+        assert_eq!(missing_glyphs(&l, &all, &none), [('\u{1F1EB}', 2), ('\u{1F1F7}', 1)]);
+        let lines = printed_lines(&l, &all, &none);
+        assert!(lines.iter().flatten().any(|t| t.starts_with("Caf\u{e9}")), "{lines:?}");
+        assert!(missing_glyphs(&layout(&Script::new()), &[0], &none).is_empty());
     }
 
     #[test]
