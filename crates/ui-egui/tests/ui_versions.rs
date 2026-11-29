@@ -284,3 +284,32 @@ fn renders_the_versions_screenshots() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+#[test]
+fn the_compare_drafts_window_does_not_call_two_unrelated_drafts_the_same() {
+    let dir = scratch("drafts-coarse");
+    let make = |tag: &str| {
+        let mut script = String::new();
+        for i in 0..2100 {
+            script.push_str(&format!("INT. LIEU {tag}{i} - JOUR\n\nAction {tag}{i} a.\n\nPERSONNAGE {tag}{i}\nRéplique {tag}{i} a.\n\n"));
+        }
+        script
+    };
+    let (mine, theirs) = (dir.join("mine.fountain"), dir.join("theirs.fountain"));
+    std::fs::write(&mine, make("a")).unwrap();
+    std::fs::write(&theirs, make("b")).unwrap();
+    let mut app = ScriptApp::new(Session::new(Default::default()));
+    app.dialogs = false;
+    app.canvas.blink = false;
+    app.prefs.appearance.language = Language::French;
+    let mut h = harness(app, egui::vec2(1280.0, 800.0));
+    step(&mut h, 4);
+    h.state_mut().execute("file.open", json!({"path": mine.to_str().unwrap()})).unwrap();
+    let report = h.state_mut().execute("ui.compare", json!({"path": theirs.to_str().unwrap()})).unwrap();
+    assert_eq!(report["coarse"], true, "the fixture must be too different to align");
+    step(&mut h, 4);
+    h.get_by_label("Ces deux textes sont trop différents pour être comparés ligne à ligne.");
+    assert!(h.query_by_label_contains("The drafts are the same").is_none());
+    assert!(h.query_by_label_contains("unchanged").is_none(), "no counts line for a comparison that did not run");
+    let _ = std::fs::remove_dir_all(&dir);
+}
