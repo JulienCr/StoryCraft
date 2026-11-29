@@ -728,10 +728,10 @@ fn renders_the_plan_board_screenshots() {
     for (width, height) in [(1440.0, 900.0), (1280.0, 720.0)] {
         for dark in [false, true] {
             let name = |what: &str| out.join(format!("plan-{what}-{}-{}x{}.png", if dark { "sombre" } else { "clair" }, width as u32, height as u32));
+            let windows = std::cell::Cell::new(0);
             let window = || {
-                let dir = scratch(&format!("shots-{width}-{dark}"));
-                let file = dir.join("bal.fountain");
-                std::fs::write(&file, "INT. SALON - JOUR\n\nLA COMTESSE\nBonjour.\n").unwrap();
+                windows.set(windows.get() + 1);
+                let dir = scratch(&format!("shots-{width}-{dark}-{}", windows.get()));
                 let mut app = ScriptApp::new(Session::new(bal())).with_state_dir(dir.join("state"));
                 app.dialogs = false;
                 app.canvas.blink = false;
@@ -766,6 +766,14 @@ fn renders_the_plan_board_screenshots() {
 
             let mut h = window();
             shot(&mut h, name("cartes"));
+
+            // The Scene tab of the Inspector with its status field, the choices open.
+            let mut h = window();
+            h.state_mut().execute("ui.mode", json!({"mode": "writing"})).unwrap();
+            step(&mut h, 3);
+            combo(&h, "En cours").click();
+            step(&mut h, 3);
+            shot(&mut h, name("inspecteur"));
 
             // A card held over the gap before the second scene.
             let mut h = window();

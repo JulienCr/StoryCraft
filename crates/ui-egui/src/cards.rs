@@ -329,8 +329,11 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
             });
         }
         let avail = ui.available_width() - 2.0 * MARGIN;
-        let width = CARD_W.min(avail).max(MIN_CARD_W);
-        let cols = (((avail + GAP) / (width + GAP)).floor() as usize).max(1);
+        let mut width = CARD_W.min(avail).max(MIN_CARD_W);
+        let mut cols = (((avail + GAP) / (width + GAP)).floor() as usize).max(1);
+        if cols == 1 && avail >= 2.0 * MIN_CARD_W + GAP {
+            (cols, width) = (2, (avail - GAP) / 2.0);
+        }
         for group in &groups {
             if let (Some(h), Some(sp)) = (group.header, group.header.and_then(|h| points.get(h.point))) {
                 header(ui, &env, &mut out, h, sp);
@@ -712,5 +715,51 @@ fn card_menu(app: &mut ScriptApp, ui: &mut Ui, index: usize, sid: &str, color: O
     if ui.button(lang.text("Go to scene")).clicked() {
         out.select = Some((index, Reveal::Page));
         ui.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(scene: usize, position: usize, x: f32, y: f32) -> (usize, usize, Rect) {
+        (scene, position, Rect::from_min_size(pos2(x, y), vec2(100.0, 50.0)))
+    }
+
+    #[test]
+    fn the_outline_is_cut_at_its_headers_and_a_narrowed_board_drops_the_empty_ones() {
+        use OutlineItem::{Point, Scene};
+        let outline = [Scene(0), Point(0), Scene(1), Scene(2), Point(1)];
+        let shape = |narrowed: bool, keep: fn(usize) -> bool| -> Vec<(Option<usize>, Vec<usize>)> {
+            groups(&outline, narrowed, keep).iter().map(|g| (g.header.map(|h| h.position), g.cards.iter().map(|c| c.scene).collect())).collect()
+        };
+        assert_eq!(shape(false, |_| true), [(None, vec![0]), (Some(1), vec![1, 2]), (Some(4), vec![])], "an empty act is still a drop zone");
+        assert_eq!(shape(true, |n| n == 2), [(Some(1), vec![2])], "a narrowed board keeps what matches, under its header");
+        assert!(shape(true, |_| false).is_empty());
+    }
+
+    #[test]
+    fn a_header_is_first_in_its_group_and_a_row_picks_the_gap_by_the_middle_of_the_cards() {
+        let cards = [row(0, 1, 0.0, 100.0), row(1, 2, 120.0, 100.0), row(2, 4, 0.0, 300.0)];
+        let headers = [(3, Rect::from_min_size(pos2(0.0, 230.0), vec2(400.0, 28.0)))];
+        let at = |x: f32, y: f32| landing(pos2(x, y), &cards, &headers).map(|l| l.gap);
+        assert_eq!(at(10.0, 125.0), Some(1), "left half of the first card");
+        assert_eq!(at(70.0, 125.0), Some(2), "right half of the first card is before the second");
+        assert_eq!(at(130.0, 125.0), Some(2), "left half of the second");
+        assert_eq!(at(300.0, 125.0), Some(3), "past the last card of the row: after it");
+        assert_eq!(at(50.0, 240.0), Some(4), "on a header: first in its group, right after it");
+        assert_eq!(at(50.0, 60.0), None, "above every row");
+        assert_eq!(at(50.0, 280.0), None, "in the space between a row and a header");
+        assert_eq!(landing(pos2(0.0, 0.0), &[], &[]), None);
+    }
+
+    #[test]
+    fn chips_are_kept_whole_and_the_rest_is_counted() {
+        let more = |_n: usize| 20.0;
+        assert_eq!(chips_that_fit(&[], 100.0, 4.0, more), 0);
+        assert_eq!(chips_that_fit(&[30.0, 30.0, 30.0], 98.0, 4.0, more), 3, "exactly full");
+        assert_eq!(chips_that_fit(&[30.0, 30.0, 30.0], 97.0, 4.0, more), 2, "one short: two chips and the counter");
+        assert_eq!(chips_that_fit(&[30.0, 30.0, 30.0], 54.0, 4.0, more), 1);
+        assert_eq!(chips_that_fit(&[80.0, 30.0], 90.0, 4.0, more), 0, "a first chip that leaves no room for the counter");
     }
 }
