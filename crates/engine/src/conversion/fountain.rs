@@ -50,7 +50,7 @@ pub(crate) fn fountain(s: &Session, report: &ExportReport, pristine: Option<&Pat
         out.add(dropped("boardDropped", board, ("beat, bookmark or beat link", "beats, bookmarks and beat links"), "not in the output"));
     }
     let moved = Recoverable::InSource;
-    out.add(Item::approximated("notesMoved", report.notes_moved, ("note", "notes"), "moved before their paragraph", moved.clone()));
+    out.add(Item::approximated("notesMoved", report.notes_moved, ("note", "notes"), "moved before the paragraph", moved.clone()));
     out.add(Item::approximated(
         "emptyParagraphsDropped",
         report.empty_paragraphs_dropped,

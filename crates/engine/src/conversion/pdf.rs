@@ -15,7 +15,7 @@ pub(crate) fn pdf(s: &Session, job: &PdfJob) -> ConversionReport {
     let theatre = s.script.settings.theatre;
     out.add(Item::info("pages", sheets.len(), ("page", "pages"), "printed").with_detail([job.layout.paper.name().to_string()]));
     let profile = theatre.map_or_else(|| "film".to_string(), |t| format!("theatre, speech layout {}", t.id()));
-    out.add(Item::info("profile", 1, ("profile", "profiles"), "applied").with_detail([profile]));
+    out.add(Item::info("profile", 1, ("profile", "profiles"), "in use").with_detail([profile]));
     out.add(Item::info("castPages", job.extras.cast.len(), ("cast page", "cast pages"), "printed after the title page"));
     if !job.extras.cast.is_empty() {
         add_cast_descriptions(&mut out, s);
