@@ -360,6 +360,20 @@ fn the_picker_starts_in_the_project_exports_folder() {
 }
 
 #[test]
+fn the_report_follows_an_edit_made_while_the_window_is_open() {
+    let dir = scratch("stale");
+    let mut h = window_on(&dir, "night.fountain", BONEYARDS, Language::English);
+    open_export(&mut h, "ui.exportPdf", &dir.join("night.pdf"));
+    assert!(shows(&h, "2 pages printed"), "the first report counts the pages");
+    let last = h.state().session.script.paras.last().unwrap().clone();
+    h.state_mut().session.script.paras.extend(std::iter::repeat_n(last, 200));
+    h.state_mut().session.invalidate();
+    step(&mut h, 3);
+    assert!(!shows(&h, "2 pages printed"), "the report describes the script being exported");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_picker_never_creates_the_exports_folder_and_the_file_manager_gets_an_absolute_path() {
     let root = scratch("cancelled");
     let exports = root.join("exports");

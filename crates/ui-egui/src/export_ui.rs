@@ -56,6 +56,7 @@ impl Format {
 /// What a dry run of the export said.
 struct Dry {
     params: Value,
+    revision: u64,
     outcome: Result<Report, String>,
 }
 
@@ -205,10 +206,10 @@ pub(crate) fn command(app: &mut ScriptApp, id: &str, path: Option<String>) -> Re
     Ok(json!({"pending": "export report"}))
 }
 
-/// Run the dry run again when the options changed since the last one.
+/// Run the dry run again when the options or the script changed since the last one.
 fn refresh(app: &mut ScriptApp, w: &mut Window) {
     let (command, params) = w.with_target(true);
-    if w.dry.as_ref().is_some_and(|d| d.params == params) {
+    if w.dry.as_ref().is_some_and(|d| d.params == params && d.revision == app.session.revision()) {
         return;
     }
     let outcome = app.session.run(command, &params).map_err(|e| e.to_string()).map(|v| Report {
@@ -216,7 +217,7 @@ fn refresh(app: &mut ScriptApp, w: &mut Window) {
         overwrites: v["willOverwrite"] == true,
         json: v["report"].clone(),
     });
-    w.dry = Some(Dry { params, outcome });
+    w.dry = Some(Dry { params, revision: app.session.revision(), outcome });
 }
 
 /// The "Format" line: the paper and the profile the file is written with.
