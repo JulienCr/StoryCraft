@@ -10,7 +10,7 @@ Un ADR fige **un** choix d'architecture à fort impact, avec ses options écart�
 | --- | --- | --- | --- |
 | [ADR-001](ADR-001-document-identity.md) | Identité stable des scènes et des blocs, réconciliation | Accepté (2026-11-27) | SC-003 |
 | [ADR-002](ADR-002-lossless-fountain.md) | Fountain sans perte, politique d'export | Accepté | SC-006 |
-| [ADR-003](ADR-003-project-package.md) | Paquet de projet local, SQLite, sauvegarde atomique et recovery | Accepté | SC-008a |
+| [ADR-003](ADR-003-project-package.md) | Paquet de projet local, SQLite, sauvegarde atomique et recovery | Accepté ; amendement 1 (versions du script) Proposé, en attente de H1–H3 | SC-008a, SC-034 |
 | [ADR-004](ADR-004-command-undo.md) | Annulation transversale (texte, identité, bible, notes, propositions IA) | Accepté | SC-008b |
 | [ADR-005](ADR-005-ai-providers-permissions.md) | Fournisseurs IA (`claude -p`, OpenAI-compatible, API Claude), consentement, clés, permissions, pipeline de propositions | Accepté | SC-019a |
 

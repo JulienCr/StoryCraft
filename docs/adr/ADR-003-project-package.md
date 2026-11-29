@@ -4,6 +4,7 @@
 > **Exigences :** DATA-010 à DATA-014, DATA-030 à DATA-034, ARCH-012, ARCH-030/031, ARCH-050, ARCH-052, QA-014, QA-017 · **Décisions :** D-003, D-004 · **Questions :** Q-003, Q-004
 > **Preuve :** spike [`poc/project-spike/`](../../poc/project-spike/) (crate autonome, 36 tests, exécutés sous Windows 11 uniquement)
 > **Hors périmètre :** ADR-004 (undo transversal), ADR-001 (identité), ADR-002 (Fountain lossless). Leurs contenus sont **supposés** (section 4), pas décidés ici.
+> **Amendement 1 (SC-034) :** Proposé, en attente de décision humaine (H1–H3) : section 21.
 
 ## 1. Contexte
 
@@ -354,3 +355,88 @@ cargo run --release --manifest-path poc/project-spike/Cargo.toml --example prim 
 Fichiers : `src/save.rs` (protocole, recovery, garde-fous), `src/fsutil.rs` (écriture durable), `src/schema.rs` (migrations), `src/project.rs` (ouverture, chemins), `src/manifest.rs`, `src/bin/spike-save.rs` (processus fils des tests de crash), `tests/crash_matrix.rs`, `tests/migration.rs`, `tests/package.rs`, `tests/atomic_write.rs`.
 
 Mesures de latence (Windows 11, disque système, 30 sauvegardes par série, 5 000 blocs, 264 Kio ; machine bruitée, trois séries) : sauvegarde complète **53, 61 et 72 ms médian** (p95 79 à 89 ms) ; avec copie de l'ancien texte 57 à 65 ms ; SQLite seul avec les mêmes commits 18 à 19 ms (DELETE) et 10 ms (WAL). Coût des primitives (`--example prim`, médianes de 30) : écriture 0,4 à 0,5 ms, `fsync` du temporaire 1,8 à 3,0 ms, `std::fs::rename` 0,5 ms, vidage du dossier 1,2 à 2,9 ms. Une première version qui validait les identités hors transaction de lecture coûtait 351 ms : chaque requête en autocommit reprend le verrou du fichier (environ 30 µs sous Windows), ce qui est à retenir pour toute boucle de lectures dans le futur crate. `--example replace_variants` reproduit la comparaison de la section 10.3.
+
+## 21. Amendement 1 (SC-034) : conservation des anciens textes du script
+
+> **Statut : Proposé — en attente de décision humaine (H1–H3).** Date : 2026-11-29 · Tâche : SC-034 (première PR, SC-034a) · Exigences : UX-032, DATA-033, DATA-040, DATA-025 · Décision : D-017.
+> **Additif :** `PRAGMA user_version` 2 → 3, `format_version` inchangé (1). Les sections 1 à 20 restent en vigueur et ne sont pas réécrites. Le code de la PR SC-034a implémente l'option A de H1 pour qu'elle soit relue ; il ne doit pas être fusionné avant la réponse de l'humain.
+
+### 21.1 Constat
+
+Le paquet conserve le **hash** des textes passés (`revisions.text_sha256`), jamais les textes. Seules existent les copies de `backups/texts/` : une au plus toutes les 10 minutes, non compressées, sans index ni étiquette, effaçables par contrat (section 7) et supprimées en silence par la rotation (section 13). UX-032 et DATA-033 exigent de comparer des versions et de restaurer : il faut un endroit où garder les anciens textes qui ne soit ni jetable ni partagé avec les médias.
+
+### 21.2 Disposition
+
+- Nouveau dossier **`versions/<2 premiers hex>/<sha256 complet>`**, sans extension, créé avec le paquet (et à la première écriture pour un paquet migré). Il n'est **ni sous `backups/`** (effaçable sans perte de l'oeuvre, section 7) **ni dans `assets/`** (même table et même sémantique que les médias des notes : un nettoyage « médias inutilisés » y supprimerait des versions).
+- Contenu : les **octets exacts** du fichier enregistré (BOM, fins de ligne, encodage), compressés. En-tête de 4 octets : `SCV` puis un octet de méthode (`1` = deflate brut, niveau 6), puis le flux. Une autre méthode (delta, zstd) est un nouvel octet de méthode, pas un nouveau format.
+- Nom = SHA-256 des octets **non compressés**, donc égal à `revisions.text_sha256` : une révision rejoint son texte sans clé supplémentaire, et deux textes identiques partagent un fichier.
+- Écriture par la primitive des assets (`atomic_write`, dossiers créés durablement), extraite dans un module commun : le fichier est durable **avant** la ligne qui le nomme, donc un crash laisse au pire un fichier orphelin. La lecture vérifie l'en-tête, la taille inflatée (plafond du texte du journal, 128 Mio) et le hash : un fichier endommagé est une erreur, jamais d'autres octets.
+
+### 21.3 Index
+
+Migration v3, additive, une transaction, après la copie `VACUUM INTO` de la section 9.5. Table `script_versions` (`STRICT`) : `version_id` (jamais réutilisé), `doc_id`, `revision` (NULL pour un texte de session jamais enregistré), `kind` (`checkpoint`, `manual`, `before_ai`, `before_restore`, `external`), `label`, `pinned`, `text_sha256`, `text_size`, `codec` (`full-deflate`), `taken_at_ms`, `origin_json` (identifiants seulement, jamais de contenu), `text_kept`.
+
+- Un index unique partiel garantit **un seul `checkpoint` par révision** : l'écriture dans la transaction B et la reconstruction sont rejouables sans doublon.
+- Deux déclencheurs : toute colonne autre que `label`, `pinned` et `text_kept` est figée (modifier `text_sha256` est refusé, même avec la valeur d'origine) ; **aucune ligne n'est supprimée**. Une suppression future passera par une migration explicite qui remplace ce déclencheur, donc par une décision visible.
+- `text_kept = 0` dit « texte retiré » : la ligne, sa révision, ses patchs et sa trace IA restent. Aucun code de cette PR ne passe `text_kept` à 0 ni ne supprime un fichier de `versions/`.
+- Pas de colonne `encoding` : les octets exacts suffisent, et le décodage suit la règle du fichier vivant (ADR-002 section 7.5). Un ajout futur est une colonne additive.
+
+### 21.4 Quand une version est prise
+
+- **`checkpoint`** : à chaque sauvegarde qui **change le hash du texte**. Dans `complete()`, après le remplacement du fichier et **avant** la transaction B : le blob est écrit depuis le texte du journal ; la ligne est insérée **dans** la transaction B, avec la ligne `revisions`. La recovery rejoue donc l'écriture du blob (il est réécrit s'il manque ou s'il est abîmé) et ne peut ni oublier la ligne ni la doubler. Une sauvegarde qui ne change que des notes (X9, texte identique) avance la révision sans nouvelle version.
+- **`manual`, `before_ai`, `before_restore`, `external`** : sur action, par `record_version`. Un `checkpoint` ne s'enregistre pas à la main.
+- Jamais depuis l'autosave (hors du paquet, section 13), ni depuis un fichier lu sur le disque derrière notre dos : le texte vient du journal, que StoryCraft a écrit.
+- Si l'écriture du blob échoue (disque plein, dossier occupé), la sauvegarde est déjà validée : l'erreur remonte, le journal reste et `recover` termine après réparation. Aucune version n'est perdue en silence.
+- Les révisions saisies avant la migration n'ont pas de texte conservé : l'historique les liste sans pouvoir les comparer (« texte non conservé »).
+
+### 21.5 Rétention : question ouverte (H2)
+
+**Rien n'est supprimé, ni éclairci, ni plafonné par cette PR.** La décision revient à l'humain :
+
+| Option | Effet | Mesure (200 versions, 120 pages) |
+| --- | --- | --- |
+| A. Jamais automatiquement ; l'auteur élague à la main ; avertissement vers 200 Mo | tout est gardé | 90 à 115 Mo par an à 3 sauvegardes par jour |
+| B. Éclaircir les versions automatiques (20 dernières, une par jour pendant 30 jours, une par semaine) ; `manual` et `before_restore` épinglées ; plan montré avant exécution ; interrupteur « tout conserver » | l'historique de ce qui a compté reste, le bruit part | environ 50 versions gardées sur 200 : 4,4 Mo ; 9 à 11 Mo par an |
+| C. Plafond de taille, plus anciennes automatiques d'abord | disque prévisible | le plafond peut manger une version voulue |
+
+L'étude recommande B ; aucune option n'est retenue ici. Contraintes valables pour toute option : le plan est calculé par une fonction pure et montré avant exécution ; un fichier partagé par plusieurs lignes ne s'efface que si aucune autre ligne ne le désigne ; les lignes `revisions` ne sont jamais supprimées.
+
+### 21.6 Compatibilité et réparation
+
+- Un binaire de schéma 2 reçoit `NewerSchema` : il ne peut pas écrire, ouvre en lecture seule, ne peut ni supprimer une ligne ou un fichier, ni créer un trou dans l'historique puisqu'il ne peut pas sauvegarder (test `a_build_that_only_knows_schema_2_keeps_a_v3_package_read_only`). Refuser l'écriture est la seule voie : une migration sans incrément laisserait un ancien binaire enregistrer des textes sans version.
+- Restaurer une copie `backups/db` d'avant la migration restaure aussi `revisions` d'avant : les blobs plus récents deviennent des orphelins inoffensifs. `rebuild_versions_index` recrée les `checkpoint` depuis `revisions` et les noms de fichiers quand l'index seul a disparu ; étiquettes, épingles et versions non `checkpoint` ne sont pas récupérables.
+- `verify_versions` relit chaque texte gardé et signale un fichier manquant, illisible ou dont le hash ne correspond pas à son nom (comme `verify_assets`). Les orphelins ne sont jamais supprimés automatiquement.
+
+### 21.7 Confidentialité : question ouverte (H3)
+
+`versions/` contient des passages supprimés et des notes `[[ ]]`. Cette PR n'exporte rien et ne lit `versions/` pour aucun autre module ; les garde-fous des PR suivantes (commandes `version.*` réservées à l'humain, aucune entrée du contexte IA, exports Fountain, PDF et FDX limités au script vivant) restent à prouver. Reste à décider si les anciens textes quittent le projet : **A** (proposée par l'étude) exclus de « Exporter projet complet » sauf case cochée, toujours présents dans une copie de dossier ; **B** toujours inclus ; **C** jamais exportés. Pas urgent (archive en S2, DATA-014) mais la phrase est écrite ici pour que l'humain la confirme.
+
+### 21.8 Reconnaissance
+
+`Snapshot` (DATA-040) = version `manual` ; `Draft` = texte courant du paquet ; `ReleasedVersion` reste S3.
+
+### 21.9 Coûts mesurés et alternatives (H1)
+
+Windows 11, un disque local, une machine ; corpus synthétique de 120 pages (47 scènes, 5 219 paragraphes, 266 Ko), 200 versions ; codec `flate2` (Rust).
+
+| | Léger (12 paragraphes modifiés par version) | Lourd (80) |
+| --- | --- | --- |
+| Texte brut, 200 versions | 54,4 Mo | 67,1 Mo |
+| Deflate niveau 6 (retenu) | **18,5 Mo** (92 Ko en moyenne) | **23,4 Mo** (117 Ko) |
+| Deflate niveau 1 | 28,6 Mo (143 Ko) | 36,0 Mo (180 Ko) |
+
+Écriture d'une version (hash, deflate, `fsync`, ligne) : 17,6 ms médian au niveau 6, 11,7 ms au niveau 1. **Sauvegarde du document de référence** (5 000 blocs, 336 Ko, peu compressible) : de 20 ms à 27 ms médian en release, sous le budget de 100 ms de la section 17.9 ; le niveau 6 est donc gardé.
+
+Alternatives, retenues ou écartées **sous réserve de la réponse à H1** : **B**, deltas par paragraphe, environ 70 fois plus petit (0,25 à 0,91 Mo), mais magasin de paragraphes à compter et collecter, manifestes, points de reprise et reconstruction à chaque restauration (la colonne `codec` laisse la porte ouverte) ; **C**, blobs dans SQLite, même taille dans la base mais copiés sept fois par les instantanés quotidiens (124 à 158 Mo) et plus lents à `quick_check`, seul avantage l'atomicité avec la transaction B.
+
+### 21.10 Tests probants
+
+`a_saved_text_can_be_read_back_byte_for_byte_after_the_file_changed`, `identical_text_saves_share_one_blob_and_two_rows`, les dix points de la matrice de crash (`crash_matrix`) étendus à la présence du blob et de la ligne, `recovery_writes_the_blob_a_crash_took_and_is_idempotent`, `recovery_rewrites_a_missing_or_damaged_blob_it_finds_on_replay`, `a_failed_blob_write_leaves_a_save_that_recovery_completes_without_losing_the_version`, `packages_from_schema_1_and_2_migrate_to_3_and_keep_their_data_and_a_backup`, `a_migration_to_schema_3_that_fails_after_any_statement_rolls_back_completely`, `a_build_that_only_knows_schema_2_keeps_a_v3_package_read_only`, `a_version_row_cannot_be_deleted_or_re_pointed`, `verify_versions_reports_missing_corrupt_and_swapped_blobs`, `restoring_a_v2_snapshot_rebuilds_the_index_from_blob_names`. La fonction de plan d'éclaircissement et son test (`thinning_keeps_pinned_the_newest_and_one_per_day`) attendent la réponse à H2.
+
+### 21.11 Questions ouvertes
+
+1. **H1** : accepter cet amendement, et avec quelle option de stockage (A implémentée, B ou C section 21.9).
+2. **H2** : le logiciel peut-il un jour supprimer un ancien texte, et selon quelle option (21.5).
+3. **H3** : les anciens textes quittent-ils le projet à l'export (21.7).
+4. Retirer `backups/texts/` quand les versions existent (ils en dupliquent les points de reprise, 9,9 Mo par document au plus) : à instruire après acceptation.
+5. Inscrire dans l'historique les copies `backups/external/`, `diverged/` et `pristine/` (type `external`) : hors de cette PR.

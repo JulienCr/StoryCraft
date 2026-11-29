@@ -892,6 +892,7 @@ dependencies = [
 name = "storycraft-project"
 version = "0.5.0"
 dependencies = [
+ "flate2",
  "rusqlite",
  "serde",
  "serde_json",
