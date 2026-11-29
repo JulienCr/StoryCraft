@@ -517,7 +517,7 @@ fn units(script: &Script) -> Vec<Unit> {
     let theatre = script.settings.theatre;
     while i < n {
         let Some(p) = script.paras.get(i) else { break };
-        if theatre.is_some() && p.element == Element::SceneHeading {
+        if theatre.is_some() {
             out.extend(theatre::acts_before(script, i).into_iter().map(Unit::Act));
         }
         match p.element {

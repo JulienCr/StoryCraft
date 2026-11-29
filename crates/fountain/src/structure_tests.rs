@@ -69,6 +69,17 @@ fn sections_round_trip() {
 }
 
 #[test]
+fn sections_with_no_scene_heading_keep_their_place_through_a_write() {
+    let src = "# ACTE I.\n\nDarkness.\n\n# ACTE II.\n\n## SCENE I.\n\nA salon.\n\nGERALD\nWho is there?\n";
+    let s = parse(src);
+    assert!(s.structure_tail.is_empty(), "every section sits before the text it opens");
+    let out = write(&s);
+    let at = |needle: &str| out.find(needle).unwrap_or_else(|| panic!("{needle} in {out}"));
+    assert!(at("# ACTE I.") < at("Darkness.") && at("Darkness.") < at("# ACTE II.") && at("## SCENE I.") < at("A salon."), "{out}");
+    assert_eq!(parse(&out).structure_points().len(), 3);
+}
+
+#[test]
 fn hostile_sections() {
     let s = parse("#\n\n###########\n\n=\n\n# \u{7}x\n\nINT. A - DAY\n");
     assert!(s.structure_count() >= 2);

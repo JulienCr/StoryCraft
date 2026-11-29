@@ -200,8 +200,8 @@ pub fn cast_pages(script: &Script, cast: &[CastEntry]) -> Vec<Page> {
     pages.into_iter().map(|lines| Page { number: None, label: String::new(), title_page: false, lines }).collect()
 }
 
-/// Act titles that print before scene heading `i`: its Act structure points, except one the
-/// preceding General paragraph already prints.
+/// Act titles that print before paragraph `i` (a heading, or the text an act with no heading
+/// after it opens): its Act structure points, except one the preceding General paragraph prints.
 pub(crate) fn acts_before(script: &Script, i: usize) -> Vec<String> {
     let Some(p) = script.paras.get(i) else { return Vec::new() };
     let printed: Option<&Para> = i.checked_sub(1).and_then(|k| script.paras.get(k)).filter(|q| q.element == Element::General);

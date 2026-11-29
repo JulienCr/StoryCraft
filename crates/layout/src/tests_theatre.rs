@@ -245,6 +245,19 @@ fn an_act_with_no_scene_yet_and_a_general_heading_already_printed() {
 }
 
 #[test]
+fn an_act_with_text_but_no_scene_heading_after_it_prints_before_its_text() {
+    let mut s = with_act(TheatreStyle::Centered);
+    s.paras.push(Para::new(Element::Action, "Plus tard."));
+    s.paras[3].structure.push(StructurePoint::new(StructureKind::Act, "Acte II", "", None));
+    s.normalize().unwrap();
+    let l = layout(&s);
+    let lines: Vec<&Line> = l.pages.iter().flat_map(|p| &p.lines).collect();
+    let act = lines.iter().position(|x| x.kind == LineKind::Act && x.text == "ACTE II").expect("act II prints");
+    let text = lines.iter().position(|x| x.para == Some(3)).unwrap();
+    assert!(act < text, "and it prints before the text it opens, not after the last line");
+}
+
+#[test]
 fn a_film_script_prints_no_act_heading_for_any_act_point_even_one_after_its_last_scene() {
     let mut film = with_act(TheatreStyle::Centered);
     film.settings = Settings::default();
