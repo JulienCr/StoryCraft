@@ -1109,8 +1109,8 @@
   "{n} unchanged scenes": "{n} scènes inchangées",
   "Versions are kept by an enriched project: File › Create Enriched Project…": "Les versions sont conservées par un projet enrichi : Fichier › Créer un projet enrichi…",
   "Restore this version": "Restaurer cette version",
-  "Restore this version?": "Restaurer cette version ?",
-  "Only the text is restored; notes, scene sheets and the bible do not change.": "Seul le texte est restauré ; notes, fiches de scène et bible ne changent pas.",
+  "Restore this version?": "Restaurer cette version ?",
+  "Only the text is restored; notes, scene sheets and the bible do not change.": "Seul le texte est restauré ; notes, fiches de scène et bible ne changent pas.",
   "The current draft is kept first as a version (Before restore), and Ctrl+Z undoes the restore.": "Le brouillon actuel est d’abord conservé comme version (Avant restauration), et Ctrl+Z annule la restauration.",
   "Version of {date} restored. Ctrl+Z to undo.": "Version du {date} restaurée. Ctrl+Z pour annuler.",
   "Restore {name}": "Restaurer {name}"

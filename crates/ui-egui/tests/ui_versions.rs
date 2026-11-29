@@ -253,8 +253,8 @@ fn a_restore_started_from_the_comparison_closes_it() {
     assert!(versions_ui::showing(h.state()));
     h.get_by_label("Restaurer cette version").click();
     step(&mut h, 3);
-    h.get_by_label("Restaurer cette version ?");
-    h.get_by_label("Seul le texte est restauré ; notes, fiches de scène et bible ne changent pas.");
+    h.get_by_label("Restaurer cette version\u{202f}?");
+    h.get_by_label("Seul le texte est restauré\u{202f}; notes, fiches de scène et bible ne changent pas.");
     h.get_by_label("Restaurer").click();
     step(&mut h, 4);
     assert!(!versions_ui::showing(h.state()), "the page is the restored script, not a stale comparison");
