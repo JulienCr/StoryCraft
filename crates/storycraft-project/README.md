@@ -10,6 +10,7 @@ MonProjet.storycraft/
   scripts/*.fountain      texte canonique, octets exacts
   storycraft.sqlite       identité, journal de sauvegarde, révisions, side store, assets (journal_mode=DELETE)
   assets/<2 hex>/<sha256> contenu adressé, sans extension
+  versions/<2 hex>/<sha256> chaque texte enregistré, compressé (schéma v3, jamais sous backups/)
   backups/{texts,db,pristine}/   rotation sauf `pristine/` et les copies d'avant migration
   exports/
 ```
@@ -38,6 +39,14 @@ Migration additive : `block_map.signature` (texte opaque, `NULL` pour les lignes
 déclarées `Author` (`bible_*`, lignes JSON dans `side_rows`, voir le crate `storycraft-bible`) et quatre index
 d'expression sur les champs JSON relationnels. `Project::side_rows_by` lit par ces index. Un binaire qui ne connaît
 que v1 ouvre un paquet v2 en lecture seule.
+
+## Schéma v3 (SC-034a, amendement 1 d'ADR-003, en attente de décision humaine)
+
+Migration additive : la table `script_versions` indexe les textes gardés dans `versions/`. Chaque sauvegarde qui change
+le texte écrit son blob avant la transaction B (donc rejouable par `recover`) et sa ligne `checkpoint` dans B ;
+`record_version`, `set_version_label`, `read_version_text`, `verify_versions` et `rebuild_versions_index` complètent
+l'API. Aucune ligne ni aucun fichier n'est supprimé : la rétention (H2) n'est pas décidée. Un binaire qui ne connaît
+que v2 ouvre un paquet v3 en lecture seule.
 
 ## Tests
 
