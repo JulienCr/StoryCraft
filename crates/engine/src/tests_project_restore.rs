@@ -226,6 +226,24 @@ fn unsaved_changes_in_the_open_project_stop_the_restore_of_another() {
 }
 
 #[test]
+fn unsaved_edits_of_a_standalone_script_stop_the_restore_of_a_damaged_project() {
+    let d = dir();
+    let (_a, _a_root, root, _b) = damaged_project_beside_an_open_one(d.path());
+    let mut s = crate::tests_annotation::session(d.path());
+    let file = d.path().join("loose.fountain");
+    std::fs::write(&file, NIGHT).unwrap();
+    run(&mut s, "file.open", json!({"path": file.to_str().unwrap()}));
+    type_at(&mut s, 1, " Unsaved.");
+    let listed = run(&mut s, "project.listBackups", json!({"root": root.to_str().unwrap()}));
+    let newest = listed["backups"][0]["path"].as_str().unwrap().to_string();
+
+    let err = s.run("project.restoreBackup", &json!({"root": root.to_str().unwrap(), "path": newest})).unwrap_err();
+
+    assert!(matches!(&err, CmdError::Disabled(m) if m.contains("save the script first")), "{err}");
+    assert!(!s.has_project() && s.dirty && s.script.paras[1].text.ends_with("Unsaved."), "the unsaved script is still there");
+}
+
+#[test]
 fn restore_reports_a_script_that_changed_since_the_backup() {
     let d = dir();
     let Story { mut s, snapshot: copy, .. } = story(d.path());

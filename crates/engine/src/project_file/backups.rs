@@ -62,8 +62,9 @@ pub(crate) fn restore(s: &mut Session, v: &Value) -> CmdResult {
     }
     let opts = RestoreOptions::default();
     let backup = inspect_db_backup(&root, Path::new(p::req_str(v, "path")?), &opts).map_err(failed)?;
-    if s.project.as_ref().is_some_and(|l| s.dirty || !l.pending_patches().is_empty()) {
-        return Err(CmdError::Disabled("save the project first: restoring reopens it, and unsaved changes would be lost".into()));
+    if s.dirty || s.project.as_ref().is_some_and(|l| !l.pending_patches().is_empty()) {
+        let what = if s.has_project() { "project" } else { "script" };
+        return Err(CmdError::Disabled(format!("save the {what} first: restoring reopens the project, and unsaved changes would be lost")));
     }
     // Another project stays open until the reopen replaces it, as with any `file.open`.
     let same = s.project_root().is_some_and(|open| same_path(&open, &root));

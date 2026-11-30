@@ -226,6 +226,14 @@ fn stage(backup: &Path, tmp: &Path, migrations: &[Migration]) -> Result<u32> {
     validate(tmp, migrations)
 }
 
+/// Let SQLite finish what an interrupted writer left: any read of a read-write connection rolls a hot
+/// journal back. What is set aside next is then not needed by the old database to be whole.
+fn settle(db: &Path) {
+    if let Ok(conn) = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_WRITE) {
+        let _ = conn.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0));
+    }
+}
+
 /// `path` plus a SQLite sidecar suffix: `storycraft.sqlite-journal`.
 fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
@@ -269,6 +277,7 @@ fn replace(from: &Path, to: &Path) -> Result<()> {
 /// (`-journal`, `-wal`, `-shm`) are moved next to the safety copy, never deleted.
 pub fn restore_db_backup(root: &Path, backup: &Path, opts: &RestoreOptions) -> Result<DbRestore> {
     let info = inspect_db_backup(root, backup, opts)?;
+    settle(&root.join(DB_FILE));
     let safety_copy = keep_current(root, &backups_dir(root))?;
     reach(opts, RestoreStep::SafetyCopied)?;
     let db = root.join(DB_FILE);

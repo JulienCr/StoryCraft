@@ -223,12 +223,17 @@ fn beside(file: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(format!("{}{suffix}", file.display()))
 }
 
+/// A journal SQLite leaves alone (zeroed header: not hot), so it is still there when the restore looks.
+fn unreadable_journal() -> Vec<u8> {
+    vec![0; 512]
+}
+
 #[test]
 fn the_old_databases_journal_is_set_aside_with_the_safety_copy_not_left_beside_the_restored_one() {
     let dir = tempfile::tempdir().unwrap();
     let snapshot = with_snapshot_then_newer_save(dir.path());
     let journal = beside(&dir.path().join(DB_FILE), "-journal");
-    let planted = b"the hot journal of the old database".to_vec();
+    let planted = unreadable_journal();
     fs::write(&journal, &planted).unwrap();
 
     let done = restore_db_backup(dir.path(), &snapshot, &RestoreOptions::default()).unwrap();
@@ -242,19 +247,57 @@ fn the_old_databases_journal_is_set_aside_with_the_safety_copy_not_left_beside_t
     assert!(list_db_backups(dir.path()).unwrap().iter().all(|b| !b.path.to_string_lossy().ends_with("-journal")));
 }
 
+/// Leave `db` as a crashed writer would: uncommitted pages in the file and the hot journal that undoes them.
+fn plant_hot_journal(db: &Path) {
+    let conn = Connection::open(db).unwrap();
+    conn.execute_batch(
+        "PRAGMA cache_size = 1; BEGIN; CREATE TABLE junk(x BLOB);
+         WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 3000) INSERT INTO junk SELECT randomblob(900) FROM c;",
+    )
+    .unwrap();
+    let journal = beside(db, "-journal");
+    let (db_bytes, journal_bytes) = (fs::read(db).unwrap(), fs::read(&journal).unwrap());
+    drop(conn);
+    fs::write(db, db_bytes).unwrap();
+    fs::write(&journal, journal_bytes).unwrap();
+}
+
+fn has_junk(db: &Path) -> bool {
+    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'junk'", [], |r| r.get::<_, i64>(0)).unwrap() > 0
+}
+
+#[test]
+fn a_hot_journal_is_rolled_back_before_it_can_be_set_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let snapshot = with_snapshot_then_newer_save(dir.path());
+    let db = dir.path().join(DB_FILE);
+    plant_hot_journal(&db);
+    assert!(beside(&db, "-journal").exists());
+
+    restore_db_backup(dir.path(), &snapshot, &crash_at(RestoreStep::SidecarsMoved)).unwrap_err();
+
+    assert!(!beside(&db, "-journal").exists(), "nothing is left for the old database to need from a journal that moves");
+    assert!(!has_junk(&db), "the uncommitted pages of the interrupted writer are rolled back, not exposed");
+
+    let done = restore_db_backup(dir.path(), &snapshot, &RestoreOptions::default()).unwrap();
+    let copy = done.safety_copy.unwrap();
+    assert!(!beside(&copy, "-journal").exists() && !has_junk(&copy), "the safety copy is the recovered database");
+}
+
 #[test]
 fn a_failed_replace_puts_the_old_sidecars_back_beside_the_old_database() {
     let dir = tempfile::tempdir().unwrap();
     let snapshot = with_snapshot_then_newer_save(dir.path());
     let before = fs::read(dir.path().join(DB_FILE)).unwrap();
     let journal = beside(&dir.path().join(DB_FILE), "-journal");
-    fs::write(&journal, b"hot").unwrap();
+    fs::write(&journal, unreadable_journal()).unwrap();
     let kept = db_files(dir.path());
 
     let err = restore_db_backup(dir.path(), &snapshot, &crash_at(RestoreStep::SidecarsMoved)).unwrap_err();
 
     assert!(err.to_string().contains("injected"), "{err:?}");
-    assert_eq!(fs::read(&journal).unwrap(), b"hot", "the journal is back where the old database expects it");
+    assert_eq!(fs::read(&journal).unwrap(), unreadable_journal(), "the journal is back where the old database expects it");
     assert_eq!(fs::read(dir.path().join(DB_FILE)).unwrap(), before);
     assert!(temp_files(dir.path()).is_empty());
     let after = db_files(dir.path());
@@ -267,12 +310,12 @@ fn a_corrupt_databases_journal_is_kept_with_its_raw_copy() {
     let dir = tempfile::tempdir().unwrap();
     let snapshot = with_snapshot_then_newer_save(dir.path());
     fs::write(dir.path().join(DB_FILE), vec![0x5a_u8; 8192]).unwrap();
-    fs::write(beside(&dir.path().join(DB_FILE), "-journal"), b"journal of the damaged database").unwrap();
+    fs::write(beside(&dir.path().join(DB_FILE), "-journal"), unreadable_journal()).unwrap();
 
     let done = restore_db_backup(dir.path(), &snapshot, &RestoreOptions::default()).unwrap();
 
     let copy = done.safety_copy.unwrap();
-    assert_eq!(fs::read(beside(&copy, "-journal")).unwrap(), b"journal of the damaged database");
+    assert_eq!(fs::read(beside(&copy, "-journal")).unwrap(), unreadable_journal());
     assert!(!beside(&dir.path().join(DB_FILE), "-journal").exists());
 }
 
