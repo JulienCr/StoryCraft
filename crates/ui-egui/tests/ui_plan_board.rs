@@ -295,6 +295,7 @@ fn a_play_marked_with_sections_shows_its_headers_and_an_empty_state_until_the_sc
     let dir = scratch("sections-only");
     let mut h = plan_over(&dir, SECTIONS_PLAY, false);
     h.state_mut().execute("ui.toggleNavigator", json!({})).unwrap();
+    h.state_mut().execute("ui.toggleInspector", json!({})).unwrap();
     step(&mut h, 3);
     assert!(shown_scenes(&h).is_empty(), "no scene heading, no card");
     assert_eq!(headers(&h).iter().map(|(p, _)| *p).collect::<Vec<_>>(), [0, 1, 2, 3, 4], "every act and section is still drawn");
@@ -318,6 +319,7 @@ fn a_board_with_acts_and_no_sections_has_the_empty_state_but_no_button() {
     let dir = scratch("acts-only");
     let mut h = plan_over(&dir, "# ACTE I.\n\nUn salon.\n", false);
     h.state_mut().execute("ui.toggleNavigator", json!({})).unwrap();
+    h.state_mut().execute("ui.toggleInspector", json!({})).unwrap();
     step(&mut h, 3);
     assert_eq!(headers(&h).iter().map(|(p, _)| *p).collect::<Vec<_>>(), [0]);
     assert!(h.query_by_label_contains("No scene: scenes start at a scene heading.").is_some());

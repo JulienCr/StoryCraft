@@ -779,7 +779,7 @@
   "No scenes yet: add a scene heading.": "No scenes yet: add a scene heading.",
   "{n} section ##": "{n} section ##",
   "{n} sections ##": "{n} sections ##",
-  "This text marks its scenes with `##` sections. StoryCraft does not count them as scenes (plan, sheets, moves). Turn them into scene headings?": "This text marks its scenes with `##` sections. StoryCraft does not count them as scenes (plan, sheets, moves). Turn them into scene headings?",
+  "This text marks its scenes with ## sections. StoryCraft does not count them as scenes (plan, sheets, moves). Turn them into scene headings?": "This text marks its scenes with ## sections. StoryCraft does not count them as scenes (plan, sheets, moves). Turn them into scene headings?",
   "Transform": "Transform",
   "Not now": "Not now",
   "{n} scene created. Ctrl+Z to undo.": "{n} scene created. Ctrl+Z to undo.",

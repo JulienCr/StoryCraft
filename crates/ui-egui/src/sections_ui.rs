@@ -46,7 +46,7 @@ pub fn banner(app: &mut ScriptApp, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(lang.count(plan.scenes, "{n} section ##", "{n} sections ##")).strong().color(t.accent));
             ui.label(lang.text(
-                "This text marks its scenes with `##` sections. StoryCraft does not count them as scenes (plan, sheets, moves). Turn them into scene headings?",
+                "This text marks its scenes with ## sections. StoryCraft does not count them as scenes (plan, sheets, moves). Turn them into scene headings?",
             ));
             button(app, ui, "Transform");
             if ui.button(lang.text("Not now")).clicked() {

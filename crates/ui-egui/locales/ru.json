@@ -779,7 +779,7 @@
   "No scenes yet: add a scene heading.": "Сцен пока нет: добавьте заголовок сцены.",
   "{n} section ##": "{n} раздел ##",
   "{n} sections ##": "Разделов ##: {n}",
-  "This text marks its scenes with `##` sections. StoryCraft does not count them as scenes (plan, sheets, moves). Turn them into scene headings?": "В этом тексте сцены отмечены разделами `##`. StoryCraft не считает их сценами (план, карточки, перемещения). Превратить их в заголовки сцен?",
+  "This text marks its scenes with ## sections. StoryCraft does not count them as scenes (plan, sheets, moves). Turn them into scene headings?": "В этом тексте сцены отмечены разделами ##. StoryCraft не считает их сценами (план, карточки, перемещения). Превратить их в заголовки сцен?",
   "Transform": "Преобразовать",
   "Not now": "Не сейчас",
   "{n} scene created. Ctrl+Z to undo.": "Создана {n} сцена. Ctrl+Z, чтобы отменить.",

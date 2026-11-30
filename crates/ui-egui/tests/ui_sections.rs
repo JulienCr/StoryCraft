@@ -14,7 +14,7 @@ type Window = egui_kittest::Harness<'static, ScriptApp>;
 const PLAY: &str =
     "# ACTE I.\n\n## SCÈNE I.\n\nARNOLPHE\nEh bien, nous voici.\n\n## SCÈNE II.\n\nAGNÈS\nMe voici.\n\n# ACTE II.\n\n## SCÈNE I.\n\nUn salon.\n";
 const FILM: &str = "INT. KITCHEN - NIGHT\n\nMarta pours coffee.\n\nEXT. STREET - DAY\n\nRain falls.\n";
-const BANNER: &str = "This text marks its scenes with `##` sections";
+const BANNER: &str = "This text marks its scenes with ## sections";
 const NAVIGATOR_BUTTON: &str = "Turn the ## sections into scenes";
 
 fn step(h: &mut Window, n: usize) {
@@ -82,7 +82,7 @@ fn the_banner_speaks_french_in_the_french_window() {
     let dir = scratch("french");
     let mut h = window(&dir, Language::French);
     open(&mut h, &dir, "play.fountain", PLAY);
-    assert!(h.query_by_label_contains("Ce texte marque ses scènes avec des sections `##`").is_some());
+    assert!(h.query_by_label_contains("Ce texte marque ses scènes avec des sections ##").is_some());
     assert!(h.query_by_label("Transformer").is_some() && h.query_by_label("Pas maintenant").is_some());
     h.get_by_label("Transformer").click();
     step(&mut h, 3);
@@ -127,20 +127,21 @@ fn not_now_hides_the_banner_until_another_document_is_opened() {
 }
 
 #[test]
-fn the_navigator_offers_the_conversion_instead_of_asking_for_a_scene_heading() {
+fn the_navigator_and_the_inspector_offer_the_conversion_instead_of_asking_for_a_scene_heading() {
     let dir = scratch("navigator");
     let mut h = window(&dir, Language::English);
-    h.state_mut().execute("ui.toggleInspector", json!({})).unwrap();
     open(&mut h, &dir, "play.fountain", PLAY);
-    assert!(h.query_by_label_contains("The ## sections are not counted as scenes.").is_some());
+    // Both panels (Navigator, Inspector Scene tab) carry the line and the button.
+    assert_eq!(h.get_all_by_label_contains("The ## sections are not counted as scenes.").count(), 2);
     assert!(h.query_by_label_contains("Start a paragraph with INT. or EXT.").is_none(), "the hint no longer contradicts the acts listed");
-    h.get_by_label(NAVIGATOR_BUTTON).click();
+    assert_eq!(h.get_all_by_label(NAVIGATOR_BUTTON).count(), 2);
+    h.get_all_by_label(NAVIGATOR_BUTTON).last().unwrap().click();
     step(&mut h, 3);
     assert_eq!(h.state().session.script.scenes().len(), 3);
     assert!(h.query_by_label(NAVIGATOR_BUTTON).is_none());
-    // A play with acts only keeps the plain hint.
+    // A play with acts only keeps the plain hint in both.
     open(&mut h, &dir, "acts.fountain", "# ACTE I.\n\nUn salon.\n");
-    assert!(h.query_by_label_contains("Start a paragraph with INT. or EXT.").is_some());
+    assert_eq!(h.get_all_by_label_contains("Start a paragraph with INT. or EXT.").count(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

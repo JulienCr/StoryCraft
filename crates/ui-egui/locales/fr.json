@@ -779,7 +779,7 @@
   "No scenes yet: add a scene heading.": "Pas encore de scène : ajoutez un en-tête de scène.",
   "{n} section ##": "{n} section ##",
   "{n} sections ##": "{n} sections ##",
-  "This text marks its scenes with `##` sections. StoryCraft does not count them as scenes (plan, sheets, moves). Turn them into scene headings?": "Ce texte marque ses scènes avec des sections `##`. StoryCraft ne les compte pas comme des scènes (plan, fiches, déplacements). Les transformer en en-têtes de scène ?",
+  "This text marks its scenes with ## sections. StoryCraft does not count them as scenes (plan, sheets, moves). Turn them into scene headings?": "Ce texte marque ses scènes avec des sections ##. StoryCraft ne les compte pas comme des scènes (plan, fiches, déplacements). Les transformer en en-têtes de scène ?",
   "Transform": "Transformer",
   "Not now": "Pas maintenant",
   "{n} scene created. Ctrl+Z to undo.": "{n} scène créée. Ctrl+Z pour annuler.",
