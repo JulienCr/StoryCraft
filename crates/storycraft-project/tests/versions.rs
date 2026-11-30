@@ -11,8 +11,8 @@ use rusqlite::Connection;
 use serde_json::json;
 use storycraft_project::schema::{self, MIGRATIONS};
 use storycraft_project::{
-    DB_FILE, Error, Fault, FaultMode, IdentityRows, Limits, NewVersion, OpenOptions, Project, RecoveryAction, SaveOptions, SaveRequest, Step,
-    VersionKind, VersionProblem, sha256_hex,
+    DB_FILE, Error, Fault, FaultMode, IdentityRows, Limits, NewVersion, OpenOptions, Project, PruneRefusal, RecoveryAction, SaveOptions, SaveRequest,
+    Step, VersionKind, VersionProblem, VersionRecord, sha256_hex,
 };
 
 fn db(dir: &Path) -> Connection {
@@ -572,4 +572,176 @@ fn the_reference_document_saves_under_the_budget_with_its_version_kept() {
     times.sort_by(f64::total_cmp);
     println!("save median {:.1} ms, p95 {:.1} ms, max {:.1} ms", times[times.len() / 2], times[times.len() * 95 / 100], times[times.len() - 1]);
     assert!(times[times.len() / 2] < 100.0, "ADR-003 section 17.9: the reference save stays under 100 ms median");
+}
+
+// -- manual pruning (D-019 b) -----------------------------------------------
+
+/// Three saved texts (versions 1 to 3, text 3 the newest) and their version ids.
+fn three_texts(dir: &Path) -> (Project, [i64; 3]) {
+    let mut p = seeded(dir);
+    save_text(&mut p, &new_text());
+    save_text(&mut p, b"third text\r\n");
+    let ids: Vec<i64> = p.versions(DOC).unwrap().iter().map(|v| v.version_id).collect();
+    (p, [ids[0], ids[1], ids[2]])
+}
+
+fn refusals(plan: &storycraft_project::PrunePlan) -> Vec<(i64, PruneRefusal)> {
+    plan.refused.iter().map(|r| (r.version_id, r.why)).collect()
+}
+
+#[test]
+fn prune_never_touches_pinned_or_newest() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut p, [v1, v2, v3]) = three_texts(dir.path());
+    p.set_version_pinned(v1, true).unwrap();
+    let named = p.record_version(DOC, b"third text\r\n", &manual(Some("keep"), Some(3))).unwrap();
+    assert!(named.pinned, "a named version is born pinned");
+
+    let plan = p.plan_prune(&[v1, v2, v3, named.version_id]).unwrap();
+    assert_eq!(plan.rows, [v2, v3], "v3 is no longer the newest once a later version exists");
+    assert_eq!(refusals(&plan), [(v1, PruneRefusal::Pinned), (named.version_id, PruneRefusal::Pinned)]);
+
+    p.set_version_pinned(named.version_id, false).unwrap();
+    let plan = p.plan_prune(&[named.version_id, v1]).unwrap();
+    assert_eq!(refusals(&plan), [(named.version_id, PruneRefusal::Newest), (v1, PruneRefusal::Pinned)]);
+    assert!(plan.rows.is_empty() && plan.freed_bytes == 0, "refusing everything frees nothing");
+    assert_eq!(p.prune(&plan).unwrap().rows, 0, "an empty plan is a no-op, not an error");
+    assert!(p.versions(DOC).unwrap().iter().all(|v| v.text_kept), "nothing was pruned");
+    assert_eq!(refusals(&p.plan_prune(&[999]).unwrap()), [(999, PruneRefusal::Unknown)]);
+}
+
+#[test]
+fn a_blob_shared_by_a_kept_row_is_not_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = seeded(dir.path());
+    save_text(&mut p, &new_text());
+    save_text(&mut p, &old_text());
+    save_text(&mut p, b"fourth text\r\n");
+    let ids: Vec<i64> = p.versions(DOC).unwrap().iter().map(|v| v.version_id).collect();
+    let old = sha256_hex(&old_text());
+
+    let plan = p.plan_prune(&[ids[0]]).unwrap();
+    assert_eq!(plan.rows, [ids[0]]);
+    assert!(plan.freed.is_empty() && plan.freed_bytes == 0, "version 3 still holds this text");
+    assert_eq!(plan.shared.iter().map(|t| t.sha256.as_str()).collect::<Vec<_>>(), [old.as_str()]);
+    let report = p.prune(&plan).unwrap();
+    assert_eq!((report.rows, report.texts_deleted, report.bytes_freed), (1, 0, 0));
+    assert!(blob_path(dir.path(), &old).is_file());
+    assert_eq!(p.read_version_text(ids[2]).unwrap().as_deref(), Some(old_text().as_slice()), "the kept row still reads its text");
+    assert_eq!(p.read_version_text(ids[0]).unwrap(), None);
+    assert!(p.verify_versions().unwrap().is_empty());
+
+    let plan = p.plan_prune(&[ids[2]]).unwrap();
+    assert_eq!(plan.freed.iter().map(|t| t.sha256.as_str()).collect::<Vec<_>>(), [old.as_str()], "the last row to give it up frees it");
+    assert!(plan.freed_bytes > 0 && plan.shared.is_empty());
+    assert_eq!(p.prune(&plan).unwrap().texts_deleted, 1);
+    assert!(!blob_path(dir.path(), &old).exists());
+    assert!(p.verify_versions().unwrap().is_empty(), "no kept row names the file any more");
+}
+
+#[test]
+fn a_stale_plan_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut p, [v1, v2, _]) = three_texts(dir.path());
+    let plan = p.plan_prune(&[v1, v2]).unwrap();
+    assert_eq!(plan.rows, [v1, v2]);
+
+    p.set_version_pinned(v2, true).unwrap();
+    assert!(matches!(p.prune(&plan), Err(Error::Invalid(m)) if m.contains("stale")), "a row was pinned after the plan was shown");
+    assert!(p.versions(DOC).unwrap().iter().all(|v| v.text_kept), "a refused plan prunes nothing, not even its still-valid rows");
+    assert!(blob_path(dir.path(), &sha256_hex(&old_text())).is_file());
+
+    p.set_version_pinned(v2, false).unwrap();
+    let plan = p.plan_prune(&[v1, v2]).unwrap();
+    p.prune(&plan).unwrap();
+    assert!(matches!(p.prune(&plan), Err(Error::Invalid(m)) if m.contains("stale")), "the same plan twice");
+}
+
+#[test]
+fn a_pruned_text_keeps_its_row_and_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut p, [v1, ..]) = three_texts(dir.path());
+    let (rows_before, revisions_before) = (p.versions(DOC).unwrap(), p.revisions(DOC).unwrap());
+    let plan = p.plan_prune(&[v1]).unwrap();
+    let report = p.prune(&plan).unwrap();
+    assert_eq!((report.rows, report.texts_deleted), (1, 1));
+
+    let rows_after = p.versions(DOC).unwrap();
+    assert_eq!(rows_after.len(), rows_before.len());
+    assert!(!rows_after[0].text_kept);
+    assert_eq!(VersionRecord { text_kept: true, ..rows_after[0].clone() }, rows_before[0], "only the text flag moved");
+    assert_eq!(rows_after[1..], rows_before[1..]);
+    assert_eq!(p.revisions(DOC).unwrap(), revisions_before, "the history line stays");
+    assert_eq!(p.read_text(&rows_before[0].text_sha256).unwrap(), None);
+    assert!(db(dir.path()).execute("DELETE FROM script_versions WHERE version_id = ?1", [v1]).is_err(), "a pruned row is still never deleted");
+    assert_eq!(refusals(&p.plan_prune(&[v1]).unwrap()), [(v1, PruneRefusal::AlreadyPruned)]);
+}
+
+#[test]
+fn a_crash_between_update_and_unlink_leaves_an_orphan_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut p, [v1, v2, v3]) = three_texts(dir.path());
+    let (old, aside) = (sha256_hex(&old_text()), dir.path().join("kept-aside"));
+    // A folder where the file belongs: the deletion fails after the rows are committed, as a crash would stop it.
+    fs::rename(blob_path(dir.path(), &old), &aside).unwrap();
+    fs::create_dir_all(blob_path(dir.path(), &old).join("in the way")).unwrap();
+    let plan = p.plan_prune(&[v1]).unwrap();
+    assert!(matches!(p.prune(&plan), Err(Error::Io(_))));
+    drop(p);
+
+    let mut p = reopen(dir.path());
+    assert!(!p.version(v1).unwrap().unwrap().text_kept, "the row update was committed first");
+    for v in [v2, v3] {
+        assert!(p.read_version_text(v).unwrap().is_some(), "every kept row still reads its text");
+    }
+    assert!(p.verify_versions().unwrap().is_empty(), "an orphan is not a damaged text");
+
+    fs::remove_dir_all(blob_path(dir.path(), &old)).unwrap();
+    fs::rename(&aside, blob_path(dir.path(), &old)).unwrap();
+    assert!(p.collect_pruned_texts().unwrap().1 > 0, "a rerun collects the orphan");
+    assert!(!blob_path(dir.path(), &old).exists());
+    assert_eq!(p.collect_pruned_texts().unwrap(), (0, 0), "and only once");
+    assert!(p.read_version_text(v3).unwrap().is_some());
+}
+
+#[test]
+fn the_next_prune_of_another_row_collects_a_crash_orphan() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut p, [v1, v2, v3]) = three_texts(dir.path());
+    let (old, aside) = (sha256_hex(&old_text()), dir.path().join("kept-aside"));
+    fs::rename(blob_path(dir.path(), &old), &aside).unwrap();
+    fs::create_dir_all(blob_path(dir.path(), &old).join("in the way")).unwrap();
+    let plan = p.plan_prune(&[v1]).unwrap();
+    assert!(matches!(p.prune(&plan), Err(Error::Io(_))));
+    fs::remove_dir_all(blob_path(dir.path(), &old)).unwrap();
+    fs::rename(&aside, blob_path(dir.path(), &old)).unwrap();
+
+    let plan = p.plan_prune(&[v2]).unwrap();
+    let report = p.prune(&plan).unwrap();
+    assert_eq!(report.texts_deleted, 2, "the planned text and the orphan of the earlier crash");
+    assert!(!blob_path(dir.path(), &old).exists());
+    assert!(p.read_version_text(v3).unwrap().is_some());
+}
+
+#[test]
+fn the_disk_weight_counts_every_blob_once_and_shrinks_after_a_prune() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = seeded(dir.path());
+    assert_eq!(p.versions_disk_bytes(), fs::metadata(blob_path(dir.path(), &sha256_hex(&old_text()))).unwrap().len());
+    save_text(&mut p, &new_text());
+    save_text(&mut p, &old_text());
+    save_text(&mut p, b"fourth text\r\n");
+    let all: u64 = tree(&dir.path().join("versions")).iter().map(|f| fs::metadata(dir.path().join("versions").join(f)).unwrap().len()).sum();
+    assert_eq!(p.versions_disk_bytes(), all, "a text shared by two rows weighs once");
+
+    let ids: Vec<i64> = p.versions(DOC).unwrap().iter().map(|v| v.version_id).collect();
+    let plan = p.plan_prune(&[ids[1]]).unwrap();
+    let report = p.prune(&plan).unwrap();
+    assert!(report.bytes_freed > 0);
+    assert_eq!(report.bytes_freed, plan.freed_bytes);
+    assert_eq!(p.versions_disk_bytes(), all - report.bytes_freed);
+    assert!(matches!(p.set_version_pinned(999, true), Err(Error::Invalid(_))));
+    drop(p);
+    let ro = Project::open(dir.path(), &OpenOptions { read_only: true, ..Default::default() }).unwrap();
+    assert_eq!(ro.plan_prune(&[ids[0]]).unwrap().rows, [ids[0]], "planning is a pure read");
 }

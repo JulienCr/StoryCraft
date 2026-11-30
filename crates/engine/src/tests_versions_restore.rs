@@ -7,10 +7,12 @@ use serde_json::{Value, json};
 use storycraft_annotation::T_ANNOTATION;
 use storycraft_bible::{Bible, Character, T_CHARACTER};
 
+use crate::cmd::ai::{T_AUDIT, T_DECISIONS, T_PROPOSALS};
 use crate::project_file::AnchorState;
 use crate::project_file::versions::parse_stored;
 use crate::tests_annotation::{NIGHT, block, create_on, project_with, reopen, view};
 use crate::tests_project::{dir, run};
+use crate::tests_versions_ai::accept_proposal;
 use crate::{CmdError, Selection, Session};
 
 fn type_at(s: &mut Session, para: usize, text: &str) {
@@ -159,11 +161,12 @@ fn restore_leaves_scene_sheets_notes_and_bible_rows_untouched() {
     run(&mut s, "scene.setSheet", json!({"scene": scene, "objective": "Find the coffee"}));
     let patches = Bible::empty().create_character(Character::new("c-marta", "Marta")).unwrap();
     run(&mut s, "bible.apply", json!({"patches": patches}));
+    accept_proposal(&mut s, 1, "p1", "pours", "spills");
     run(&mut s, "file.save", json!({}));
 
     let snapshot = |s: &Session| -> Vec<Vec<(String, Value)>> {
         let link = s.project.as_ref().unwrap();
-        [T_ANNOTATION, "scene_sheet", T_CHARACTER].iter().map(|t| link.live_rows(t).unwrap()).collect()
+        [T_ANNOTATION, "scene_sheet", T_CHARACTER, T_PROPOSALS, T_DECISIONS, T_AUDIT].iter().map(|t| link.live_rows(t).unwrap()).collect()
     };
     let before = snapshot(&s);
     assert!(before.iter().all(|rows| !rows.is_empty()), "each kind of row exists: {before:?}");

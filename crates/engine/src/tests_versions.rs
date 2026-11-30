@@ -204,6 +204,9 @@ fn version_commands_need_a_project_and_are_for_the_author_only() {
         ("version.save", json!({})),
         ("version.label", json!({"version": 1, "label": "x"})),
         ("version.restore", json!({"versionId": 1})),
+        ("version.pin", json!({"version": 1, "pinned": true})),
+        ("version.planPrune", json!({"versionIds": [1]})),
+        ("version.prune", json!({"plan": {}})),
     ] {
         assert!(matches!(s.run(id, &params), Err(CmdError::Disabled(_))), "{id} without a project");
         assert!(crate::cmd::is_human_only(id), "{id} is reserved to the person at the keyboard");
@@ -217,7 +220,7 @@ fn version_commands_need_a_project_and_are_for_the_author_only() {
         .filter_map(|c| c["id"].as_str())
         .filter(|id| id.starts_with("version."))
         .collect();
-    assert_eq!(humans.len(), 5, "{humans:?}");
+    assert_eq!(humans.len(), 8, "{humans:?}");
 }
 
 #[test]

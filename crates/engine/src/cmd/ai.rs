@@ -177,9 +177,10 @@ fn accept(s: &mut Session, v: &Value) -> CmdResult {
     if text.get(start..end) != Some(expected) {
         return Err(stale("the passage no longer matches"));
     }
+    let para_text = format!("{}{}{}", &text[..start], replacement, &text[end..]);
     let decision = json!({
         "status": "accepted", "at": now_secs(), "blockId": block.to_string(), "start": start, "end": start + replacement.len(),
-        "expected": expected, "inserted": replacement, "rebased": p::bool(v, "rebased").unwrap_or(false),
+        "expected": expected, "inserted": replacement, "paraText": para_text, "rebased": p::bool(v, "rebased").unwrap_or(false),
     });
     let patch = SidePatch { table: T_DECISIONS.into(), id: id.into(), expect: None, value: Some(decision) };
     let edit = storycraft_bible::TextEdit { para, start, end, expected: expected.into(), replacement: replacement.into() };

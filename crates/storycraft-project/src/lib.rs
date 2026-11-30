@@ -37,7 +37,10 @@ pub use save::{ExternalState, PendingSave, RecoveryAction, RecoveryReport, Revis
 pub use schema::IndexedField;
 pub use side::{DerivedRow, SideClass, SideEffects, SidePatch};
 pub use storycraft_fs::sha256_hex;
-pub use versions::{NewVersion, VERSIONS_DIR, VersionKind, VersionProblem, VersionRecord};
+pub use versions::{
+    NewVersion, PrunePlan, PruneRefusal, PruneReport, Refused, TextFile, VERSIONS_DIR, VERSIONS_WARN_BYTES, VersionKind, VersionProblem,
+    VersionRecord,
+};
 
 /// Milliseconds since the Unix epoch.
 pub(crate) fn now_ms() -> i64 {
