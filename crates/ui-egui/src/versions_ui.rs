@@ -758,10 +758,10 @@ fn diff(ui: &mut Ui, lang: Language, t: &crate::theme::Tokens, d: &Value, ai: &[
     let kind = d["kind"].as_str().unwrap_or("changed");
     let color = kind_color(kind);
     let name = match kind {
-        "added" => "Added",
-        "removed" => "Removed",
-        "moved" => "Moved",
-        _ => "Changed",
+        "added" => "Added (diff)",
+        "removed" => "Removed (diff)",
+        "moved" => "Moved (diff)",
+        _ => "Changed (diff)",
     };
     ui.horizontal(|ui| {
         ui.label(RichText::new(lang.text(name).to_uppercase()).size(10.5).strong().color(color));

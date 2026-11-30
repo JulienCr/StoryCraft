@@ -127,6 +127,41 @@ mod tests {
         }
     }
 
+    /// Catalogue parsed so that a repeated key is an error instead of a silent overwrite.
+    struct Unique(BTreeMap<String, String>);
+
+    impl<'de> serde::Deserialize<'de> for Unique {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct Visitor;
+            impl<'de> serde::de::Visitor<'de> for Visitor {
+                type Value = Unique;
+                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    f.write_str("a map of strings")
+                }
+                fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Unique, A::Error> {
+                    let mut out = BTreeMap::new();
+                    while let Some((key, value)) = map.next_entry::<String, String>()? {
+                        if out.insert(key.clone(), value).is_some() {
+                            return Err(serde::de::Error::custom(format!("duplicate key {key:?}")));
+                        }
+                    }
+                    Ok(Unique(out))
+                }
+            }
+            deserializer.deserialize_map(Visitor)
+        }
+    }
+
+    #[test]
+    fn catalogs_have_no_duplicate_keys() {
+        for language in Language::ALL {
+            match serde_json::from_str::<Unique>(language.source()) {
+                Ok(Unique(catalog)) => assert!(!catalog.is_empty(), "{language:?}: empty catalogue"),
+                Err(error) => panic!("{language:?}: {error}"),
+            }
+        }
+    }
+
     fn placeholders(template: &str) -> BTreeSet<&str> {
         template.split('{').skip(1).filter_map(|s| s.split_once('}').map(|(name, _)| name)).collect()
     }
