@@ -29,6 +29,10 @@ fn snapshot(s: &Session) -> String {
     path.display().to_string()
 }
 
+fn same_root(s: &Session, root: &Path) -> bool {
+    s.project_root().is_some_and(|open| crate::fountain_file::same_path(&open, root))
+}
+
 fn script_file(root: &Path) -> PathBuf {
     root.join("scripts/night.fountain")
 }
@@ -171,6 +175,69 @@ fn a_damaged_database_is_offered_its_backups_and_restored_without_an_open_projec
     assert!(note_ids(&s).contains(&note_birds), "the rows are back");
     let again = reopen(d.path(), &root, json!({}));
     assert!(again.has_project(), "the restored project opens like any other");
+}
+
+/// Project B (damaged, with a backup holding two notes) under `d/b`, and a session with project A open under `d/a`.
+fn damaged_project_beside_an_open_one(d: &Path) -> (Session, PathBuf, PathBuf, Story) {
+    std::fs::create_dir_all(d.join("b")).unwrap();
+    std::fs::create_dir_all(d.join("a")).unwrap();
+    let mut b = story(&d.join("b"));
+    run(&mut b.s, "project.close", json!({}));
+    let root = b.root.clone();
+    std::fs::write(root.join("storycraft.sqlite"), vec![0x5a_u8; 8192]).unwrap();
+    let (a, a_root) = project_with(&d.join("a"), NIGHT);
+    (a, a_root, root, b)
+}
+
+#[test]
+fn a_damaged_project_is_restored_while_another_project_is_open() {
+    let d = dir();
+    let (mut a, a_root, root, b) = damaged_project_beside_an_open_one(d.path());
+    let err = a.run("file.open", &json!({"path": root.to_str().unwrap()})).unwrap_err();
+    assert!(matches!(a.pending, Some(Pending::ProjectCorrupt { .. })), "{err}");
+    assert_eq!(a.project_root().as_deref(), Some(a_root.as_path()), "the open project is still A");
+
+    let listed = run(&mut a, "project.listBackups", json!({"root": root.to_str().unwrap()}));
+    let newest = listed["backups"][0]["path"].as_str().unwrap().to_string();
+    let done = run(&mut a, "project.restoreBackup", json!({"root": root.to_str().unwrap(), "path": newest}));
+
+    assert_eq!(done["restored"]["kind"], "daily");
+    assert!(same_root(&a, &root), "B replaced A");
+    assert!(a.pending.is_none());
+    assert_eq!(view(&a, &b.note_marta).state, AnchorState::Resolved);
+    assert!(note_ids(&a).contains(&b.note_birds), "the rows of the backup are back");
+}
+
+#[test]
+fn unsaved_changes_in_the_open_project_stop_the_restore_of_another() {
+    let d = dir();
+    let (mut a, a_root, root, _b) = damaged_project_beside_an_open_one(d.path());
+    type_at(&mut a, 1, " Unsaved.");
+    let listed = run(&mut a, "project.listBackups", json!({"root": root.to_str().unwrap()}));
+    let newest = listed["backups"][0]["path"].as_str().unwrap().to_string();
+    let before = std::fs::read(root.join("storycraft.sqlite")).unwrap();
+
+    let err = a.run("project.restoreBackup", &json!({"root": root.to_str().unwrap(), "path": newest})).unwrap_err();
+
+    assert!(matches!(&err, CmdError::Disabled(m) if m.contains("save the project first")), "{err}");
+    assert_eq!(a.project_root().as_deref(), Some(a_root.as_path()));
+    assert!(a.dirty && a.script.paras[1].text.ends_with("Unsaved."));
+    assert_eq!(std::fs::read(root.join("storycraft.sqlite")).unwrap(), before, "B was not touched");
+}
+
+#[test]
+fn restore_reports_a_script_that_changed_since_the_backup() {
+    let d = dir();
+    let Story { mut s, snapshot: copy, .. } = story(d.path());
+    let done = run(&mut s, "project.restoreBackup", json!({"path": copy}));
+    assert_eq!(done["restored"]["changedOutside"], true, "the text was saved after the backup: it is adopted as it is");
+
+    let d = dir();
+    let (mut s, _) = project_with(d.path(), NIGHT);
+    run(&mut s, "file.save", json!({}));
+    let snap = snapshot(&s);
+    let done = run(&mut s, "project.restoreBackup", json!({"path": snap}));
+    assert_eq!(done["restored"]["changedOutside"], false, "nothing changed since the backup");
 }
 
 #[test]

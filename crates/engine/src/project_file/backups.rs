@@ -12,14 +12,12 @@ use super::{open, refuse_in_collab};
 use crate::fountain_file::{failed, same_path};
 use crate::{CmdError, CmdResult, Session, p};
 
-/// The project folder the command is about: the open project, or `root` when none is open (a damaged project).
+/// The project folder the command is about: `root` when given (a damaged project, or another one than
+/// the open project), else the open project.
 fn root_of(s: &Session, v: &Value) -> Result<PathBuf, CmdError> {
-    let given = p::str(v, "root").map(PathBuf::from);
-    match (s.project_root(), given) {
-        (Some(open), None) => Ok(open),
-        (Some(open), Some(g)) if same_path(&open, &g) => Ok(open),
-        (Some(_), Some(_)) => Err(CmdError::Disabled("another project is open".into())),
-        (None, Some(g)) => Ok(g),
+    match (p::str(v, "root").map(PathBuf::from), s.project_root()) {
+        (Some(given), _) => Ok(given),
+        (None, Some(open)) => Ok(open),
         (None, None) => Err(CmdError::Params("`root` (the project folder) is required when no project is open".into())),
     }
 }
@@ -64,12 +62,19 @@ pub(crate) fn restore(s: &mut Session, v: &Value) -> CmdResult {
     }
     let opts = RestoreOptions::default();
     let backup = inspect_db_backup(&root, Path::new(p::req_str(v, "path")?), &opts).map_err(failed)?;
-    let doc = s.project_doc();
     if s.project.as_ref().is_some_and(|l| s.dirty || !l.pending_patches().is_empty()) {
         return Err(CmdError::Disabled("save the project first: restoring reopens it, and unsaved changes would be lost".into()));
     }
-    s.release_project()?;
+    // Another project stays open until the reopen replaces it, as with any `file.open`.
+    let same = s.project_root().is_some_and(|open| same_path(&open, &root));
+    let doc = if same { s.project_doc() } else { None };
+    if same {
+        s.release_project()?;
+    }
     let restored = restore_db_backup(&root, &backup.path, &opts);
+    if let (false, Err(e)) = (same, &restored) {
+        return Err(failed(e));
+    }
     let params = match &doc {
         Some(d) => json!({"doc": d, "acceptExternal": true}),
         None => json!({"acceptExternal": true}),
@@ -83,6 +88,7 @@ pub(crate) fn restore(s: &mut Session, v: &Value) -> CmdResult {
         let why = s.pending.take().map_or_else(|| e.to_string(), |pending| pending.message());
         CmdError::Failed(format!("the database was restored, but the project could not be reopened: {why}"))
     })?;
+    let changed_outside = result["changedOutside"].as_bool().unwrap_or(false);
     if let Some(o) = result.as_object_mut() {
         o.insert(
             "restored".into(),
@@ -91,6 +97,7 @@ pub(crate) fn restore(s: &mut Session, v: &Value) -> CmdResult {
                 "kind": kind_name(backup.kind),
                 "schema": done.schema_version,
                 "migrated": done.schema_version < latest(MIGRATIONS),
+                "changedOutside": changed_outside,
                 "safetyCopy": done.safety_copy.as_ref().map(|c| c.display().to_string()),
             }),
         );

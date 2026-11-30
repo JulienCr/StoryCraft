@@ -188,6 +188,54 @@ fn a_damaged_database_is_offered_the_restore_and_the_project_comes_back() {
 }
 
 #[test]
+fn a_damaged_project_is_restored_from_the_dialog_while_another_project_is_open() {
+    let dir = scratch("other-open");
+    let (mut damaged, root) = project_with_a_backup(&dir.join("b"), Language::English, egui::vec2(1280.0, 800.0));
+    damaged.state_mut().execute("project.close", json!({})).unwrap();
+    std::fs::write(root.join("storycraft.sqlite"), vec![0x5a_u8; 8192]).unwrap();
+    drop(damaged);
+
+    let mut h = window(&dir.join("a"), Language::English, egui::vec2(1280.0, 800.0));
+    let file = dir.join("a").join("autre.fountain");
+    std::fs::write(&file, SCRIPT).unwrap();
+    let other = dir.join("a").join("Autre.storycraft");
+    h.state_mut().execute("file.open", json!({"path": file.to_str().unwrap()})).unwrap();
+    h.state_mut().execute("ui.createProject", json!({"path": other.to_str().unwrap()})).unwrap();
+    assert_eq!(h.state().session.project_root().as_deref(), Some(other.as_path()));
+
+    assert!(h.state_mut().execute("file.open", json!({"path": root.to_str().unwrap()})).is_err());
+    step(&mut h, 3);
+    h.get_by_label("Restore a backup…").click();
+    step(&mut h, 3);
+    h.query_all_by_label_contains("Daily copy").next().expect("the newest copy").click();
+    step(&mut h, 2);
+    h.get_by_label("Restore").click();
+    step(&mut h, 4);
+
+    assert_eq!(h.state().session.project_root().as_deref(), Some(root.as_path()), "B is open, A was closed");
+    assert_eq!(notes(&h), ["Premiere", "Seconde"]);
+    assert!(buttons(&h).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_script_that_changed_since_the_backup_is_said_in_the_status_line() {
+    let dir = scratch("changed");
+    let (mut h, _) = project_with_a_backup(&dir, Language::French, egui::vec2(1280.0, 800.0));
+    h.state_mut().execute("text.insert", json!({"text": "x"})).unwrap();
+    h.state_mut().execute("file.save", json!({})).unwrap();
+    h.state_mut().execute("ui.restoreBackup", json!({})).unwrap();
+    step(&mut h, 3);
+    h.get_by_label_contains("Copie quotidienne").click();
+    step(&mut h, 2);
+    h.get_by_label("Restaurer").click();
+    step(&mut h, 4);
+    h.get_by_label_contains("Projet restauré à partir de la sauvegarde du");
+    h.get_by_label_contains("Le texte du script a changé depuis la sauvegarde");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_damaged_database_without_backups_only_says_so() {
     let dir = scratch("nobackup");
     let mut h = window(&dir, Language::English, egui::vec2(1280.0, 800.0));

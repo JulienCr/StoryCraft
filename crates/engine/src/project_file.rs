@@ -804,7 +804,7 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
     Ok(open_result(
         s,
         json!({"project": {"root": root.display().to_string(), "doc": info.doc_id, "path": path.display().to_string(), "revision": state.revision},
-        "notes": notes, "autosave": autosave, "idsKept": stamp.kept, "idsFresh": stamp.fresh, "review": counts}),
+        "notes": notes, "autosave": autosave, "idsKept": stamp.kept, "idsFresh": stamp.fresh, "review": counts, "changedOutside": changed_outside}),
     ))
 }
 

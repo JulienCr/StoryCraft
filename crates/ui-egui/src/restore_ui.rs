@@ -157,9 +157,16 @@ pub(crate) fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
         Some(Act::Restore) => {
             let Some(row) = w.picked.and_then(|i| w.rows.get(i)).cloned() else { return };
             match app.execute("project.restoreBackup", json!({"root": w.root.display().to_string(), "path": row.path})) {
-                Ok(_) => {
+                Ok(done) => {
                     crate::versions_ui::invalidate(app);
-                    app.set_status(lang.format("Project restored from the backup of {date}.", &[("date", stamp(lang, row.at))]));
+                    let mut status = lang.format("Project restored from the backup of {date}.", &[("date", stamp(lang, row.at))]);
+                    if done["changedOutside"].as_bool().unwrap_or(false) {
+                        status = format!(
+                            "{status} {}",
+                            lang.text("The script text changed since the backup; its blocks were matched to the current text, see Links to check.")
+                        );
+                    }
+                    app.set_status(status);
                 }
                 Err(e) => {
                     w.error = Some(e.to_string());

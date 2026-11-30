@@ -85,11 +85,11 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure()
             .human_only(),
         CommandSpec::new("project.listBackups", "Project Database Backups", "File", pf::backups::list)
-            .params(r#"{"root": "<project folder>" (only when no project is open)} returns {"root", "supportedSchema", "backups": [{"path", "name", "kind": "preMigration"|"daily"|"safetyCopy", "schema", "takenAt", "size", "restorable"}]}, newest first"#)
+            .params(r#"{"root": "<project folder>" (default: the open project)} returns {"root", "supportedSchema", "backups": [{"path", "name", "kind": "preMigration"|"daily"|"safetyCopy", "schema", "takenAt", "size", "restorable"}]}, newest first"#)
             .pure()
             .human_only(),
         CommandSpec::new("project.restoreBackup", "Restore Project Backup", "File", pf::backups::restore)
-            .params(r#"{"path": "<a file listed by project.listBackups>", "root": "<project folder>" (only when no project is open)} replaces the project database (bible, notes, scene sheets, versions index) with the copy after keeping the current one in backups/db/; the script text is not written; the project is reopened and identity reconciled with the text; not an undo step; refused while unsaved changes exist"#)
+            .params(r#"{"path": "<a file listed by project.listBackups>", "root": "<project folder>" (default: the open project; another folder replaces the open project once restored)} replaces the project database (bible, notes, scene sheets, versions index) with the copy after keeping the current one in backups/db/; the script text is not written; the project is reopened and identity reconciled with the text; not an undo step; refused while unsaved changes exist"#)
             .pure()
             .human_only(),
         CommandSpec::new("project.identityReview", "Links to Check", "File", |s, _| pf::identity_review(s))

@@ -1173,5 +1173,6 @@
   "The database of {name} is damaged or missing. The script text is intact.": "The database of {name} is damaged or missing. The script text is intact.",
   "{n} backup of the project database is available.": "{n} backup of the project database is available.",
   "{n} backups of the project database are available.": "{n} backups of the project database are available.",
-  "Restore a backup…": "Restore a backup…"
+  "Restore a backup…": "Restore a backup…",
+  "The script text changed since the backup; its blocks were matched to the current text, see Links to check.": "The script text changed since the backup; its blocks were matched to the current text, see Links to check."
 }
