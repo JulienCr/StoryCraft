@@ -22,6 +22,7 @@ use storycraft_project::{
 
 pub(crate) mod annotation;
 pub(crate) mod annotation_media;
+pub(crate) mod backups;
 mod review;
 mod scene_sheet;
 mod settings;
@@ -598,6 +599,12 @@ fn busy(s: &mut Session, path: PathBuf) -> CmdError {
     pend(s, Pending::ProjectBusy { path })
 }
 
+/// The database cannot be opened: the dialog offers the copies of `backups/db/`, the text is untouched.
+fn corrupt(s: &mut Session, root: &Path, reason: String) -> CmdError {
+    let backups = storycraft_project::list_db_backups(root).map_or(0, |b| b.len());
+    pend(s, Pending::ProjectCorrupt { root: root.to_path_buf(), reason, backups })
+}
+
 fn store_error(s: &mut Session, e: StoreError, script_path: &Path, doc: &str) -> CmdError {
     match e {
         StoreError::TargetBusy { path } => busy(s, path),
@@ -687,7 +694,14 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
     if !root.join(storycraft_project::MANIFEST_FILE).is_file() {
         return Err(CmdError::Failed(format!("{} is not a StoryCraft project (it has no project.json)", root.display())));
     }
-    let mut project = Project::open(&root, &OpenOptions::default()).map_err(failed)?;
+    let mut project = match Project::open(&root, &OpenOptions::default()) {
+        Ok(p) => p,
+        Err(StoreError::Corrupt(reason)) => return Err(corrupt(s, &root, reason)),
+        Err(StoreError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound && !root.join(storycraft_project::DB_FILE).is_file() => {
+            return Err(corrupt(s, &root, e.to_string()));
+        }
+        Err(e) => return Err(failed(e)),
+    };
     // Nothing reads the document before recovery has completed.
     let report = match project.recover() {
         Ok(r) => r,
@@ -790,7 +804,7 @@ pub(crate) fn open(s: &mut Session, root: PathBuf, v: &Value) -> CmdResult {
     Ok(open_result(
         s,
         json!({"project": {"root": root.display().to_string(), "doc": info.doc_id, "path": path.display().to_string(), "revision": state.revision},
-        "notes": notes, "autosave": autosave, "idsKept": stamp.kept, "idsFresh": stamp.fresh, "review": counts}),
+        "notes": notes, "autosave": autosave, "idsKept": stamp.kept, "idsFresh": stamp.fresh, "review": counts, "changedOutside": changed_outside}),
     ))
 }
 
@@ -1664,6 +1678,24 @@ impl Session {
             let _ = project.discard_autosave(&doc_id);
         }
         project.close(&BackupPolicy::default(), now_ms()).map_err(|e| format!("the project was not closed cleanly: {e}"))
+    }
+}
+
+impl Session {
+    /// Drop the open project and its connection without a clean close: nothing is written, so the
+    /// database file can be replaced. The script stays as it is.
+    pub(crate) fn release_project(&mut self) -> Result<(), CmdError> {
+        let Some(link) = self.project.take() else { return Ok(()) };
+        self.side_effects = None;
+        match Arc::try_unwrap(link.shared) {
+            Ok(_) => Ok(()),
+            Err(shared) => {
+                let link = ProjectLink { shared };
+                self.side_effects = Some(Box::new(Hook(link.clone())));
+                self.project = Some(link);
+                Err(CmdError::Failed("the project is still in use".into()))
+            }
+        }
     }
 }
 

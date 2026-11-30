@@ -36,6 +36,7 @@ pub mod project_ui;
 pub mod reorder;
 mod report_text;
 mod reports;
+pub mod restore_ui;
 pub mod save_report;
 pub mod scene_sheet;
 pub mod sections_ui;
@@ -143,6 +144,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.openProject", "Open Project…", "File", ""),
     ("ui.createProject", "Create Enriched Project…", "File", ""),
     ("ui.closeProject", "Close Project", "File", ""),
+    ("ui.restoreBackup", "Restore a Project Backup…", "File", ""),
     ("ui.save", "Save", "File", "Mod+S"),
     ("ui.saveAs", "Save As…", "File", "Mod+Shift+S"),
     ("ui.print", "Print…", "File", "Mod+P"),
@@ -277,6 +279,8 @@ pub struct ScriptApp {
     pub import_ui: import_ui::State,
     /// What the author answered "later" or "keep it" to in the project dialogs.
     pub project_ui: project_ui::State,
+    /// The window that restores the project database from a backup (issue #170).
+    pub restore_ui: restore_ui::State,
     /// The Ctrl+K command palette.
     pub palette: palette::Palette,
     /// Every `(command, params)` that [`ScriptApp::run`] received, when a test turns recording on.
@@ -384,6 +388,7 @@ impl ScriptApp {
             export_ui: export_ui::State::default(),
             import_ui: import_ui::State::default(),
             project_ui: project_ui::State::default(),
+            restore_ui: restore_ui::State::default(),
             palette: palette::Palette::default(),
             #[cfg(feature = "test-hooks")]
             run_log: None,
@@ -618,7 +623,7 @@ impl ScriptApp {
 
     /// After a successful open or save: remember the file; a saved script needs no recovery copy.
     fn after_file(&mut self, id: &str) {
-        if !matches!(id, "file.open" | "file.save" | "file.saveAs" | "project.create" | "project.save") {
+        if !matches!(id, "file.open" | "file.save" | "file.saveAs" | "project.create" | "project.save" | "project.restoreBackup") {
             return;
         }
         let remembered = self.session.project_root().or_else(|| self.session.path.clone());
@@ -761,7 +766,7 @@ impl ScriptApp {
                     self.set_status(s);
                 }
                 save_report::announce(self, id, result);
-                if matches!(id, "file.open" | "file.load") {
+                if matches!(id, "file.open" | "file.load" | "project.restoreBackup") {
                     links_ui::after_open(self);
                 }
                 bible_ui::after_command(self, id);
@@ -977,6 +982,7 @@ impl ScriptApp {
                 return self.execute("project.create", json!({"path": path}));
             }
             "ui.closeProject" => return self.execute("project.close", json!({"discardAutosave": true})),
+            "ui.restoreBackup" => restore_ui::open(self),
             "ui.open" => {
                 let Some(path) = path.or_else(|| self.pick(false, "Open Script", &scriptcraft_engine::io::OPEN_EXTENSIONS, "")) else {
                     return Ok(json!({}));
@@ -1284,6 +1290,7 @@ impl ScriptApp {
         speech::windows(self, &ctx);
         drafts::dialogs(self, &ctx);
         versions_ui::dialogs(self, &ctx);
+        restore_ui::dialogs(self, &ctx);
         ai_ui::dialogs(self, &ctx);
     }
 }

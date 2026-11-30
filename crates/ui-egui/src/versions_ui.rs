@@ -164,6 +164,11 @@ pub(crate) fn toggle(app: &mut ScriptApp, on: Option<bool>) {
     app.versions_ui.seen = None;
 }
 
+/// The index of kept versions was replaced (a database restore): read it again.
+pub(crate) fn invalidate(app: &mut ScriptApp) {
+    app.versions_ui.seen = None;
+}
+
 /// Compare two texts and show the result in place of the page.
 pub fn compare(app: &mut ScriptApp, a: &Pick, b: &Pick) -> Result<(), String> {
     let Some(root) = identity(app) else { return Err("no project is open".into()) };
@@ -247,7 +252,7 @@ fn size_text(lang: Language, bytes: u64) -> String {
 }
 
 /// A weight in KB, or in MB with one decimal from one megabyte up.
-fn bytes_text(lang: Language, bytes: u64) -> String {
+pub(crate) fn bytes_text(lang: Language, bytes: u64) -> String {
     const MB: u64 = 1024 * 1024;
     if bytes < MB {
         return size_text(lang, bytes);

@@ -7,17 +7,34 @@ use std::path::PathBuf;
 use std::process::exit;
 
 use storycraft_project::schema::TEST_MIGRATIONS;
-use storycraft_project::{Fault, FaultMode, MigrationFault, OpenOptions, Project, SaveOptions, SaveRequest, Step};
+use storycraft_project::{
+    Fault, FaultMode, MigrationFault, OpenOptions, Project, RestoreFault, RestoreOptions, RestoreStep, SaveOptions, SaveRequest, Step,
+    restore_db_backup,
+};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     match a.get(1).map(String::as_str) {
         Some("save") if a.len() >= 8 => save(&a),
         Some("migrate") if a.len() == 4 => migrate(&a),
+        Some("restore") if a.len() == 5 => restore(&a),
         _ => {
             eprintln!("usage: crash save <project> <doc_id> <base_revision> <request.json> <text_file> <step|none> [backup]");
             eprintln!("       crash migrate <project> <statements_before_abort>");
+            eprintln!("       crash restore <project> <backup.sqlite> <safety-copied|temp-ready|renamed>");
             exit(2);
+        }
+    }
+}
+
+fn restore(a: &[String]) {
+    let at = RestoreStep::from_name(&a[4]).expect("restore step name");
+    let opts = RestoreOptions { fault: Some(RestoreFault { at, mode: FaultMode::Abort }), ..RestoreOptions::default() };
+    match restore_db_backup(&PathBuf::from(&a[2]), &PathBuf::from(&a[3]), &opts) {
+        Ok(_) => println!("restored"),
+        Err(e) => {
+            eprintln!("restore failed: {e}");
+            exit(1);
         }
     }
 }

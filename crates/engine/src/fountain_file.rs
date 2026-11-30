@@ -43,6 +43,8 @@ pub enum Pending {
     ProjectDiverged { path: PathBuf, doc: String },
     /// A project's script changed on disk since the project last saw it (`acceptExternal`).
     ProjectExternal { path: PathBuf, previous_copy: Option<PathBuf> },
+    /// The project database is unreadable or missing; the script text is intact. `backups` copies sit in `backups/db/`.
+    ProjectCorrupt { root: PathBuf, reason: String, backups: usize },
     /// The file about to be overwritten holds what a ScriptCraft save does not keep (`allowLossy`).
     ImportLoss { path: PathBuf, report: crate::conversion::ConversionReport, pristine: PathBuf },
 }
@@ -59,6 +61,7 @@ impl Pending {
             Pending::ProjectBusy { .. } => "projectBusy",
             Pending::ProjectDiverged { .. } => "projectDiverged",
             Pending::ProjectExternal { .. } => "projectExternal",
+            Pending::ProjectCorrupt { .. } => "projectCorrupt",
             Pending::ImportLoss { .. } => "importLoss",
         }
     }
@@ -82,6 +85,7 @@ impl Pending {
                 json!({"path": path.display().to_string(), "previousCopy": previous_copy.as_ref().map(|c| c.display().to_string())})
             }
             Pending::ProjectDiverged { path, doc } => json!({"path": path.display().to_string(), "doc": doc}),
+            Pending::ProjectCorrupt { root, reason, backups } => json!({"root": root.display().to_string(), "reason": reason, "backups": backups}),
             Pending::ImportLoss { path, report, pristine } => {
                 json!({"path": path.display().to_string(), "report": report.json(), "pristine": pristine.display().to_string()})
             }
@@ -138,6 +142,10 @@ impl Pending {
                     Some(c) => format!("A copy of the version the project last saved is kept in {}", c.display()),
                     None => "No copy of the version the project last saved exists".to_string(),
                 }
+            ),
+            Pending::ProjectCorrupt { root, reason, backups } => format!(
+                "the database of {} cannot be opened ({reason}); the script text is intact. {backups} backup(s) are kept in backups/db/: the person at the keyboard restores one with `project.restoreBackup` (parameters `root` and `path`)",
+                root.display()
             ),
             Pending::ImportLoss { path, report, pristine } => format!(
                 "not saved: {} holds data that a ScriptCraft file does not keep: {}. Pass `allowLossy`: true to write it anyway; the original is kept first in {}",

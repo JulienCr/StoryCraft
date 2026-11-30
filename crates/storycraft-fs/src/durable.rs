@@ -137,7 +137,7 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
 }
 
 /// `std::fs::rename`, retried briefly when the target is busy.
-fn replace(from: &Path, to: &Path) -> io::Result<()> {
+pub fn replace(from: &Path, to: &Path) -> io::Result<()> {
     let mut attempt = 0;
     loop {
         match fs::rename(from, to) {

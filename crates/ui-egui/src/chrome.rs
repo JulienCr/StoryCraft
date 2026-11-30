@@ -78,6 +78,7 @@ pub(crate) fn project_enabled(app: &ScriptApp, id: &str) -> bool {
         "ui.openProject" => !collab,
         "ui.createProject" => !open && !collab,
         "ui.closeProject" => open,
+        "ui.restoreBackup" => open && !collab,
         id if crate::theatre_ui::is_toggle(id) => crate::theatre_ui::available(app),
         _ => true,
     }
@@ -86,8 +87,12 @@ pub(crate) fn project_enabled(app: &ScriptApp, id: &str) -> bool {
 /// File menu entries of the `.storycraft` project: open, create from the open script, close.
 #[cfg(not(target_arch = "wasm32"))]
 fn project_items(app: &mut ScriptApp, ui: &mut Ui) {
-    for (label, id) in [("Open Project…", "ui.openProject"), ("Create Enriched Project…", "ui.createProject"), ("Close Project", "ui.closeProject")]
-    {
+    for (label, id) in [
+        ("Open Project…", "ui.openProject"),
+        ("Create Enriched Project…", "ui.createProject"),
+        ("Restore a Project Backup…", "ui.restoreBackup"),
+        ("Close Project", "ui.closeProject"),
+    ] {
         if ui.add_enabled(project_enabled(app, id), egui::Button::new(app.prefs.appearance.language.text(label))).clicked() {
             app.run(id, json!({}));
             ui.close();
