@@ -186,6 +186,9 @@ fn set_filler(root: &Path, bytes: u64) {
 fn the_warning_appears_above_200_mb_and_prunes_nothing() {
     let d = dir();
     let (mut s, root) = project_from(d.path(), &write_story(d.path()));
+    type_at(&mut s, 1, " Steam rises.");
+    type_at(&mut s, 3, " Late.");
+    run(&mut s, "file.save", json!({}));
     let disk = run(&mut s, "version.list", json!({}))["disk"].clone();
     let base = disk["bytes"].as_u64().unwrap();
     assert_eq!((disk["warnBytes"].as_u64(), disk["over"].as_bool()), (Some(VERSIONS_WARN_BYTES), Some(false)));
@@ -196,6 +199,7 @@ fn the_warning_appears_above_200_mb_and_prunes_nothing() {
     set_filler(&root, VERSIONS_WARN_BYTES - base + 1);
     let listed = run(&mut s, "version.list", json!({}));
     assert_eq!(listed["disk"]["over"], true);
+    assert_eq!(listed["versions"].as_array().unwrap().len(), 2);
     assert!(listed["versions"].as_array().unwrap().iter().all(|v| v["textKept"] == true), "the warning frees nothing by itself");
     assert_eq!(
         run(&mut s, "version.list", json!({}))["disk"]["bytes"].as_u64(),

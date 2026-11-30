@@ -100,8 +100,6 @@ pub struct Project {
     pub(crate) fault: crate::fault::Slot,
     #[cfg(feature = "fault-injection")]
     pub(crate) replace_hook: Option<Box<dyn FnOnce() + Send>>,
-    #[cfg(feature = "fault-injection")]
-    pub(crate) prune_crash: bool,
 }
 
 impl Project {
@@ -190,8 +188,6 @@ impl Project {
             fault: Default::default(),
             #[cfg(feature = "fault-injection")]
             replace_hook: None,
-            #[cfg(feature = "fault-injection")]
-            prune_crash: false,
         }
     }
 
@@ -382,13 +378,6 @@ impl Project {
     #[cfg(feature = "fault-injection")]
     pub fn inject_fault(&mut self, fault: Option<crate::fault::Fault>) {
         self.fault = fault;
-    }
-
-    /// Make the next `prune` fail after its rows are committed and before any file is deleted
-    /// (`fault-injection` only): the stand-in for a crash in that window.
-    #[cfg(feature = "fault-injection")]
-    pub fn inject_prune_crash(&mut self, on: bool) {
-        self.prune_crash = on;
     }
 
     /// Run `hook` once, between the flush of the temporary file and its rename onto the document

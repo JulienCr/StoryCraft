@@ -1,7 +1,9 @@
 //! Script versions (SC-034b): a bottom panel that lists the kept texts of the project, and a view
 //! that replaces the page while two texts are compared, grouped by scene. The window reads the
-//! engine's `version.*` commands and keeps nothing of its own but the picks, the last report and
-//! the restore waiting for an answer (SC-034c1).
+//! engine's `version.*` commands and keeps nothing of its own but the picks, the last report, the
+//! restore waiting for an answer (SC-034c1) and the pruning plan waiting for a confirmation (SC-034c2).
+
+use std::collections::BTreeSet;
 
 use egui::{Color32, Frame, Margin, RichText, Sense, Stroke, Ui};
 use serde_json::{Value, json};
@@ -29,6 +31,36 @@ impl Pick {
     }
 }
 
+/// An AI proposal a person accepted, as `version.list` and `version.compare` report it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Chip {
+    provider: Option<String>,
+    model: Option<String>,
+    /// Unix seconds.
+    at: i64,
+    request: Option<String>,
+    prompt_hash: Option<String>,
+    withdrawn: bool,
+}
+
+impl Chip {
+    fn from_json(v: &Value) -> Chip {
+        let text = |k: &str| v[k].as_str().map(str::to_string);
+        Chip {
+            provider: text("provider"),
+            model: text("model"),
+            at: v["at"].as_i64().unwrap_or(0),
+            request: text("requestId"),
+            prompt_hash: text("promptHash"),
+            withdrawn: v["withdrawn"].as_bool().unwrap_or(false),
+        }
+    }
+
+    fn list(v: &Value) -> Vec<Chip> {
+        v.as_array().map(|a| a.iter().map(Chip::from_json).collect()).unwrap_or_default()
+    }
+}
+
 /// A row of `version.list`.
 #[derive(Clone, Debug)]
 struct Row {
@@ -39,6 +71,15 @@ struct Row {
     at: i64,
     revision: Option<i64>,
     kept: bool,
+    pinned: bool,
+    ai: Vec<Chip>,
+}
+
+/// The weight of the kept texts on disk and the point past which the panel says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Disk {
+    bytes: u64,
+    over: bool,
 }
 
 impl Row {
@@ -57,7 +98,16 @@ impl Row {
             at: v["takenAt"].as_i64().unwrap_or(0),
             revision,
             kept: v["textKept"].as_bool().unwrap_or(false),
+            pinned: v["pinned"].as_bool().unwrap_or(false),
+            ai: Chip::list(&v["ai"]),
         })
+    }
+
+    fn version(&self) -> Option<i64> {
+        match self.pick {
+            Pick::Version(id) => Some(id),
+            _ => None,
+        }
     }
 }
 
@@ -98,6 +148,14 @@ pub struct State {
     error: Option<String>,
     /// The restore the confirmation window is about, and the project it was asked in.
     restoring: Option<(Identity, Ask)>,
+    disk: Option<Disk>,
+    /// The versions ticked to give up their text.
+    marked: BTreeSet<i64>,
+    /// The plan `version.planPrune` returned, shown until the author answers, and the project it was made in.
+    pruning: Option<(Identity, Value)>,
+    /// The row under the pointer and the row holding the keyboard focus, as of the last frame.
+    hover_row: Option<usize>,
+    focus_row: Option<usize>,
 }
 
 /// `ui.versions`: show or hide the panel.
@@ -140,16 +198,25 @@ fn refresh(app: &mut ScriptApp) {
     if app.versions_ui.seen.as_ref().map(|k| &k.0) != Some(&key.0) {
         let state = &mut app.versions_ui;
         (state.picked, state.naming, state.renaming, state.keep_after_save, state.restoring) = (Vec::new(), None, None, None, None);
+        (state.marked, state.pruning) = (BTreeSet::new(), None);
     }
     app.versions_ui.seen = Some(key);
     let listed = app.session.run("version.list", &json!({}));
     app.versions_ui.error = listed.as_ref().err().map(ToString::to_string);
+    let disk = listed.as_ref().ok().and_then(listed_disk);
     let rows = listed.ok().and_then(|l| l["versions"].as_array().map(|a| a.iter().filter_map(Row::from_json).collect())).unwrap_or_default();
     app.versions_ui.rows = rows;
     app.versions_ui.draft_dirty = app.session.dirty;
+    app.versions_ui.disk = disk;
     let state = &mut app.versions_ui;
     let rows = &state.rows;
     state.picked.retain(|p| *p == Pick::Draft || rows.iter().any(|r| &r.pick == p && r.kept));
+    state.marked.retain(|id| rows.iter().any(|r| r.version() == Some(*id) && r.kept));
+}
+
+fn listed_disk(listed: &Value) -> Option<Disk> {
+    let d = &listed["disk"];
+    Some(Disk { bytes: d["bytes"].as_u64()?, over: d["over"].as_bool()? })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -177,6 +244,17 @@ fn kind_label(lang: Language, kind: &str) -> String {
 
 fn size_text(lang: Language, bytes: u64) -> String {
     lang.format("{n} KB", &[("n", bytes.div_ceil(1024).to_string())])
+}
+
+/// A weight in KB, or in MB with one decimal from one megabyte up.
+fn bytes_text(lang: Language, bytes: u64) -> String {
+    const MB: u64 = 1024 * 1024;
+    if bytes < MB {
+        return size_text(lang, bytes);
+    }
+    let tenths = (bytes * 10 + MB / 2) / MB;
+    let sep = if lang == Language::French { ',' } else { '.' };
+    lang.format("{n} MB", &[("n", format!("{}{sep}{}", tenths / 10, tenths % 10))])
 }
 
 /// What a side of a comparison is called: its name, else its date.
@@ -226,6 +304,7 @@ pub fn panel(app: &mut ScriptApp, ui: &mut Ui) {
                 });
             });
             name_fields(app, ui, &mut act);
+            banner(app, ui, &mut act);
             list(app, ui, &mut act);
             if let Some(act) = act {
                 run(app, act);
@@ -243,6 +322,9 @@ enum Act {
     Rename(i64, Option<String>),
     StopNaming,
     Restore(Ask),
+    Mark(i64),
+    Pin(i64, bool),
+    OpenPrune,
 }
 
 fn actions(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
@@ -256,6 +338,26 @@ fn actions(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
     if ui.add_enabled(enabled, egui::Button::new(lang.text(label))).clicked() {
         *act = Some(Act::Compare);
     }
+    if ui.button(lang.text("Free up space…")).clicked() {
+        *act = Some(Act::OpenPrune);
+    }
+}
+
+/// The warning of D-019 b: shown while the kept texts weigh more than the limit. It frees nothing by itself.
+fn banner(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
+    let (t, lang) = (app.tokens(), app.prefs.appearance.language);
+    let Some(disk) = app.versions_ui.disk.filter(|d| d.over) else { return };
+    Frame::NONE.fill(t.warn_soft).corner_radius(4.0).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let size = bytes_text(lang, disk.bytes);
+            ui.label(RichText::new(lang.format("The kept texts take {size} on disk.", &[("size", size)])).color(t.warn));
+            if ui.button(lang.text("Free up space…")).clicked() {
+                *act = Some(Act::OpenPrune);
+            }
+        });
+    });
+    ui.add_space(4.0);
 }
 
 fn name_fields(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
@@ -298,13 +400,19 @@ fn field(ui: &mut Ui, lang: Language, name: &mut String, hint: &str, ok: &str) -
 
 fn list(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
     let (t, lang) = (app.tokens(), app.prefs.appearance.language);
+    let (was_hover, was_focus) = (app.versions_ui.hover_row, app.versions_ui.focus_row);
+    let (mut hover, mut focus) = (None, None);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        let draft = Row { pick: Pick::Draft, kind: "draft".into(), label: None, size: 0, at: 0, revision: None, kept: true };
+        let draft =
+            Row { pick: Pick::Draft, kind: "draft".into(), label: None, size: 0, at: 0, revision: None, kept: true, pinned: false, ai: Vec::new() };
         let rows: Vec<Row> = std::iter::once(draft).chain(app.versions_ui.rows.iter().cloned()).collect();
         for (i, row) in rows.iter().enumerate() {
             let picked = app.versions_ui.picked.contains(&row.pick);
             let fill = if picked { t.accent_fill.gamma_multiply(if t.dark { 0.35 } else { 0.16 }) } else { Color32::TRANSPARENT };
             let ink = if row.kept { t.text } else { t.text_soft };
+            // The actions of a row show on the row under the pointer, the picked one and the one holding the focus.
+            let active = picked || was_hover == Some(i) || was_focus == Some(i);
+            let mut inside_focus = false;
             // The row senses the click before its content is laid out, so the buttons inside it stay on top;
             // its labels are not selectable, or they would take the click.
             let row_ui = egui::UiBuilder::new().id_salt(("version-row", i)).sense(Sense::click());
@@ -313,6 +421,7 @@ fn list(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
                     ui.style_mut().interaction.selectable_labels = false;
                     Frame::NONE.fill(fill).corner_radius(4.0).inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
+                        ui.set_min_height(ui.spacing().interact_size.y);
                         ui.horizontal(|ui| {
                             if row.pick == Pick::Draft {
                                 ui.label(RichText::new(lang.text("Current draft")).strong().color(ink));
@@ -320,6 +429,16 @@ fn list(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
                                     ui.label(RichText::new(lang.text("Unsaved changes")).size(11.5).color(t.warn));
                                 }
                                 return;
+                            }
+                            if let (Some(id), true) = (row.version(), row.kept) {
+                                let mut on = app.versions_ui.marked.contains(&id);
+                                let tick = ui.checkbox(&mut on, "").on_hover_text(lang.text("Tick to free the text of this version"));
+                                inside_focus |= tick.has_focus();
+                                if tick.changed() {
+                                    *act = Some(Act::Mark(id));
+                                }
+                            } else {
+                                ui.add_space(ui.spacing().interact_size.x);
                             }
                             ui.label(RichText::new(kind_label(lang, &row.kind)).size(11.0).color(if row.kind == "manual" {
                                 t.accent
@@ -330,18 +449,38 @@ fn list(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
                                 ui.label(RichText::new(name).strong().color(ink));
                             }
                             ui.label(RichText::new(stamp(lang, row.at)).color(if row.label.is_some() { t.text_soft } else { ink }));
+                            if !row.ai.is_empty() {
+                                let text = lang.format("AI {n}", &[("n", row.ai.len().to_string())]);
+                                chip(ui, &t, &text).on_hover_text(chip_tip(lang, &row.ai.iter().collect::<Vec<_>>()));
+                            }
+                            if row.pinned {
+                                ui.label(RichText::new(lang.text("Pinned")).size(11.0).color(t.text_soft));
+                            }
                             if !row.kept {
                                 ui.label(RichText::new(lang.text("Text not kept")).italics().size(11.5).color(t.text_soft));
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if let (Pick::Version(id), true) = (&row.pick, row.kept)
-                                    && ui.small_button(lang.text("Restore this version")).clicked()
-                                {
-                                    *act = Some(Act::Restore(Ask { id: *id, label: row.label.clone(), at: row.at }));
-                                }
                                 let numbered = row.revision.filter(|_| row.kind != "revision");
                                 let rev = numbered.map(|n| lang.format("Revision {n}", &[("n", n.to_string())])).unwrap_or_default();
                                 ui.label(RichText::new(format!("{rev}  {}", size_text(lang, row.size))).size(11.0).color(t.text_soft));
+                                let (true, Some(id)) = (active, row.version()) else { return };
+                                if row.kept {
+                                    let restore = ui.small_button(lang.text("Restore this version"));
+                                    inside_focus |= restore.has_focus();
+                                    if restore.clicked() {
+                                        *act = Some(Act::Restore(Ask { id, label: row.label.clone(), at: row.at }));
+                                    }
+                                    let pin = ui.small_button(lang.text(if row.pinned { "Unpin" } else { "Pin" }));
+                                    inside_focus |= pin.has_focus();
+                                    if pin.clicked() {
+                                        *act = Some(Act::Pin(id, !row.pinned));
+                                    }
+                                }
+                                let rename = ui.small_button(lang.text("Rename…"));
+                                inside_focus |= rename.has_focus();
+                                if rename.clicked() {
+                                    *act = Some(Act::StartRenaming(id, row.label.clone().unwrap_or_default()));
+                                }
                             });
                         });
                     });
@@ -349,6 +488,12 @@ fn list(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
                 .response;
             if click.clicked() && row.kept {
                 *act = Some(Act::Pick(row.pick.clone()));
+            }
+            if click.contains_pointer() {
+                hover = Some(i);
+            }
+            if click.has_focus() || inside_focus {
+                focus = Some(i);
             }
             if let Pick::Version(id) = row.pick {
                 click.context_menu(|ui| {
@@ -367,6 +512,52 @@ fn list(app: &mut ScriptApp, ui: &mut Ui, act: &mut Option<Act>) {
             ui.label(RichText::new(lang.text("A version is kept at every save.")).size(11.5).color(t.text_soft));
         }
     });
+    if (hover, focus) != (was_hover, was_focus) {
+        (app.versions_ui.hover_row, app.versions_ui.focus_row) = (hover, focus);
+        ui.ctx().request_repaint();
+    }
+}
+
+/// A small label on a pill: where AI text came from.
+fn chip(ui: &mut Ui, t: &crate::theme::Tokens, text: &str) -> egui::Response {
+    let fill = t.accent_fill.gamma_multiply(if t.dark { 0.35 } else { 0.14 });
+    Frame::NONE
+        .fill(fill)
+        .corner_radius(9.0)
+        .inner_margin(Margin::symmetric(7, 1))
+        .show(ui, |ui| ui.label(RichText::new(text).size(10.5).strong().color(t.accent)))
+        .inner
+}
+
+/// What a chip says on hover: provider, model, when it was accepted, the request and the hash of the prompt.
+fn chip_tip(lang: Language, chips: &[&Chip]) -> String {
+    let none = || lang.text("not kept").to_string();
+    let blocks: Vec<String> = chips
+        .iter()
+        .map(|c| {
+            let mut lines = vec![
+                lang.format("Provider: {p}", &[("p", c.provider.clone().unwrap_or_else(none))]),
+                lang.format("Model: {m}", &[("m", c.model.clone().unwrap_or_else(none))]),
+                lang.format("Accepted: {date}", &[("date", stamp(lang, c.at.saturating_mul(1000)))]),
+                lang.format("Request: {id}", &[("id", c.request.clone().unwrap_or_else(none))]),
+                lang.format("Prompt hash: {hash}", &[("hash", c.prompt_hash.clone().unwrap_or_else(none))]),
+            ];
+            if c.withdrawn {
+                lines.push(lang.text("Withdrawn by an agent").to_string());
+            }
+            lines.join("\n")
+        })
+        .collect();
+    blocks.join("\n\n")
+}
+
+/// The text of the chip on a scene or a difference: the model of the first proposal, and how many more.
+fn chip_text(lang: Language, chips: &[&Chip]) -> String {
+    match (chips.first().and_then(|c| c.model.clone()), chips.len()) {
+        (None, _) => lang.text("AI").to_string(),
+        (Some(model), 1) => lang.format("AI · {model}", &[("model", model)]),
+        (Some(model), n) => lang.format("AI · {model} (+{n})", &[("model", model), ("n", (n - 1).to_string())]),
+    }
 }
 
 fn run(app: &mut ScriptApp, act: Act) {
@@ -405,6 +596,17 @@ fn run(app: &mut ScriptApp, act: Act) {
             keep(app, name);
         }
         Act::Restore(ask) => ask_restore(app, ask),
+        Act::Mark(id) => {
+            let marked = &mut app.versions_ui.marked;
+            if !marked.remove(&id) {
+                marked.insert(id);
+            }
+        }
+        Act::Pin(id, pinned) => {
+            let _ = app.execute("version.pin", json!({"version": id, "pinned": pinned}));
+            app.versions_ui.refresh += 1;
+        }
+        Act::OpenPrune => open_prune(app),
         Act::Rename(id, name) => {
             app.versions_ui.renaming = None;
             let _ = app.execute("version.label", json!({"version": id, "label": name}));
@@ -517,18 +719,28 @@ fn body(ui: &mut Ui, lang: Language, t: &crate::theme::Tokens, report: &Value, t
         ui.label(RichText::new(lang.text("The two texts are the same.")).italics().color(t.text_soft));
         return;
     }
+    let ai = Chip::list(&report["ai"]);
+    let picked = |v: &Value| -> Vec<&Chip> { v["ai"].as_array().into_iter().flatten().filter_map(|i| ai.get(i.as_u64()? as usize)).collect() };
     for group in report["scenes"].as_array().map(Vec::as_slice).unwrap_or_default() {
         let (first, count) = (group["first"].as_u64().unwrap_or(0) as usize, group["count"].as_u64().unwrap_or(0) as usize);
         let name = match group["scene"].as_str() {
             Some(n) if !n.is_empty() => n.to_string(),
             _ => lang.text("(before the first scene)").to_string(),
         };
-        let title = format!("{name}   ·   {}", lang.count(count, "{n} change", "{n} changes"));
-        egui::CollapsingHeader::new(RichText::new(title).strong()).id_salt(("version-scene", first)).default_open(false).show(ui, |ui| {
-            for d in diffs.iter().skip(first).take(count) {
-                diff(ui, lang, t, d, to_draft, go);
-            }
-        });
+        let scene_ai = picked(group);
+        let mut title = format!("{name}   ·   {}", lang.count(count, "{n} change", "{n} changes"));
+        if !scene_ai.is_empty() {
+            title = format!("{title}   ·   {}", chip_text(lang, &scene_ai));
+        }
+        let opened =
+            egui::CollapsingHeader::new(RichText::new(title).strong()).id_salt(("version-scene", first)).default_open(false).show(ui, |ui| {
+                for d in diffs.iter().skip(first).take(count) {
+                    diff(ui, lang, t, d, &picked(d), to_draft, go);
+                }
+            });
+        if !scene_ai.is_empty() {
+            opened.header_response.on_hover_text(chip_tip(lang, &scene_ai));
+        }
     }
     let unchanged = report["unchangedScenes"].as_u64().unwrap_or(0) as usize;
     if unchanged > 0 {
@@ -537,7 +749,7 @@ fn body(ui: &mut Ui, lang: Language, t: &crate::theme::Tokens, report: &Value, t
     }
 }
 
-fn diff(ui: &mut Ui, lang: Language, t: &crate::theme::Tokens, d: &Value, to_draft: bool, go: &mut Option<usize>) {
+fn diff(ui: &mut Ui, lang: Language, t: &crate::theme::Tokens, d: &Value, ai: &[&Chip], to_draft: bool, go: &mut Option<usize>) {
     let kind = d["kind"].as_str().unwrap_or("changed");
     let color = kind_color(kind);
     let name = match kind {
@@ -550,6 +762,9 @@ fn diff(ui: &mut Ui, lang: Language, t: &crate::theme::Tokens, d: &Value, to_dra
         ui.label(RichText::new(lang.text(name).to_uppercase()).size(10.5).strong().color(color));
         if let Ok(element) = serde_json::from_value::<scriptcraft_doc::Element>(d["element"].clone()) {
             ui.label(RichText::new(lang.text(element.name())).size(10.5).color(t.text_soft));
+        }
+        if !ai.is_empty() {
+            chip(ui, t, &chip_text(lang, ai)).on_hover_text(chip_tip(lang, ai));
         }
     });
     let resp = match d["pieces"].as_array().filter(|p| !p.is_empty()) {
@@ -586,8 +801,109 @@ fn ask_restore(app: &mut ScriptApp, ask: Ask) {
     app.versions_ui.restoring = identity(app).map(|root| (root, ask));
 }
 
-/// The confirmation window of a restore, drawn above the page and the panel.
+/// The plan for the ticked versions, to show before anything is freed.
+fn open_prune(app: &mut ScriptApp) {
+    let Some(root) = identity(app) else { return };
+    let ids: Vec<i64> = app.versions_ui.marked.iter().copied().collect();
+    match app.session.run("version.planPrune", &json!({"versionIds": ids})) {
+        Ok(planned) => app.versions_ui.pruning = Some((root, planned["plan"].clone())),
+        Err(e) => app.set_status(e.to_string()),
+    }
+}
+
+/// What a version is called in the plan: its name, else its date.
+fn row_name(lang: Language, rows: &[Row], id: i64) -> String {
+    match rows.iter().find(|r| r.version() == Some(id)) {
+        Some(r) => r.label.clone().unwrap_or_else(|| lang.format("Version of {date}", &[("date", stamp(lang, r.at))])),
+        None => lang.format("Version {n}", &[("n", id.to_string())]),
+    }
+}
+
+fn plan_body(ui: &mut Ui, lang: Language, t: &crate::theme::Tokens, rows: &[Row], plan: &Value) {
+    let count = |key: &str| plan[key].as_array().map_or(0, Vec::len);
+    let (freed, shared, refused) = (count("rows"), count("shared"), plan["refused"].as_array().map(Vec::as_slice).unwrap_or_default());
+    if count("requested") == 0 {
+        ui.label(lang.text("Tick the versions to free in the list, then open this window again."));
+        return;
+    }
+    if freed == 0 {
+        ui.label(RichText::new(lang.text("Nothing can be freed from this selection.")).strong());
+    } else {
+        let line = lang.count(freed, "{n} version will give up its stored text.", "{n} versions will give up their stored text.");
+        ui.label(RichText::new(line).strong());
+        let size = bytes_text(lang, plan["freedBytes"].as_u64().unwrap_or(0));
+        ui.label(lang.format("{size} will be freed.", &[("size", size)]));
+    }
+    if shared > 0 {
+        let line = lang.count(
+            shared,
+            "{n} text is also held by a version that stays: it is kept.",
+            "{n} texts are also held by versions that stay: they are kept.",
+        );
+        ui.label(RichText::new(line).color(t.text_soft));
+    }
+    if !refused.is_empty() {
+        ui.add_space(4.0);
+        ui.label(RichText::new(lang.count(refused.len(), "{n} version is left alone:", "{n} versions are left alone:")).color(t.warn));
+        for r in refused {
+            let why = match r["why"].as_str() {
+                Some("pinned") => "Pinned",
+                Some("newest") => "Newest version",
+                Some("already_pruned") => "Text not kept",
+                _ => "Unknown version",
+            };
+            let name = row_name(lang, rows, r["versionId"].as_i64().unwrap_or(0));
+            ui.label(RichText::new(format!("{name}  ·  {}", lang.text(why))).color(t.text_soft));
+        }
+    }
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new(lang.text("The versions stay in the list and the history; only their stored text goes. This cannot be undone."))
+            .color(t.text_soft),
+    );
+}
+
+/// The confirmation window of a pruning: the plan first, and nothing is freed before the author says so.
+fn prune_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
+    let Some((root, plan)) = app.versions_ui.pruning.take() else { return };
+    if identity(app).as_ref() != Some(&root) {
+        return;
+    }
+    let (t, lang) = (app.tokens(), app.prefs.appearance.language);
+    let actionable = plan["rows"].as_array().is_some_and(|r| !r.is_empty());
+    let labels: Vec<String> = if actionable {
+        vec![lang.text("Free the space").to_string(), lang.text("Cancel").to_string()]
+    } else {
+        vec![lang.text("Close").to_string()]
+    };
+    let rows = app.versions_ui.rows.clone();
+    let chosen = crate::fountain_dialogs::ask_sized(
+        &mut app.dialog_buttons,
+        ctx,
+        lang.text("Free up space"),
+        520.0,
+        |ui| plan_body(ui, lang, &t, &rows, &plan),
+        &labels,
+    );
+    match chosen {
+        Some(0) if actionable => match app.session.run("version.prune", &json!({"plan": plan})) {
+            Ok(done) => {
+                let size = bytes_text(lang, done["pruned"]["bytesFreed"].as_u64().unwrap_or(0));
+                app.versions_ui.marked.clear();
+                app.versions_ui.refresh += 1;
+                app.set_status(lang.format("Freed {size}.", &[("size", size)]));
+            }
+            Err(e) if e.to_string().contains("stale") => app.set_status(lang.text("The versions changed since the plan was made: ask again.")),
+            Err(e) => app.set_status(e.to_string()),
+        },
+        Some(_) => {}
+        None => app.versions_ui.pruning = Some((root, plan)),
+    }
+}
+
+/// The confirmation windows of the Versions panel, drawn above the page and the panel.
 pub(crate) fn dialogs(app: &mut ScriptApp, ctx: &egui::Context) {
+    prune_dialog(app, ctx);
     let Some((root, ask)) = app.versions_ui.restoring.take() else { return };
     if identity(app).as_ref() != Some(&root) {
         return;

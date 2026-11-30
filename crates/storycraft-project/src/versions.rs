@@ -448,10 +448,6 @@ impl Project {
             tx.execute("UPDATE script_versions SET text_kept = 0 WHERE version_id = ?1 AND text_kept = 1 AND pinned = 0", [id])?;
         }
         tx.commit()?;
-        #[cfg(feature = "fault-injection")]
-        if std::mem::take(&mut self.prune_crash) {
-            return Err(std::io::Error::other("injected crash before the pruned texts were deleted").into());
-        }
         let before = self.versions_disk_bytes();
         let texts_deleted = self.delete_pruned_files()?;
         Ok(PruneReport { rows: plan_to_run.rows.len(), texts_deleted, bytes_freed: before.saturating_sub(self.versions_disk_bytes()) })

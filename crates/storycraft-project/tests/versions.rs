@@ -681,21 +681,24 @@ fn a_pruned_text_keeps_its_row_and_revision() {
 fn a_crash_between_update_and_unlink_leaves_an_orphan_only() {
     let dir = tempfile::tempdir().unwrap();
     let (mut p, [v1, v2, v3]) = three_texts(dir.path());
+    let (old, aside) = (sha256_hex(&old_text()), dir.path().join("kept-aside"));
+    // A folder where the file belongs: the deletion fails after the rows are committed, as a crash would stop it.
+    fs::rename(blob_path(dir.path(), &old), &aside).unwrap();
+    fs::create_dir_all(blob_path(dir.path(), &old).join("in the way")).unwrap();
     let plan = p.plan_prune(&[v1]).unwrap();
-    p.inject_prune_crash(true);
     assert!(matches!(p.prune(&plan), Err(Error::Io(_))));
     drop(p);
 
     let mut p = reopen(dir.path());
-    let old = sha256_hex(&old_text());
     assert!(!p.version(v1).unwrap().unwrap().text_kept, "the row update was committed first");
-    assert!(blob_path(dir.path(), &old).is_file(), "the file is the orphan the crash left");
     for v in [v2, v3] {
         assert!(p.read_version_text(v).unwrap().is_some(), "every kept row still reads its text");
     }
     assert!(p.verify_versions().unwrap().is_empty(), "an orphan is not a damaged text");
 
-    assert!(p.collect_pruned_texts().unwrap() > 0, "a rerun collects it");
+    fs::remove_dir_all(blob_path(dir.path(), &old)).unwrap();
+    fs::rename(&aside, blob_path(dir.path(), &old)).unwrap();
+    assert!(p.collect_pruned_texts().unwrap() > 0, "a rerun collects the orphan");
     assert!(!blob_path(dir.path(), &old).exists());
     assert_eq!(p.collect_pruned_texts().unwrap(), 0, "and only once");
     assert!(p.read_version_text(v3).unwrap().is_some());
