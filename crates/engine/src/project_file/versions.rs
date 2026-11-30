@@ -3,15 +3,16 @@
 //! Nothing here changes a saved file; old texts are read from `versions/` and never leave the session through an agent
 //! (every command is `human_only`).
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use scriptcraft_doc::Script;
 use serde_json::{Value, json};
 use storycraft_fountain_src::{Encoding, SourceDoc};
-use storycraft_project::{NewVersion, VERSIONS_DIR, VersionKind, VersionRecord};
+use storycraft_project::{NewVersion, Project, PrunePlan, RevisionRecord, SidePatch, VERSIONS_DIR, VERSIONS_WARN_BYTES, VersionKind, VersionRecord};
 
 use super::{ProjectLink, any_bytes, failed, group_error, ids_for_read};
+use crate::cmd::ai::{T_AUDIT, T_DECISIONS, T_PROPOSALS};
 use crate::{CmdError, CmdResult, Selection, Session};
 
 /// One side of a comparison: the unsaved draft, a kept version, or a saved revision.
@@ -56,15 +57,22 @@ fn entry(v: &VersionRecord, kept: bool) -> Value {
 
 /// `version.list`: every version of the open document, newest first, and the saved revisions no
 /// version holds (they predate versions). `textKept` is true when the row says so and the file is there.
+/// Each row says which AI proposals a person accepted since the previous row (`ai`), and the answer
+/// carries the weight of `versions/` (`disk`) for the warning of D-019 b.
 pub(crate) fn list(s: &mut Session, _: &Value) -> CmdResult {
     let link = link(s)?;
     let (doc, root) = (link.doc_id(), link.root());
-    let (versions, revisions) =
-        link.with_project(|project| Ok::<_, storycraft_project::Error>((project.versions(&doc)?, project.revisions(&doc)?))).map_err(failed)?;
+    let (versions, revisions, accepted, disk) = link
+        .with_project(|project| {
+            let (versions, revisions) = (project.versions(&doc)?, project.revisions(&doc)?);
+            let accepted = accepted_proposals(project, &revisions, &[])?;
+            Ok::<_, storycraft_project::Error>((versions, revisions, accepted, disk_report(project)))
+        })
+        .map_err(failed)?;
     let kept: HashSet<&str> = versions.iter().map(|v| v.text_sha256.as_str()).collect();
-    let mut rows: Vec<(i64, i64, i64, Value)> = versions
+    let mut rows: Vec<(i64, i64, i64, Option<i64>, Value)> = versions
         .iter()
-        .map(|v| (v.taken_at_ms, v.revision.unwrap_or(i64::MAX), v.version_id, entry(v, v.text_kept && has_file(&root, &v.text_sha256))))
+        .map(|v| (v.taken_at_ms, v.revision.unwrap_or(i64::MAX), v.version_id, v.revision, entry(v, v.text_kept && has_file(&root, &v.text_sha256))))
         .collect();
     let mut previous: Option<&str> = None;
     for r in &revisions {
@@ -75,12 +83,112 @@ pub(crate) fn list(s: &mut Session, _: &Value) -> CmdResult {
                 "id": null, "revision": r.revision, "kind": "revision", "label": null, "pinned": false,
                 "size": r.text_size, "takenAt": r.created_at_ms, "textKept": has_file(&root, &r.text_sha256),
             });
-            rows.push((r.created_at_ms, r.revision, 0, row));
+            rows.push((r.created_at_ms, r.revision, 0, Some(r.revision), row));
         }
     }
     rows.sort_by_key(|a| std::cmp::Reverse((a.0, a.1, a.2)));
-    let out: Vec<Value> = rows.into_iter().map(|r| r.3).collect();
-    Ok(json!({"doc": doc, "revision": link.revision(), "draft": {"dirty": s.dirty}, "versions": out}))
+    let listed: BTreeSet<i64> = rows.iter().filter_map(|r| r.3).collect();
+    let out: Vec<Value> = rows
+        .into_iter()
+        .map(|(.., revision, mut row)| {
+            let before = revision.and_then(|r| listed.range(..r).next_back().copied()).unwrap_or(0);
+            let chips: Vec<Value> =
+                revision.map_or_else(Vec::new, |r| accepted.iter().filter(|a| a.revision > before && a.revision <= r).map(Accepted::json).collect());
+            row["ai"] = Value::Array(chips);
+            row
+        })
+        .collect();
+    Ok(json!({"doc": doc, "revision": link.revision(), "draft": {"dirty": s.dirty}, "versions": out, "disk": disk}))
+}
+
+/// The weight of `versions/` and whether it is past the point where the panel offers to free space.
+fn disk_report(project: &Project) -> Value {
+    let bytes = project.versions_disk_bytes();
+    json!({"bytes": bytes, "warnBytes": VERSIONS_WARN_BYTES, "over": bytes > VERSIONS_WARN_BYTES})
+}
+
+/// An AI proposal a person accepted, as the saved revisions record it.
+struct Accepted {
+    proposal: String,
+    revision: i64,
+    /// Unix seconds of the acceptance.
+    at: i64,
+    inserted: String,
+    /// An agent took the acceptance back in a later revision (`proposal.revert`).
+    withdrawn: bool,
+    provider: Option<String>,
+    model: Option<String>,
+    request_id: Option<String>,
+    prompt_hash: Option<String>,
+}
+
+impl Accepted {
+    fn json(&self) -> Value {
+        json!({
+            "proposalId": self.proposal, "revision": self.revision, "at": self.at, "withdrawn": self.withdrawn, "provider": self.provider,
+            "model": self.model, "requestId": self.request_id, "promptHash": self.prompt_hash,
+        })
+    }
+}
+
+fn status_of(patch: &SidePatch) -> Option<&str> {
+    patch.value.as_ref()?.get("status")?.as_str()
+}
+
+/// The proposals the saved revisions show accepted, with `unsaved` patches counted as one more revision
+/// after the last. The proposal row gives provider and model; the audit row of its request, found by
+/// `request_id`, gives the prompt hash. An audit that was erased leaves the hash out and nothing else.
+fn accepted_proposals(project: &Project, revisions: &[RevisionRecord], unsaved: &[SidePatch]) -> Result<Vec<Accepted>, storycraft_project::Error> {
+    let next = revisions.last().map_or(1, |r| r.revision + 1);
+    let patches: Vec<(i64, &SidePatch)> = revisions
+        .iter()
+        .flat_map(|r| r.side.patches.iter().map(move |p| (r.revision, p)))
+        .chain(unsaved.iter().map(|p| (next, p)))
+        .filter(|(_, p)| p.table == T_DECISIONS)
+        .collect();
+    let mut out: Vec<Accepted> = Vec::new();
+    for (revision, p) in &patches {
+        if status_of(p) != Some("accepted") {
+            continue;
+        }
+        let value = p.value.as_ref();
+        out.push(Accepted {
+            proposal: p.id.clone(),
+            revision: *revision,
+            at: value.and_then(|v| v.get("at")).and_then(Value::as_i64).unwrap_or(0),
+            inserted: value.and_then(|v| v.get("inserted")).and_then(Value::as_str).unwrap_or_default().to_string(),
+            withdrawn: false,
+            provider: None,
+            model: None,
+            request_id: None,
+            prompt_hash: None,
+        });
+    }
+    for (revision, p) in &patches {
+        if status_of(p) == Some("reverted") {
+            out.iter_mut().filter(|a| a.proposal == p.id && a.revision <= *revision).for_each(|a| a.withdrawn = true);
+        }
+    }
+    if out.is_empty() {
+        return Ok(out);
+    }
+    let mut audit: BTreeMap<String, (i64, String)> = BTreeMap::new();
+    for (_, row) in project.side_rows(T_AUDIT)? {
+        let (Some(request), Some(hash)) = (row.get("request_id").and_then(Value::as_str), row.get("payload_sha256").and_then(Value::as_str)) else {
+            continue;
+        };
+        let attempt = row.get("attempt").and_then(Value::as_i64).unwrap_or(0);
+        if audit.get(request).is_none_or(|(seen, _)| *seen < attempt) {
+            audit.insert(request.to_string(), (attempt, hash.to_string()));
+        }
+    }
+    for a in &mut out {
+        let row = project.side_row(T_PROPOSALS, &a.proposal)?;
+        let text = |key: &str| row.as_ref().and_then(|v| v.get(key)).and_then(Value::as_str).map(str::to_string);
+        (a.provider, a.model, a.request_id) = (text("provider"), text("model"), text("requestId"));
+        a.prompt_hash = a.request_id.as_ref().and_then(|r| audit.get(r)).map(|(_, hash)| hash.clone());
+    }
+    Ok(out)
 }
 
 /// Whether `versions/` still holds the text named `sha256` (its name is the hash of its bytes).
@@ -158,12 +266,71 @@ pub(crate) fn compare(s: &mut Session, v: &Value) -> CmdResult {
         if (ra.at, ra.meta["revision"].as_i64()) <= (rb.at, rb.meta["revision"].as_i64()) { ((ra, rb), false) } else { ((rb, ra), true) };
     let report = crate::compare::compare(&older.script, &newer.script);
     let mut out = serde_json::to_value(&report).map_err(failed)?;
+    let accepted = accepted_between(&link, &older, &newer)?;
+    mark_ai(&mut out, &accepted);
     if let Some(o) = out.as_object_mut() {
         o.insert("older".into(), older.meta);
         o.insert("newer".into(), newer.meta);
         o.insert("swapped".into(), json!(swapped));
     }
     Ok(out)
+}
+
+/// The revision a side stands at: its own, the draft past every saved one, and for a session text that
+/// was never saved the last revision saved before it was taken.
+fn revision_of(side: &Read, revisions: &[RevisionRecord]) -> i64 {
+    match (side.meta["revision"].as_i64(), side.meta["kind"].as_str()) {
+        (Some(r), _) => r,
+        (None, Some("draft")) => i64::MAX,
+        _ => revisions.iter().filter(|r| r.created_at_ms <= side.at).map(|r| r.revision).max().unwrap_or(0),
+    }
+}
+
+/// The proposals accepted after the older side and up to the newer one (the unsaved ones too, for the draft).
+fn accepted_between(link: &ProjectLink, older: &Read, newer: &Read) -> Result<Vec<Accepted>, CmdError> {
+    let (doc, pending) = (link.doc_id(), link.pending_patches());
+    let (revisions, all) = link
+        .with_project(|project| {
+            let revisions = project.revisions(&doc)?;
+            let all = accepted_proposals(project, &revisions, &pending)?;
+            Ok::<_, storycraft_project::Error>((revisions, all))
+        })
+        .map_err(failed)?;
+    let (from, to) = (revision_of(older, &revisions), revision_of(newer, &revisions));
+    Ok(all.into_iter().filter(|a| a.revision > from && a.revision <= to).collect())
+}
+
+/// Put the accepted proposals in a report: `ai` lists them, and each difference and each scene says
+/// which of them (by position) its text holds. A proposal whose text was edited away marks nothing.
+fn mark_ai(report: &mut Value, accepted: &[Accepted]) {
+    if accepted.is_empty() {
+        return;
+    }
+    let mut per_diff: Vec<Vec<usize>> = Vec::new();
+    for d in report["diffs"].as_array().into_iter().flatten() {
+        let text = d["text"].as_str().unwrap_or_default();
+        let held = d["kind"] != "removed" && !text.is_empty();
+        per_diff.push(
+            accepted.iter().enumerate().filter(|(_, a)| held && !a.inserted.is_empty() && text.contains(&a.inserted)).map(|(i, _)| i).collect(),
+        );
+    }
+    if let Some(diffs) = report["diffs"].as_array_mut() {
+        for (d, hits) in diffs.iter_mut().zip(&per_diff) {
+            if !hits.is_empty() {
+                d["ai"] = json!(hits);
+            }
+        }
+    }
+    if let Some(groups) = report["scenes"].as_array_mut() {
+        for g in groups {
+            let (first, count) = (g["first"].as_u64().unwrap_or(0) as usize, g["count"].as_u64().unwrap_or(0) as usize);
+            let union: BTreeSet<usize> = per_diff.iter().skip(first).take(count).flatten().copied().collect();
+            if !union.is_empty() {
+                g["ai"] = json!(union);
+            }
+        }
+    }
+    report["ai"] = Value::Array(accepted.iter().map(Accepted::json).collect());
 }
 
 /// `version.save`: keep the saved text of the document as a named, pinned version. A draft with
@@ -210,6 +377,71 @@ pub(crate) fn label(s: &mut Session, v: &Value) -> CmdResult {
                 Some(r) if r.doc_id == doc => project.set_version_label(id, label.as_deref())?,
                 _ => return Ok(None),
             }
+            project.version(id)
+        })
+        .map_err(failed)?;
+    let updated = updated.ok_or_else(|| CmdError::Params(format!("this document has no version {id}")))?;
+    Ok(json!({"version": entry(&updated, updated.text_kept)}))
+}
+
+/// The ids of `version_ids` (`key`), each of which must be a version of this document.
+fn own_versions(link: &ProjectLink, ids: &[i64]) -> Result<(), CmdError> {
+    let doc = link.doc_id();
+    let foreign = link
+        .with_project(|project| {
+            let mut foreign = None;
+            for id in ids {
+                if project.version(*id)?.is_none_or(|r| r.doc_id != doc) {
+                    foreign = Some(*id);
+                    break;
+                }
+            }
+            Ok::<_, storycraft_project::Error>(foreign)
+        })
+        .map_err(failed)?;
+    match foreign {
+        Some(id) => Err(CmdError::Params(format!("this document has no version {id}"))),
+        None => Ok(()),
+    }
+}
+
+/// `version.planPrune`: what freeing the text of the given versions would do. Reads only.
+pub(crate) fn plan_prune(s: &mut Session, v: &Value) -> CmdResult {
+    let link = link(s)?;
+    let ids: Vec<i64> = match v.get("versionIds").and_then(Value::as_array) {
+        Some(a) => a.iter().map(|x| x.as_i64().ok_or_else(|| CmdError::Params("`versionIds` holds integers".into()))).collect::<Result<_, _>>()?,
+        None => return Err(CmdError::Params("`versionIds` (array of integers) is required".into())),
+    };
+    own_versions(&link, &ids)?;
+    let plan = link.with_project(|project| project.plan_prune(&ids)).map_err(failed)?;
+    Ok(json!({"plan": plan}))
+}
+
+/// `version.prune`: free the text of the versions of a plan `version.planPrune` returned and that still holds.
+/// Not an undo step: the texts are gone. The rows, their revisions and the AI trace stay.
+pub(crate) fn prune(s: &mut Session, v: &Value) -> CmdResult {
+    let link = link(s)?;
+    let plan: PrunePlan = serde_json::from_value(v.get("plan").cloned().unwrap_or(Value::Null))
+        .map_err(|_| CmdError::Params("`plan` is the plan `version.planPrune` returned".into()))?;
+    own_versions(&link, &plan.requested)?;
+    let (report, disk) = link
+        .with_project(|project| {
+            let report = project.prune(&plan)?;
+            Ok::<_, storycraft_project::Error>((report, disk_report(project)))
+        })
+        .map_err(failed)?;
+    Ok(json!({"pruned": report, "disk": disk}))
+}
+
+/// `version.pin`: keep a version out of pruning, or release it.
+pub(crate) fn pin(s: &mut Session, v: &Value) -> CmdResult {
+    let link = link(s)?;
+    let id = v.get("version").and_then(Value::as_i64).ok_or_else(|| CmdError::Params("`version` (integer) is required".into()))?;
+    let pinned = v.get("pinned").and_then(Value::as_bool).ok_or_else(|| CmdError::Params("`pinned` (boolean) is required".into()))?;
+    own_versions(&link, &[id])?;
+    let updated = link
+        .with_project(|project| {
+            project.set_version_pinned(id, pinned)?;
             project.version(id)
         })
         .map_err(failed)?;

@@ -11,6 +11,7 @@ use flate2::Compression;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use storycraft_fs::sha256_hex;
 
@@ -102,6 +103,59 @@ pub enum VersionProblem {
     Missing { sha256: String },
     Corrupt { sha256: String, reason: String },
     HashMismatch { sha256: String, found: String },
+}
+
+/// Past this much on disk the Versions panel offers to free space (D-019 b). Nothing prunes by itself.
+pub const VERSIONS_WARN_BYTES: u64 = 200 * 1024 * 1024;
+
+/// Why a version cannot have its text freed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PruneRefusal {
+    Unknown,
+    Pinned,
+    /// The newest version of its document: the text the author works from.
+    Newest,
+    AlreadyPruned,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Refused {
+    pub version_id: i64,
+    pub why: PruneRefusal,
+}
+
+/// A text file of `versions/` and what it weighs on disk (0 when the file is already gone).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextFile {
+    pub sha256: String,
+    pub bytes: u64,
+}
+
+/// What a prune would do, computed by [`Project::plan_prune`] and shown before it runs.
+/// [`Project::prune`] runs it only if a fresh plan for the same ids is equal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrunePlan {
+    /// The ids asked for, in the order given and without repeats.
+    pub requested: Vec<i64>,
+    /// The rows that give up their text.
+    pub rows: Vec<i64>,
+    pub refused: Vec<Refused>,
+    /// Texts no kept row would reference any more: their files go.
+    pub freed: Vec<TextFile>,
+    /// Texts a row outside the plan still keeps: their files stay.
+    pub shared: Vec<TextFile>,
+    pub freed_bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PruneReport {
+    pub rows: usize,
+    pub texts_deleted: usize,
+    pub bytes_freed: u64,
 }
 
 fn encode(text: &[u8]) -> Result<Vec<u8>> {
@@ -345,6 +399,147 @@ impl Project {
         tx.commit()?;
         Ok(added)
     }
+}
+
+impl Project {
+    /// Pin a version (never a candidate for pruning) or release it.
+    pub fn set_version_pinned(&mut self, version_id: i64, pinned: bool) -> Result<()> {
+        self.ensure_writable()?;
+        if self.conn.execute("UPDATE script_versions SET pinned = ?1 WHERE version_id = ?2", params![pinned, version_id])? != 1 {
+            return invalid(format!("unknown version {version_id}"));
+        }
+        Ok(())
+    }
+
+    /// What it weighs on disk to keep the texts: every file under `versions/`, each text once.
+    /// A folder that cannot be read counts as nothing: this feeds a warning, not a decision.
+    pub fn versions_disk_bytes(&self) -> u64 {
+        let mut total = 0;
+        let mut dirs = vec![self.root.join(VERSIONS_DIR)];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                match entry.metadata() {
+                    Ok(md) if md.is_dir() => dirs.push(entry.path()),
+                    Ok(md) => total += md.len(),
+                    Err(_) => {}
+                }
+            }
+        }
+        total
+    }
+
+    /// What pruning `version_ids` would free. A pure read: the pinned rows, the newest version of each
+    /// document and the rows already pruned are refused, and a text a kept row outside the plan
+    /// still names is reported as shared and stays.
+    pub fn plan_prune(&self, version_ids: &[i64]) -> Result<PrunePlan> {
+        plan(&self.conn, &self.root, version_ids)
+    }
+
+    /// Give up the text of the planned rows, then delete the files no kept row names. The rows and
+    /// their revisions stay. The rows commit first: a crash before the deletion leaves only files
+    /// [`Project::collect_pruned_texts`] picks up. Refused when the plan no longer matches the rows.
+    pub fn prune(&mut self, plan_to_run: &PrunePlan) -> Result<PruneReport> {
+        self.ensure_writable()?;
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if plan(&tx, &self.root, &plan_to_run.requested)? != *plan_to_run {
+            return invalid("stale prune plan: the versions changed since it was made, plan again");
+        }
+        for id in &plan_to_run.rows {
+            tx.execute("UPDATE script_versions SET text_kept = 0 WHERE version_id = ?1 AND text_kept = 1 AND pinned = 0", [id])?;
+        }
+        tx.commit()?;
+        #[cfg(feature = "fault-injection")]
+        if std::mem::take(&mut self.prune_crash) {
+            return Err(std::io::Error::other("injected crash before the pruned texts were deleted").into());
+        }
+        let before = self.versions_disk_bytes();
+        let texts_deleted = self.delete_pruned_files()?;
+        Ok(PruneReport { rows: plan_to_run.rows.len(), texts_deleted, bytes_freed: before.saturating_sub(self.versions_disk_bytes()) })
+    }
+
+    /// Delete every file no kept row names but a pruned row does: what a crash inside [`Project::prune`]
+    /// left behind. Returns the bytes freed.
+    pub fn collect_pruned_texts(&mut self) -> Result<u64> {
+        self.ensure_writable()?;
+        let before = self.versions_disk_bytes();
+        self.delete_pruned_files()?;
+        Ok(before.saturating_sub(self.versions_disk_bytes()))
+    }
+
+    fn delete_pruned_files(&self) -> Result<usize> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT text_sha256 FROM script_versions WHERE text_kept = 0 \
+             AND text_sha256 NOT IN (SELECT text_sha256 FROM script_versions WHERE text_kept = 1) ORDER BY text_sha256",
+        )?;
+        let shas: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
+        let mut deleted = 0;
+        for sha in shas {
+            match std::fs::remove_file(cas::path(&self.root, VERSIONS_DIR, &sha)?) {
+                Ok(()) => deleted += 1,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(deleted)
+    }
+}
+
+/// The plan for `ids` against the rows of `conn`: shared by `plan_prune` and the re-check inside `prune`.
+fn plan(conn: &Connection, root: &Path, ids: &[i64]) -> Result<PrunePlan> {
+    let mut requested: Vec<i64> = Vec::new();
+    for id in ids {
+        if !requested.contains(id) {
+            requested.push(*id);
+        }
+    }
+    let mut out =
+        PrunePlan { requested: requested.clone(), rows: Vec::new(), refused: Vec::new(), freed: Vec::new(), shared: Vec::new(), freed_bytes: 0 };
+    let mut shas: Vec<String> = Vec::new();
+    for id in requested {
+        let row: Option<(String, bool, bool, String)> = conn
+            .query_row("SELECT doc_id, pinned, text_kept, text_sha256 FROM script_versions WHERE version_id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get::<_, i64>(1)? != 0, r.get::<_, i64>(2)? != 0, r.get(3)?))
+            })
+            .optional()?;
+        let Some((doc, pinned, kept, sha)) = row else {
+            out.refused.push(Refused { version_id: id, why: PruneRefusal::Unknown });
+            continue;
+        };
+        let newest: i64 = conn.query_row("SELECT MAX(version_id) FROM script_versions WHERE doc_id = ?1", [doc], |r| r.get(0))?;
+        let why = if pinned {
+            Some(PruneRefusal::Pinned)
+        } else if !kept {
+            Some(PruneRefusal::AlreadyPruned)
+        } else {
+            (newest == id).then_some(PruneRefusal::Newest)
+        };
+        match why {
+            Some(why) => out.refused.push(Refused { version_id: id, why }),
+            None => {
+                out.rows.push(id);
+                if !shas.contains(&sha) {
+                    shas.push(sha);
+                }
+            }
+        }
+    }
+    let rows_json = serde_json::to_string(&out.rows)?;
+    for sha in shas {
+        let held_elsewhere: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM script_versions WHERE text_sha256 = ?1 AND text_kept = 1 \
+             AND version_id NOT IN (SELECT value FROM json_each(?2)))",
+            params![sha, rows_json],
+            |r| r.get(0),
+        )?;
+        let bytes = std::fs::metadata(cas::path(root, VERSIONS_DIR, &sha)?).map_or(0, |md| md.len());
+        if held_elsewhere {
+            out.shared.push(TextFile { sha256: sha, bytes });
+        } else {
+            out.freed_bytes += bytes;
+            out.freed.push(TextFile { sha256: sha, bytes });
+        }
+    }
+    Ok(out)
 }
 
 fn validate_label(label: Option<&str>) -> Result<()> {

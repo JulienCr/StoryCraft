@@ -169,6 +169,9 @@ fn the_commands_that_write_project_rows_are_not_available_to_agents() {
         "version.save",
         "version.label",
         "version.restore",
+        "version.pin",
+        "version.planPrune",
+        "version.prune",
     ] {
         let r = execute(&mut s, 1, command, patch.clone());
         assert_eq!(r["result"]["isError"], true, "{command}: {r}");
@@ -206,6 +209,9 @@ fn the_commands_that_write_project_rows_are_not_available_to_agents() {
         "version.save",
         "version.label",
         "version.restore",
+        "version.pin",
+        "version.planPrune",
+        "version.prune",
     ];
     assert!(text.contains("text.insert") && hidden.iter().all(|h| !text.contains(h)), "{text}");
 }

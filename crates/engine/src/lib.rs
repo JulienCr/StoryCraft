@@ -219,4 +219,6 @@ mod tests_verse;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_versions;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_versions_ai;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_versions_restore;
