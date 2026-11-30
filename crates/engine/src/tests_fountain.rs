@@ -785,3 +785,21 @@ fn a_fountain_save_lists_a_spelling_language_that_differs_from_the_application_d
     run(&mut s, "file.saveAs", json!({"path": path_str(&target)}));
     assert!(target.exists(), "a language equal to the application default is no loss");
 }
+
+const SECTIONS_ONLY: &str = "Title: Les Femmes\n\n# ACTE I.\n\n## SCÈNE I.\n\nARNOLPHE\nEh bien, nous voici.\n\n## SCÈNE II.\n\nAGNÈS\nMe voici.\n";
+
+#[test]
+fn converting_sections_to_scenes_patches_only_the_converted_lines() {
+    let d = Dir::new();
+    let p = d.file("play.fountain", SECTIONS_ONLY.as_bytes());
+    let mut s = d.session();
+    open(&mut s, &p);
+    run(&mut s, "structure.sectionsToScenes", json!({}));
+    let r = save(&mut s, json!({})).unwrap();
+    assert_eq!(r["outcome"], "patch", "{r}");
+    let out = fs::read_to_string(&p).unwrap();
+    assert_eq!(out, SECTIONS_ONLY.replace("## SCÈNE", ".SCÈNE"), "only the two section lines change, byte for byte elsewhere");
+    let back = scriptcraft_fountain::parse(&out);
+    assert_eq!(back.scenes().len(), 2);
+    assert_eq!(back.structure_count(), 1);
+}

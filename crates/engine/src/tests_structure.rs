@@ -177,3 +177,146 @@ fn structure_survives_fdx_and_fountain_through_the_session() {
         assert_eq!(back.script.structure_point(0).map(|p| p.summary.as_str()), Some("Storm."), "{fmt}");
     }
 }
+
+const FRENCH_PLAY: &str = "# ACTE I.\n\n## SCÈNE I.\n\nARNOLPHE\nEh bien, nous voici.\n\n## SCÈNE II.\n\nAGNÈS\nMe voici.\n\n# ACTE II.\n\n## SCÈNE I.\n\nUn salon.\n";
+
+fn convert(src: &str) -> Session {
+    let mut s = Session::new(scriptcraft_fountain::parse(src));
+    s.run("structure.sectionsToScenes", &json!({})).unwrap();
+    s
+}
+
+#[test]
+fn sections_to_scenes_turns_each_level_two_point_into_a_heading_before_its_text() {
+    let mut s = Session::new(scriptcraft_fountain::parse(FRENCH_PLAY));
+    assert!(s.script.scenes().is_empty(), "a play with sections only has no scene");
+    let r = s.run("structure.sectionsToScenes", &json!({})).unwrap();
+    assert_eq!((r["scenes"].as_u64(), r["acts"].as_u64()), (Some(3), Some(2)));
+    let paras: Vec<&str> = vec![
+        "SceneHeading:SCÈNE I.",
+        "Character:ARNOLPHE",
+        "Dialogue:Eh bien, nous voici.",
+        "SceneHeading:SCÈNE II.",
+        "Character:AGNÈS",
+        "Dialogue:Me voici.",
+        "SceneHeading:SCÈNE I.",
+        "Action:Un salon.",
+    ];
+    let (got, points) = shape(&s.script);
+    assert_eq!(got, paras);
+    assert_eq!(points, ["ACTE I.@0", "ACTE II.@6"], "each act sits on the first scene it opens and no `##` point is left");
+    assert_eq!(titles(&mut s), ["[ACTE I.]", "0", "1", "[ACTE II.]", "2"]);
+}
+
+#[test]
+fn sections_to_scenes_keeps_reading_order_when_an_act_follows_a_section_on_the_same_paragraph() {
+    let src = "# ACTE I.\n\n## SCÈNE I.\n\nUn.\n\n## SCÈNE II.\n\n# ACTE II.\n\n## SCÈNE I.\n\nDeux.\n";
+    let mut s = convert(src);
+    assert_eq!(titles(&mut s), ["[ACTE I.]", "0", "1", "[ACTE II.]", "2"]);
+    assert_eq!(s.script.scenes().iter().map(|sc| sc.heading.as_str()).collect::<Vec<_>>(), ["SCÈNE I.", "SCÈNE II.", "SCÈNE I."]);
+}
+
+#[test]
+fn sections_to_scenes_appends_a_heading_for_a_section_after_the_last_paragraph() {
+    let mut s = convert("# ACTE I.\n\n## SCÈNE I.\n\nUn.\n\n# ACTE II.\n\n## SCÈNE I.\n");
+    assert_eq!(s.script.paras.last().map(|p| (p.element, p.text.as_str())), Some((scriptcraft_doc::Element::SceneHeading, "SCÈNE I.")));
+    assert_eq!(titles(&mut s), ["[ACTE I.]", "0", "[ACTE II.]", "1"]);
+    assert_eq!(s.script.structure_tail.len(), 0, "the act now precedes a scene");
+}
+
+#[test]
+fn sections_to_scenes_carries_the_synopsis_and_colour_of_a_section() {
+    let mut s = Session::new(scriptcraft_fountain::parse("## SCÈNE I.\n\n= Ils se retrouvent.\n\nUn.\n"));
+    s.run("structure.edit", &json!({"index": 0, "color": "pink"})).unwrap();
+    s.run("structure.sectionsToScenes", &json!({})).unwrap();
+    let sc = &s.script.scenes()[0];
+    assert_eq!((sc.summary.as_str(), sc.color.map(|c| c.id())), ("Ils se retrouvent.", Some("pink")));
+}
+
+#[test]
+fn sections_to_scenes_is_one_undo_step() {
+    let mut s = Session::new(scriptcraft_fountain::parse(FRENCH_PLAY));
+    let (before, depth) = (s.script.clone(), s.undo_depth());
+    s.run("structure.sectionsToScenes", &json!({})).unwrap();
+    assert_eq!(s.undo_depth(), depth + 1);
+    assert!(s.undo());
+    assert_eq!(s.script, before, "one undo gives the sections back, ids included");
+    assert_eq!(s.undo_depth(), depth);
+    assert!(s.redo());
+    assert_eq!(s.script.scenes().len(), 3);
+}
+
+#[test]
+fn sections_to_scenes_keeps_every_existing_block_id_and_note() {
+    let mut script = scriptcraft_fountain::parse(FRENCH_PLAY);
+    script.paras[2].notes.push(scriptcraft_doc::Note {
+        start: 0,
+        end: 4,
+        text: "dire plus bas".into(),
+        color: scriptcraft_doc::CardColor::Yellow,
+        author: String::new(),
+    });
+    let mut s = Session::new(script);
+    let state = |s: &Session| s.script.paras.iter().map(|p| (p.id, p.text.clone(), p.notes.clone())).collect::<Vec<_>>();
+    let before = state(&s);
+    assert!(before.iter().all(|(id, ..)| id.is_some()), "a session gives every block an id");
+    s.run("structure.sectionsToScenes", &json!({})).unwrap();
+    let after = state(&s);
+    for old in &before {
+        assert!(after.contains(old), "{old:?} changed or was lost");
+    }
+    let ids: Vec<_> = after.iter().map(|(id, ..)| *id).collect();
+    assert!(ids.iter().all(Option::is_some), "the new headings have ids too");
+    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len(), "every id is unique");
+}
+
+#[test]
+fn sections_to_scenes_keeps_the_caret_on_its_text() {
+    let mut s = Session::new(scriptcraft_fountain::parse(FRENCH_PLAY));
+    caret(&mut s, 1, 2);
+    s.run("structure.sectionsToScenes", &json!({})).unwrap();
+    let at = s.sel.focus;
+    assert_eq!((s.script.paras[at.para].text.as_str(), at.off), ("Eh bien, nous voici.", 2));
+}
+
+#[test]
+fn sections_to_scenes_refuses_a_script_that_already_has_a_scene_heading() {
+    let mut s = Session::new(scriptcraft_fountain::parse("# ACTE I.\n\n## SCÈNE I.\n\nUn.\n\nINT. SALON - JOUR\n\nDeux.\n"));
+    let (before, depth) = (s.script.clone(), s.undo_depth());
+    let e = s.run("structure.sectionsToScenes", &json!({})).unwrap_err();
+    assert!(e.to_string().contains("already has scene headings"), "{e}");
+    assert!(s.run("structure.sectionsToScenes", &json!({"dryRun": true})).is_err());
+    assert_eq!((&s.script, s.undo_depth()), (&before, depth));
+    // Neither does a script that has no section to convert.
+    let mut s = Session::new(scriptcraft_fountain::parse("# ACTE I.\n\nUn.\n"));
+    assert!(s.run("structure.sectionsToScenes", &json!({})).is_err());
+}
+
+#[test]
+fn sections_to_scenes_dry_run_changes_nothing() {
+    let mut s = Session::new(scriptcraft_fountain::parse(FRENCH_PLAY));
+    let (before, depth) = (s.script.clone(), s.undo_depth());
+    let r = s.run("structure.sectionsToScenes", &json!({"dryRun": true})).unwrap();
+    assert_eq!((r["scenes"].as_u64(), r["acts"].as_u64()), (Some(3), Some(2)));
+    assert_eq!((&s.script, s.undo_depth(), s.dirty), (&before, depth, false));
+}
+
+#[test]
+fn sections_to_scenes_is_human_only() {
+    assert!(crate::cmd::is_human_only("structure.sectionsToScenes"));
+    let registry = crate::cmd::registry().describe(None);
+    let spec = registry.as_array().unwrap().iter().find(|c| c["id"] == "structure.sectionsToScenes").unwrap();
+    assert_eq!(spec["humanOnly"], true);
+}
+
+#[test]
+fn a_converted_play_writes_forced_headings_and_reads_back_the_same_scenes_and_acts() {
+    let mut s = convert(FRENCH_PLAY);
+    let text = scriptcraft_fountain::write(&s.script);
+    assert!(text.contains("\n.SCÈNE I.\n") && text.contains("\n.SCÈNE II.\n"), "{text}");
+    assert!(!text.contains("##"), "the sections are gone: {text}");
+    let back = scriptcraft_fountain::parse(&text);
+    assert_eq!(shape(&back), shape(&s.script));
+    assert_eq!(back.scenes().iter().map(|sc| sc.heading.clone()).collect::<Vec<_>>(), ["SCÈNE I.", "SCÈNE II.", "SCÈNE I."]);
+    assert_eq!(titles(&mut Session::new(back)), titles(&mut s));
+}
