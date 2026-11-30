@@ -99,7 +99,7 @@ Les étapes ne reprennent que ce qu'un test ne peut pas voir. Prérequis : Windo
 
 - [ ] **6.1** Dans un projet, enregistrer deux versions nommées avec un texte différent, puis restaurer la première depuis « Versions ». Attendu : confirmation, texte remplacé, la fiche, les notes et la bible ne bougent pas, Ctrl+Z rend le brouillon, une version « Avant restauration » est apparue.
 - [ ] **6.2** Tuer le processus avec des modifications non enregistrées, relancer, ouvrir le projet (**C2** de la gate S0). Attendu : l'autosave est proposée et « Restaurer » rend le texte.
-- [ ] **6.3** Fermer proprement un projet, ouvrir le dossier du projet. Attendu : `backups/db/` contient une copie `storycraft.v*.sqlite` de la base. Application fermée, la recopier sur `storycraft.sqlite` d'une **copie** du projet et rouvrir. Attendu : le projet s'ouvre. Cette procédure manuelle n'est pas une fonction du produit : elle ne réconcilie rien (6b, [#170](https://github.com/JulienCr/StoryCraft/issues/170)).
+- [ ] **6.3** Fermer proprement un projet, ouvrir le dossier du projet. Attendu : `backups/db/` contient une copie `storycraft.snap.<horodatage>.sqlite` de la base, faite à la fermeture (les copies `storycraft.v*.sqlite` ne sont faites qu'avant une migration de schéma et peuvent être plus anciennes). Application fermée, recopier la plus récente des copies `snap` sur `storycraft.sqlite` d'une **copie** du projet et rouvrir. Attendu : le projet s'ouvre. Cette procédure manuelle n'est pas une fonction du produit : elle ne réconcilie rien (6b, [#170](https://github.com/JulienCr/StoryCraft/issues/170)).
 
 **Critère 7 : installation**
 
