@@ -156,7 +156,7 @@ fn renders_the_sections_offer_screenshots() {
         let mut h = window(&dir, Language::French);
         h.state_mut().execute(if dark { "ui.theme.dark" } else { "ui.theme.light" }, json!({})).unwrap();
         open(&mut h, &dir, "play.fountain", PLAY);
-        let mut shot = |h: &mut Window, what: &str| {
+        let shot = |h: &mut Window, what: &str| {
             h.state_mut().set_status("");
             step(h, 4);
             h.render().expect("render").save(name(what)).expect("save");
