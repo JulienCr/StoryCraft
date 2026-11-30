@@ -1,0 +1,37 @@
+StoryCraft - version portable pour Windows
+==========================================
+
+Installer
+---------
+Décompressez l'archive où vous voulez (par exemple C:\Outils ou le Bureau),
+puis lancez StoryCraft\storycraft.exe. Il n'y a pas d'installateur et rien
+n'est écrit dans le registre.
+
+Désinstaller
+------------
+Supprimez le dossier StoryCraft. C'est tout.
+
+Vos projets
+-----------
+Un projet est un dossier (extension .storycraft) que vous choisissez vous-même,
+par exemple dans Documents. Il n'est jamais placé dans le dossier du programme :
+supprimer ou déplacer le dossier StoryCraft ne touche pas à vos projets.
+
+Réglages et sauvegardes automatiques
+------------------------------------
+StoryCraft n'écrit jamais dans son propre dossier. Il garde ses fichiers
+dans votre profil Windows :
+
+  Réglages (config.toml)              %APPDATA%\storycraft
+  Récupération après incident,
+  dictionnaire personnel              %LOCALAPPDATA%\storycraft
+
+Ces dossiers survivent à la suppression du dossier StoryCraft : si vous
+décompressez une autre version ailleurs, vous retrouvez vos réglages. Pour les
+effacer aussi, supprimez-les à la main.
+
+Licences
+--------
+LICENSE-MIT et LICENSE-APACHE : licences du programme (au choix).
+NOTICE et ATTRIBUTION.md : provenance du code et des ressources embarquées.
+licences\ : licences des polices embarquées (SIL Open Font License).

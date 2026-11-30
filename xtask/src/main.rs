@@ -7,6 +7,9 @@
 //! - `stats`: lines of Rust per crate
 //! - `wasm`: check the browser build compiles (`wasm32-unknown-unknown`)
 //! - `web`: build the browser app into `apps/scriptcraft-web/dist/` (needs `wasm-bindgen-cli`)
+//! - `dist-windows [-j N]`: build the portable zip `<CARGO_TARGET_DIR>/dist/StoryCraft-<version>-windows-x64.zip`
+
+mod dist;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -24,11 +27,12 @@ fn main() -> ExitCode {
         "layers" => layers(),
         "wasm" => wasm(),
         "web" => web(),
+        "dist-windows" => dist_windows(),
         "stats" => {
             stats();
             Ok(())
         }
-        _ => Err("usage: cargo xtask <ci|parity|assets|layers|stats|wasm|web>".to_string()),
+        _ => Err("usage: cargo xtask <ci|parity|assets|layers|stats|wasm|web|dist-windows>".to_string()),
     };
     match r {
         Ok(()) => ExitCode::SUCCESS,
@@ -37,6 +41,18 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn dist_windows() -> Result<(), String> {
+    let mut jobs = None;
+    let mut args = std::env::args().skip(2);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "-j" | "--jobs" => jobs = Some(args.next().ok_or("-j needs a number")?),
+            other => return Err(format!("dist-windows: unknown argument {other}")),
+        }
+    }
+    dist::dist_windows(&root(), jobs.as_deref())
 }
 
 fn cargo(args: &[&str]) -> Result<(), String> {
