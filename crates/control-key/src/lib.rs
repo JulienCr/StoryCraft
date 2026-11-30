@@ -377,6 +377,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&exe);
     }
 
+    /// The portable zip ships no marker: every folder the app writes to is outside its own.
+    #[test]
+    fn an_exe_folder_without_a_marker_is_never_written_to() {
+        let root = std::env::temp_dir().join(format!("sc-zip-{}", std::process::id()));
+        let (exe, user) = (root.join("StoryCraft"), root.join("profile"));
+        std::fs::create_dir_all(&exe).unwrap();
+        std::fs::write(exe.join("storycraft.exe"), b"").unwrap();
+        let probe = craft_settings::Probe { env: Box::new(|_| None), exe_dir: Some(exe.clone()), platform_config_dir: Some(user.join("roaming")) };
+        let data = |n: &str| Some(user.join("local").join(n));
+        let f = folders_with(&craft_settings::Location::Auto, &probe, data("storycraft"), data("scriptcraft"), None);
+        let written = [f.config.clone(), f.data.clone(), f.previous.config.clone(), f.previous.data.clone()];
+        for dir in written.into_iter().flatten() {
+            assert!(!dir.starts_with(&exe), "{} is inside the program folder", dir.display());
+        }
+        assert_eq!(f.config, Some(user.join("roaming").join("storycraft")));
+        assert_eq!(f.data, data("storycraft"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     struct Sandbox(PathBuf);
     impl Sandbox {
         fn new(name: &str) -> Self {
