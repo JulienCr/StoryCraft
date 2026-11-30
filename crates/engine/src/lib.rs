@@ -192,6 +192,8 @@ mod tests_collab;
 mod tests_conversion;
 #[cfg(test)]
 mod tests_fountain;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_gate_s1;
 #[cfg(test)]
 mod tests_graphemes;
 #[cfg(test)]
