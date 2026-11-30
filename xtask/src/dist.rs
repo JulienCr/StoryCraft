@@ -106,19 +106,39 @@ pub fn write_zip(entries: &[Entry], out: &Path) -> Result<(), String> {
     std::fs::write(out, buf).map_err(|e| format!("{}: {e}", out.display()))
 }
 
-/// Explicit target and target dir override the user's cargo config, so the artifact path is known.
+/// Explicit target: it overrides `build.target` in the user's cargo config.
 const TRIPLE: &str = "x86_64-pc-windows-msvc";
 
-fn build_args<'a>(target_dir: &'a str, jobs: Option<&'a str>) -> Vec<&'a str> {
-    let mut args = vec!["build", "--release", "-p", "scriptcraft", "--features", "claude-cli", "--target", TRIPLE, "--target-dir", target_dir];
+fn build_args(jobs: Option<&str>) -> Vec<&str> {
+    let mut args = vec!["build", "--release", "-p", "scriptcraft", "--features", "claude-cli", "--target", TRIPLE];
+    args.push("--message-format=json-render-diagnostics");
     if let Some(j) = jobs {
         args.extend(["-j", j]);
     }
     args
 }
 
-fn release_exe(target_dir: &Path) -> PathBuf {
-    target_dir.join(TRIPLE).join("release/storycraft.exe")
+/// The `storycraft` executable path reported by cargo's JSON `compiler-artifact` messages.
+fn exe_from_cargo_json(stdout: &str) -> Result<PathBuf, String> {
+    stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["reason"] == "compiler-artifact" && m["target"]["name"] == "storycraft")
+        .filter(|m| m["target"]["kind"].as_array().is_some_and(|k| k.iter().any(|x| x == "bin")))
+        .find_map(|m| m["executable"].as_str().map(PathBuf::from))
+        .ok_or_else(|| "cargo reported no `storycraft` executable artifact".to_string())
+}
+
+fn build_exe(root: &Path, jobs: Option<&str>) -> Result<PathBuf, String> {
+    let args = build_args(jobs);
+    eprintln!("$ cargo {}", args.join(" "));
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let out =
+        std::process::Command::new(cargo).args(&args).current_dir(root).stderr(std::process::Stdio::inherit()).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!("cargo {} failed", args.join(" ")));
+    }
+    exe_from_cargo_json(&String::from_utf8_lossy(&out.stdout))
 }
 
 /// Builds the release binary, then the zip under `<target dir>/dist/`. `jobs` is passed to cargo.
@@ -126,9 +146,10 @@ pub fn dist_windows(root: &Path, jobs: Option<&str>) -> Result<(), String> {
     if !cfg!(windows) {
         return Err("dist-windows builds storycraft.exe: run it on Windows".into());
     }
-    let target = std::env::var("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|_| root.join("target"));
-    crate::cargo(&build_args(&target.to_string_lossy(), jobs))?;
-    let list = entries(root, &release_exe(&target))?;
+    let exe = build_exe(root, jobs)?;
+    let list = entries(root, &exe)?;
+    // Cargo resolves a relative CARGO_TARGET_DIR against its working directory, which is `root`.
+    let target = root.join(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()));
     let out = target.join("dist").join(zip_name(&app_version(root)?));
     write_zip(&list, &out)?;
     let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
@@ -231,13 +252,21 @@ mod tests {
     }
 
     #[test]
-    fn the_build_targets_the_triple_whose_artifact_directory_is_packaged() {
-        let args = build_args("T", Some("4"));
-        let at = args.iter().position(|a| *a == "--target").unwrap();
-        assert_eq!(args[at + 1], TRIPLE);
-        assert!(release_exe(Path::new("t")).starts_with(Path::new("t").join(TRIPLE)));
-        assert!(args.windows(2).any(|w| w == ["--target-dir", "T"]));
-        assert!(args.windows(2).any(|w| w == ["-j", "4"]));
+    fn the_exe_path_comes_from_the_storycraft_bin_artifact() {
+        let json = [
+            r#"{"reason":"compiler-artifact","target":{"name":"serde","kind":["lib"]},"executable":null}"#,
+            r#"{"reason":"compiler-artifact","target":{"name":"storycraft","kind":["bin"]},"executable":"C:/t/x86_64-pc-windows-msvc/release/storycraft.exe"}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("
+");
+        assert_eq!(exe_from_cargo_json(&json).unwrap(), PathBuf::from("C:/t/x86_64-pc-windows-msvc/release/storycraft.exe"));
+        let none = r#"{"reason":"compiler-artifact","target":{"name":"other","kind":["bin"]},"executable":"C:/o.exe"}"#;
+        assert!(exe_from_cargo_json(none).unwrap_err().contains("storycraft"));
+        assert!(exe_from_cargo_json("not json").is_err());
+        let args = build_args(Some("4"));
+        assert!(args.windows(2).any(|w| w == ["--target", TRIPLE]));
+        assert!(args.contains(&"--message-format=json-render-diagnostics"));
     }
 
     #[test]

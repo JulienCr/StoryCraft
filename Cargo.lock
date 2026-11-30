@@ -4793,6 +4793,7 @@ version = "0.5.0"
 dependencies = [
  "flate2",
  "scriptcraft-engine",
+ "serde_json",
 ]
 
 [[package]]
