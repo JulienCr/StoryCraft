@@ -631,7 +631,6 @@ fn the_actions_of_a_row_show_on_the_row_that_is_hovered_picked_or_reached_by_the
     step(&mut h, 3);
     h.get_by_label("Pin").click();
     step(&mut h, 3);
-    eprintln!("DBG {:?}", h.state_mut().session.run("version.list", &json!({})).unwrap()["versions"]);
     h.get_by_label("Unpin");
     h.get_by_label("Pinned");
     assert_eq!(h.state_mut().session.run("version.list", &json!({})).unwrap()["versions"][1]["pinned"], true);

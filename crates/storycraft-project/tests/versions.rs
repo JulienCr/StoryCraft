@@ -698,9 +698,28 @@ fn a_crash_between_update_and_unlink_leaves_an_orphan_only() {
 
     fs::remove_dir_all(blob_path(dir.path(), &old)).unwrap();
     fs::rename(&aside, blob_path(dir.path(), &old)).unwrap();
-    assert!(p.collect_pruned_texts().unwrap() > 0, "a rerun collects the orphan");
+    assert!(p.collect_pruned_texts().unwrap().1 > 0, "a rerun collects the orphan");
     assert!(!blob_path(dir.path(), &old).exists());
-    assert_eq!(p.collect_pruned_texts().unwrap(), 0, "and only once");
+    assert_eq!(p.collect_pruned_texts().unwrap(), (0, 0), "and only once");
+    assert!(p.read_version_text(v3).unwrap().is_some());
+}
+
+#[test]
+fn the_next_prune_of_another_row_collects_a_crash_orphan() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut p, [v1, v2, v3]) = three_texts(dir.path());
+    let (old, aside) = (sha256_hex(&old_text()), dir.path().join("kept-aside"));
+    fs::rename(blob_path(dir.path(), &old), &aside).unwrap();
+    fs::create_dir_all(blob_path(dir.path(), &old).join("in the way")).unwrap();
+    let plan = p.plan_prune(&[v1]).unwrap();
+    assert!(matches!(p.prune(&plan), Err(Error::Io(_))));
+    fs::remove_dir_all(blob_path(dir.path(), &old)).unwrap();
+    fs::rename(&aside, blob_path(dir.path(), &old)).unwrap();
+
+    let plan = p.plan_prune(&[v2]).unwrap();
+    let report = p.prune(&plan).unwrap();
+    assert_eq!(report.texts_deleted, 2, "the planned text and the orphan of the earlier crash");
+    assert!(!blob_path(dir.path(), &old).exists());
     assert!(p.read_version_text(v3).unwrap().is_some());
 }
 

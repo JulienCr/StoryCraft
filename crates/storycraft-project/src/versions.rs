@@ -448,18 +448,17 @@ impl Project {
             tx.execute("UPDATE script_versions SET text_kept = 0 WHERE version_id = ?1 AND text_kept = 1 AND pinned = 0", [id])?;
         }
         tx.commit()?;
-        let before = self.versions_disk_bytes();
-        let texts_deleted = self.delete_pruned_files()?;
-        Ok(PruneReport { rows: plan_to_run.rows.len(), texts_deleted, bytes_freed: before.saturating_sub(self.versions_disk_bytes()) })
+        let (texts_deleted, bytes_freed) = self.collect_pruned_texts()?;
+        Ok(PruneReport { rows: plan_to_run.rows.len(), texts_deleted, bytes_freed })
     }
 
-    /// Delete every file no kept row names but a pruned row does: what a crash inside [`Project::prune`]
-    /// left behind. Returns the bytes freed.
-    pub fn collect_pruned_texts(&mut self) -> Result<u64> {
+    /// Delete every file no kept row names but a pruned row does, including what a crash inside
+    /// [`Project::prune`] left behind. Returns the files deleted and the bytes freed.
+    pub fn collect_pruned_texts(&mut self) -> Result<(usize, u64)> {
         self.ensure_writable()?;
         let before = self.versions_disk_bytes();
-        self.delete_pruned_files()?;
-        Ok(before.saturating_sub(self.versions_disk_bytes()))
+        let deleted = self.delete_pruned_files()?;
+        Ok((deleted, before.saturating_sub(self.versions_disk_bytes())))
     }
 
     fn delete_pruned_files(&self) -> Result<usize> {
