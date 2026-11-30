@@ -219,6 +219,63 @@ fn a_corrupt_current_db_is_still_copied_aside_before_restore() {
     assert_eq!(side_state(&p), side_after_old());
 }
 
+fn beside(file: &Path, suffix: &str) -> PathBuf {
+    PathBuf::from(format!("{}{suffix}", file.display()))
+}
+
+#[test]
+fn the_old_databases_journal_is_set_aside_with_the_safety_copy_not_left_beside_the_restored_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let snapshot = with_snapshot_then_newer_save(dir.path());
+    let journal = beside(&dir.path().join(DB_FILE), "-journal");
+    let planted = b"the hot journal of the old database".to_vec();
+    fs::write(&journal, &planted).unwrap();
+
+    let done = restore_db_backup(dir.path(), &snapshot, &RestoreOptions::default()).unwrap();
+
+    assert!(!journal.exists(), "a stale journal beside the restored database would be replayed into it");
+    let copy = done.safety_copy.expect("the current database is kept");
+    assert_eq!(fs::read(beside(&copy, "-journal")).unwrap(), planted, "nothing is deleted: the journal sits beside the safety copy");
+    let mut p = Project::open(dir.path(), &OpenOptions::default()).unwrap();
+    p.recover().unwrap();
+    assert_eq!(side_state(&p), side_after_old(), "the restored database reads its own rows");
+    assert!(list_db_backups(dir.path()).unwrap().iter().all(|b| !b.path.to_string_lossy().ends_with("-journal")));
+}
+
+#[test]
+fn a_failed_replace_puts_the_old_sidecars_back_beside_the_old_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let snapshot = with_snapshot_then_newer_save(dir.path());
+    let before = fs::read(dir.path().join(DB_FILE)).unwrap();
+    let journal = beside(&dir.path().join(DB_FILE), "-journal");
+    fs::write(&journal, b"hot").unwrap();
+    let kept = db_files(dir.path());
+
+    let err = restore_db_backup(dir.path(), &snapshot, &crash_at(RestoreStep::SidecarsMoved)).unwrap_err();
+
+    assert!(err.to_string().contains("injected"), "{err:?}");
+    assert_eq!(fs::read(&journal).unwrap(), b"hot", "the journal is back where the old database expects it");
+    assert_eq!(fs::read(dir.path().join(DB_FILE)).unwrap(), before);
+    assert!(temp_files(dir.path()).is_empty());
+    let after = db_files(dir.path());
+    let new: Vec<_> = after.iter().filter(|f| !kept.contains(f)).collect();
+    assert!(new.iter().all(|f| !f.to_string_lossy().ends_with("-journal")), "no journal left in backups/db: {new:?}");
+}
+
+#[test]
+fn a_corrupt_databases_journal_is_kept_with_its_raw_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let snapshot = with_snapshot_then_newer_save(dir.path());
+    fs::write(dir.path().join(DB_FILE), vec![0x5a_u8; 8192]).unwrap();
+    fs::write(beside(&dir.path().join(DB_FILE), "-journal"), b"journal of the damaged database").unwrap();
+
+    let done = restore_db_backup(dir.path(), &snapshot, &RestoreOptions::default()).unwrap();
+
+    let copy = done.safety_copy.unwrap();
+    assert_eq!(fs::read(beside(&copy, "-journal")).unwrap(), b"journal of the damaged database");
+    assert!(!beside(&dir.path().join(DB_FILE), "-journal").exists());
+}
+
 #[test]
 fn a_missing_current_db_is_restored_without_a_safety_copy() {
     let dir = tempfile::tempdir().unwrap();

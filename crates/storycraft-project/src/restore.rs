@@ -53,6 +53,8 @@ pub enum RestoreStep {
     SafetyCopied,
     /// The restored file is complete and validated next to the database; not renamed yet.
     TempReady,
+    /// The old database's `-journal`/`-wal`/`-shm` are set aside; the database is not replaced yet.
+    SidecarsMoved,
     /// The database is replaced; the directory entry is not flushed.
     Renamed,
 }
@@ -62,6 +64,7 @@ impl RestoreStep {
         match s {
             "safety-copied" => Some(RestoreStep::SafetyCopied),
             "temp-ready" => Some(RestoreStep::TempReady),
+            "sidecars-moved" => Some(RestoreStep::SidecarsMoved),
             "renamed" => Some(RestoreStep::Renamed),
             _ => None,
         }
@@ -223,31 +226,47 @@ fn stage(backup: &Path, tmp: &Path, migrations: &[Migration]) -> Result<u32> {
     validate(tmp, migrations)
 }
 
-/// A hot journal left beside the old file would be replayed into the new one at the next open.
-fn remove_sidecars(db: &Path) {
+/// `path` plus a SQLite sidecar suffix: `storycraft.sqlite-journal`.
+fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Move the `-journal`/`-wal`/`-shm` of `from` next to `to`, undoing the moves already made if one fails.
+/// A hot journal left beside the old file would be replayed into the restored one at the next open.
+fn move_sidecars(from: &Path, to: &Path) -> Result<()> {
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     for suffix in ["-journal", "-wal", "-shm"] {
-        let mut name = db.as_os_str().to_owned();
-        name.push(suffix);
-        let _ = fs::remove_file(PathBuf::from(name));
+        let (src, dst) = (sidecar(from, suffix), sidecar(to, suffix));
+        if !src.is_file() {
+            continue;
+        }
+        if let Some(dir) = dst.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        if let Err(e) = fs::rename(&src, &dst) {
+            for (src, dst) in moved.into_iter().rev() {
+                let _ = fs::rename(dst, src);
+            }
+            return Err(e.into());
+        }
+        moved.push((src, dst));
     }
+    Ok(())
 }
 
 fn replace(from: &Path, to: &Path) -> Result<()> {
-    for attempt in 1..=4u64 {
-        match fs::rename(from, to) {
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && attempt < 4 => {
-                std::thread::sleep(std::time::Duration::from_millis(20 * attempt));
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Err(Error::TargetBusy { path: to.to_path_buf() }),
-            other => return Ok(other?),
-        }
-    }
-    unreachable!("the last attempt returns")
+    storycraft_fs::replace(from, to).map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => Error::TargetBusy { path: to.to_path_buf() },
+        _ => e.into(),
+    })
 }
 
 /// Replace `<root>/storycraft.sqlite` with `backup`, keeping a safety copy of the current one first.
 /// The project must not be open: the file is replaced under it. A refused or failed restore leaves the
-/// current database as it was; a crash leaves the old file or the restored one, whole.
+/// current database as it was; a crash leaves the old file or the restored one, whole. Its sidecars
+/// (`-journal`, `-wal`, `-shm`) are moved next to the safety copy, never deleted.
 pub fn restore_db_backup(root: &Path, backup: &Path, opts: &RestoreOptions) -> Result<DbRestore> {
     let info = inspect_db_backup(root, backup, opts)?;
     let safety_copy = keep_current(root, &backups_dir(root))?;
@@ -258,10 +277,15 @@ pub fn restore_db_backup(root: &Path, backup: &Path, opts: &RestoreOptions) -> R
         let _ = fs::remove_file(&tmp);
     })?;
     reach(opts, RestoreStep::TempReady)?;
-    remove_sidecars(&db);
-    replace(&tmp, &db).inspect_err(|_| {
+    let aside = safety_copy.clone().unwrap_or_else(|| backups_dir(root).join(format!("storycraft.pre-restore.{}.sqlite", crate::now_ms())));
+    move_sidecars(&db, &aside).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })?;
+    if let Err(e) = reach(opts, RestoreStep::SidecarsMoved).and_then(|()| replace(&tmp, &db)) {
+        let _ = fs::remove_file(&tmp);
+        let _ = move_sidecars(&aside, &db);
+        return Err(e);
+    }
     reach(opts, RestoreStep::Renamed)?;
     let _ = storycraft_fs::sync_dir(root);
     Ok(DbRestore { safety_copy, schema_version })
