@@ -7,7 +7,7 @@
 //! - `stats`: lines of Rust per crate
 //! - `wasm`: check the browser build compiles (`wasm32-unknown-unknown`)
 //! - `web`: build the browser app into `apps/scriptcraft-web/dist/` (needs `wasm-bindgen-cli`)
-//! - `dist-windows [-j N]`: build the portable zip `target/dist/StoryCraft-<version>-windows-x64.zip`
+//! - `dist-windows [-j N]`: build the portable zip `<CARGO_TARGET_DIR>/dist/StoryCraft-<version>-windows-x64.zip`
 
 mod dist;
 

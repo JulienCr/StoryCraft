@@ -191,6 +191,35 @@ mod tests {
     }
 
     #[test]
+    fn every_entry_inflates_back_to_its_source_with_matching_crc_and_sizes() {
+        use flate2::read::DeflateDecoder;
+        use std::io::Read;
+        let (root, exe) = fake_repo("roundtrip");
+        let list = entries(&root, &exe).unwrap();
+        let out = root.join("out/rt.zip");
+        write_zip(&list, &out).unwrap();
+        let zip = std::fs::read(&out).unwrap();
+        let u16_at = |i: usize| usize::from(u16::from_le_bytes([zip[i], zip[i + 1]]));
+        let u32_at = |i: usize| u32::from_le_bytes([zip[i], zip[i + 1], zip[i + 2], zip[i + 3]]);
+        let mut at = 0;
+        for e in &list {
+            assert_eq!(u32_at(at), 0x0403_4b50, "{}: local header signature", e.name);
+            let (crc, csize, size) = (u32_at(at + 14), u32_at(at + 18) as usize, u32_at(at + 22) as usize);
+            let data_at = at + 30 + u16_at(at + 26) + u16_at(at + 28);
+            assert_eq!(&zip[at + 30..at + 30 + u16_at(at + 26)], e.name.as_bytes());
+            let mut inflated = Vec::new();
+            DeflateDecoder::new(&zip[data_at..data_at + csize]).read_to_end(&mut inflated).unwrap();
+            assert_eq!(inflated, std::fs::read(&e.source).unwrap(), "{}: content", e.name);
+            assert_eq!(inflated.len(), size, "{}: stored size", e.name);
+            let mut sum = Crc::new();
+            sum.update(&inflated);
+            assert_eq!(sum.sum(), crc, "{}: stored CRC-32", e.name);
+            at = data_at + csize;
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_missing_required_file_fails_and_names_it() {
         let (root, exe) = fake_repo("missing");
         std::fs::remove_file(root.join("NOTICE")).unwrap();
