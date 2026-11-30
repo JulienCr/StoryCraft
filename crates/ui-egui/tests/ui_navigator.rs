@@ -529,6 +529,47 @@ fn the_search_reads_headings_numbers_summaries_tags_and_cue_names_without_case_o
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A play shaped like a French Fountain manuscript: sections only, no INT./EXT. heading.
+const SECTIONS_ONLY: &str = "Title: A Small Play\nAuthor: Someone\n\n# ACTE I.\n\nDarkness. The NARRATOR comes forward.\n\nNARRATOR\nGood evening.\n\n# ACTE II.\n\n## SCENE I.\n\nA salon. GERALD reads.\n\nGERALD\nWho is there?\n\n## SCENE II.\n\nThe garden at dusk.\n\nLUCIE\nIt is late.\n";
+
+/// The text of the paragraph the caret is in.
+fn caret_text(h: &Window) -> String {
+    let s = &h.state().session;
+    s.script.paras[s.sel.focus.para].text.clone()
+}
+
+#[test]
+fn a_click_on_a_section_row_goes_to_that_section_in_a_play_without_scene_headings() {
+    let dir = scratch("sections-only");
+    let mut h = window_over(&dir, SECTIONS_ONLY, false);
+    assert!(h.state().session.script.scenes().is_empty());
+    assert_eq!(rows(&h).len(), 4, "two acts and two scenes are listed");
+    let expected =
+        [(0, "Darkness. The NARRATOR comes forward."), (1, "A salon. GERALD reads."), (2, "A salon. GERALD reads."), (3, "The garden at dusk.")];
+    for (position, text) in expected {
+        let at = grab(row(&h, position));
+        click(&mut h, at);
+        assert_eq!(caret_text(&h), text, "row {position} goes to its own text, not to the end");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_click_on_a_section_after_the_last_scene_heading_goes_to_that_section() {
+    let dir = scratch("sections-screenplay");
+    let script = "# ACT ONE\n\nINT. KITCHEN - NIGHT\n\nMarta pours coffee.\n\n### The call\n\nThe phone rings.\n\n# ACT TWO\n\nMarta runs out.\n\nThe door slams.\n";
+    let mut h = window_over(&dir, script, false);
+    // Outline: [ACT ONE, kitchen, The call, ACT TWO].
+    assert_eq!(rows(&h).len(), 4);
+    let expected = [(0, "INT. KITCHEN - NIGHT"), (2, "The phone rings."), (3, "Marta runs out.")];
+    for (position, text) in expected {
+        let at = grab(row(&h, position));
+        click(&mut h, at);
+        assert_eq!(caret_text(&h), text, "row {position} goes to its own text");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A play of three acts and eight scenes, for the screenshots.
 fn bal() -> scriptcraft_doc::Script {
     use scriptcraft_doc::{Element, Para, Script, StructureKind, StructurePoint, TheatreStyle};

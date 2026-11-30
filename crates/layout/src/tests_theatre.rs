@@ -245,6 +245,52 @@ fn an_act_with_no_scene_yet_and_a_general_heading_already_printed() {
 }
 
 #[test]
+fn an_act_with_text_but_no_scene_heading_after_it_prints_before_its_text() {
+    let mut s = with_act(TheatreStyle::Centered);
+    s.paras.push(Para::new(Element::Action, "Plus tard."));
+    s.paras[3].structure.push(StructurePoint::new(StructureKind::Act, "Acte II", "", None));
+    s.normalize().unwrap();
+    let l = layout(&s);
+    let lines: Vec<&Line> = l.pages.iter().flat_map(|p| &p.lines).collect();
+    let act = lines.iter().position(|x| x.kind == LineKind::Act && x.text == "ACTE II").expect("act II prints");
+    let text = lines.iter().position(|x| x.para == Some(3)).unwrap();
+    assert!(act < text, "and it prints before the text it opens, not after the last line");
+}
+
+#[test]
+fn an_act_left_on_a_line_of_a_speech_prints_before_the_next_block() {
+    let mut s = play(
+        TheatreStyle::Centered,
+        vec![Para::new(Element::Character, "CLARA"), Para::new(Element::Dialogue, "Bonjour."), Para::new(Element::Action, "Plus tard.")],
+    );
+    s.paras[1].structure.push(StructurePoint::new(StructureKind::Act, "Acte II", "", None));
+    s.normalize().unwrap();
+    let l = layout(&s);
+    let lines: Vec<&Line> = l.pages.iter().flat_map(|p| &p.lines).collect();
+    let act = lines.iter().position(|x| x.kind == LineKind::Act && x.text == "ACTE II").expect("act II prints");
+    let at = |para: usize| lines.iter().position(|x| x.para == Some(para)).unwrap();
+    assert!(at(1) < act && act < at(2), "after the speech, before the text that follows");
+}
+
+#[test]
+fn an_act_on_the_second_cue_of_a_dual_dialogue_still_prints() {
+    let mut ben = Para::new(Element::Character, "BEN");
+    ben.dual = true;
+    let paras = vec![
+        Para::new(Element::SceneHeading, "INT. SALLE - JOUR"),
+        Para::new(Element::Character, "ANA"),
+        Para::new(Element::Dialogue, "Bonjour."),
+        ben,
+        Para::new(Element::Dialogue, "Salut."),
+    ];
+    let mut s = play(TheatreStyle::Centered, paras);
+    s.paras[3].structure.push(StructurePoint::new(StructureKind::Act, "Acte II", "", None));
+    s.normalize().unwrap();
+    let l = layout(&s);
+    assert!(l.pages.iter().flat_map(|p| &p.lines).any(|x| x.kind == LineKind::Act && x.text == "ACTE II"), "the act is not lost");
+}
+
+#[test]
 fn a_film_script_prints_no_act_heading_for_any_act_point_even_one_after_its_last_scene() {
     let mut film = with_act(TheatreStyle::Centered);
     film.settings = Settings::default();

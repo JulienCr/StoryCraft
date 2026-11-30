@@ -2,8 +2,9 @@
 //!
 //! A structure point sits just before a scene: it is stored on that scene's heading paragraph
 //! (`Para::structure`, in order), so it travels with the paragraph stream through every edit.
-//! Points after the last scene (an act with no scenes yet) live in `Script::structure_tail`.
-//! Points never print; they are the outline.
+//! A point with no heading after it stays on the paragraph it precedes, so it keeps its place in
+//! the text; points after the last paragraph (an act with no text yet) live in
+//! `Script::structure_tail`. Points never print; they are the outline.
 //!
 //! The outline is the flat sequence of [`OutlineItem`]s: points and scenes in reading order.
 //! Rearranging it ([`Script::move_outline_item`]) reorders the scenes' paragraphs and re-seats
@@ -214,6 +215,22 @@ impl Script {
         points.iter().rposition(|(s, _)| s.para == want_para)
     }
 
+    /// Remove paragraph `i`, handing its structure points to the paragraph after it (to the tail
+    /// when it was the last). Returns the paragraph, `None` when there is no paragraph `i`.
+    pub fn remove_para(&mut self, i: usize) -> Option<Para> {
+        if i >= self.paras.len() {
+            return None;
+        }
+        let mut gone = self.paras.remove(i);
+        let points = std::mem::take(&mut gone.structure);
+        let next = match self.paras.get_mut(i) {
+            Some(p) => &mut p.structure,
+            None => &mut self.structure_tail,
+        };
+        next.splice(0..0, points);
+        Some(gone)
+    }
+
     /// Remove point `n`; returns it.
     pub fn remove_structure(&mut self, n: usize) -> Option<StructurePoint> {
         let slot = self.structure_points().into_iter().nth(n).map(|(s, _)| s)?;
@@ -237,19 +254,32 @@ impl Script {
         let to = to.min(order.len() - 1);
         let item = order.remove(from);
         order.insert(to, item);
-        self.rebuild_outline(&order);
+        self.rebuild_outline(&order, item);
         Some(to)
     }
 
     /// Reassemble the paragraphs in the given outline order (a permutation of
-    /// [`Script::outline`]). The paragraphs before the first scene stay first.
-    fn rebuild_outline(&mut self, order: &[OutlineItem]) {
+    /// [`Script::outline`]), `moved` being the item that changed place. The paragraphs before the
+    /// first scene stay first; a point on a paragraph other than a heading stays with its text
+    /// unless it is `moved`.
+    fn rebuild_outline(&mut self, order: &[OutlineItem], moved: OutlineItem) {
         let scenes = self.scenes();
         let first = scenes.first().map_or(self.paras.len(), |s| s.para);
-        // Take every point out, in reading order.
+        // Take the points out, in reading order; `None` marks one that stays on its paragraph.
         let mut points: Vec<Option<StructurePoint>> = Vec::new();
+        let mut stays: Vec<usize> = Vec::new();
         for p in &mut self.paras {
-            points.extend(std::mem::take(&mut p.structure).into_iter().map(Some));
+            let heading = p.element == Element::SceneHeading;
+            for sp in std::mem::take(&mut p.structure) {
+                let n = points.len();
+                if heading || moved == OutlineItem::Point(n) {
+                    points.push(Some(sp));
+                } else {
+                    points.push(None);
+                    stays.push(n);
+                    p.structure.push(sp);
+                }
+            }
         }
         points.extend(std::mem::take(&mut self.structure_tail).into_iter().map(Some));
         // Cut the scene blocks out.
@@ -263,14 +293,16 @@ impl Script {
         blocks.reverse();
         paras.truncate(first.min(paras.len()));
         let mut pending: Vec<StructurePoint> = Vec::new();
+        // Points to seat just before a point that stays, by its reading-order index.
+        let mut before_staying: Vec<(usize, Vec<StructurePoint>)> = Vec::new();
         let mut used_scene = vec![false; blocks.len()];
         for item in order {
             match *item {
-                OutlineItem::Point(n) => {
-                    if let Some(p) = points.get_mut(n).and_then(Option::take) {
-                        pending.push(p);
-                    }
-                }
+                OutlineItem::Point(n) => match points.get_mut(n) {
+                    Some(slot) if slot.is_some() => pending.extend(slot.take()),
+                    Some(_) if !pending.is_empty() => before_staying.push((n, std::mem::take(&mut pending))),
+                    _ => {}
+                },
                 OutlineItem::Scene(n) => {
                     if let Some(mut block) = blocks.get_mut(n).and_then(Option::take) {
                         if let Some(h) = block.first_mut() {
@@ -288,21 +320,49 @@ impl Script {
         for block in blocks.into_iter().flatten() {
             paras.extend(block);
         }
-        pending.extend(points.into_iter().flatten());
+        // The points that stay are still in reading order, whatever block they travelled with.
+        let mut k = 0;
+        for p in paras.iter_mut().filter(|p| p.element != Element::SceneHeading) {
+            for sp in std::mem::take(&mut p.structure) {
+                if let Some(i) = stays.get(k).and_then(|n| before_staying.iter().position(|(m, _)| m == n)) {
+                    p.structure.extend(before_staying.remove(i).1);
+                }
+                p.structure.push(sp);
+                k += 1;
+            }
+        }
+        let mut tail: Vec<StructurePoint> = before_staying.into_iter().flat_map(|(_, v)| v).collect();
+        tail.extend(pending);
+        tail.extend(points.into_iter().flatten());
         self.paras = paras;
-        self.structure_tail = pending;
+        self.structure_tail = tail;
         if self.paras.is_empty() {
             self.paras.push(Para::new(Element::Action, ""));
         }
+        self.fix_structure();
     }
 
-    /// Keep points only on scene headings: points on any other paragraph move to the next
-    /// heading (or the tail). Caps the count and cleans each point.
+    /// Keep points on scene headings: points on any other paragraph move to the next heading.
+    /// After the last heading they stay on the paragraph they precede if it opens a block of
+    /// text (not empty, not a line of a speech or a second dual cue), else move on to the next one that does, or to
+    /// the tail. Caps the count and cleans each point.
     pub(crate) fn fix_structure(&mut self) {
+        let last_heading = self.paras.iter().rposition(|p| p.element == Element::SceneHeading);
         let mut carry: Vec<StructurePoint> = Vec::new();
         let mut total = 0usize;
-        for p in &mut self.paras {
-            if p.element == Element::SceneHeading {
+        // Whether the last paragraph with text is a cue or a line of a speech, as the Fountain
+        // writer sees it: a point there would cut the speech in two.
+        let mut in_speech = false;
+        for (i, p) in self.paras.iter_mut().enumerate() {
+            let speech_line = in_speech && matches!(p.element, Element::Dialogue | Element::Parenthetical);
+            let empty = p.text.trim().is_empty();
+            if !empty {
+                in_speech = matches!(p.element, Element::Character | Element::Dialogue | Element::Parenthetical);
+            }
+            // The second cue of a dual dialogue is consumed with the first by the layout.
+            let second_cue = p.element == Element::Character && p.dual;
+            let anchor = p.element == Element::SceneHeading || (last_heading.is_none_or(|h| i > h) && !empty && !speech_line && !second_cue);
+            if anchor {
                 if !carry.is_empty() {
                     let mut v = std::mem::take(&mut carry);
                     v.append(&mut p.structure);

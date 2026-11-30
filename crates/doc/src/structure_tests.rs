@@ -105,10 +105,42 @@ fn points_survive_edits() {
     let e = s.scenes().get(2).map_or(0, |x| x.para);
     s.split(Pos::new(e, 0), Element::SceneHeading).ok();
     assert_eq!(s.paras.get(e + 1).map(|p| p.structure.len()), Some(1));
-    // Deleting everything keeps the point (in the tail).
+    // Deleting everything keeps the point (on the paragraph left).
     let end = s.end();
     s.delete_range(Pos::new(0, 0), end);
     assert_eq!(s.structure_count(), 1);
+}
+
+/// Each point as `title@paragraph`, `title@tail` after the last paragraph.
+fn anchors(s: &Script) -> String {
+    let at = |p: Option<usize>| p.map_or("tail".to_string(), |i| i.to_string());
+    s.structure_points().iter().map(|(slot, p)| format!("{}@{}", p.title, at(slot.para))).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_point_with_no_heading_after_it_keeps_its_place_in_the_text() {
+    // A play written with sections only: no scene heading at all.
+    let mut v: Vec<Para> = ["Prologue.", "Act two opens.", "The garden."].iter().map(|t| Para::new(Element::Action, *t)).collect();
+    v[0].structure.push(sp(StructureKind::Act, "I"));
+    v[1].structure.extend([sp(StructureKind::Act, "II"), sp(StructureKind::Sequence, "S1")]);
+    v[2].structure.push(sp(StructureKind::Sequence, "S2"));
+    let mut s = Script::from_paras(v).unwrap_or_default();
+    assert_eq!(anchors(&s), "I@0 II@1 S1@1 S2@2");
+    // A moved point is seated before the one that now follows it; the others keep their paragraph.
+    s.move_outline_item(3, 1);
+    assert_eq!(anchors(&s), "I@0 S2@1 II@1 S1@1");
+    s.move_outline_item(0, 3);
+    assert_eq!(anchors(&s), "S2@1 II@1 S1@1 I@tail", "moved past the last point, it closes the outline");
+
+    // After the last heading of a screenplay, a beat stays in the scene's text and travels with it.
+    let mut s = five();
+    let last = s.paras.len() - 1;
+    s.paras[last].structure.push(sp(StructureKind::Section, "beat"));
+    s.normalize().ok();
+    assert_eq!((outline_str(&s), s.paras[last].structure.len()), ("ABCDE[beat]".into(), 1));
+    s.move_outline_item(0, 5);
+    assert_eq!(outline_str(&s), "BCDE[beat]A", "a heading after it again: the beat sits before A");
+    assert_eq!(s.paras.len(), 11);
 }
 
 #[test]

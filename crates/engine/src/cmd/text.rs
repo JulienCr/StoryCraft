@@ -183,10 +183,10 @@ fn backspace(s: &mut Session, _: &Value) -> CmdResult {
         let prev = at.para - 1;
         let prev_len = s.script.para(prev).map_or(0, |q| q.len());
         if p.text.is_empty() {
-            s.script.paras.remove(at.para);
+            s.script.remove_para(at.para);
             set_caret(s, Pos::new(prev, prev_len));
         } else if s.script.para(prev).is_some_and(|q| q.text.trim().is_empty()) {
-            s.script.paras.remove(prev);
+            s.script.remove_para(prev);
             set_caret(s, Pos::new(prev, 0));
         } else {
             let a = s.script.delete_range(Pos::new(prev, prev_len), at);
@@ -209,7 +209,7 @@ fn delete(s: &mut Session, _: &Value) -> CmdResult {
         set_caret(s, a);
     } else if at.para + 1 < s.script.paras.len() {
         if p.text.is_empty() {
-            s.script.paras.remove(at.para);
+            s.script.remove_para(at.para);
             set_caret(s, Pos::new(at.para, 0));
         } else {
             let a = s.script.delete_range(at, Pos::new(at.para + 1, 0));
