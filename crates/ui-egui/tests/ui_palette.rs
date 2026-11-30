@@ -307,6 +307,9 @@ fn prepared_window(path: &str) -> Window {
     run("edit.undo", json!({}));
     let caret = if path.ends_with("Dual Dialogue") { second } else { dialogue };
     run("caret.set", json!({"para": caret, "off": 0}));
+    if path.ends_with("Turn the ## sections into scenes") {
+        run("document.setFountain", json!({"text": "# ACT I\n\n## SCENE I\n\nA salon.\n"}));
+    }
     step(&mut h, 3);
     h
 }

@@ -287,6 +287,44 @@ fn cards_are_grouped_under_their_act_header() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+const SECTIONS_PLAY: &str =
+    "# ACTE I.\n\n## SCÈNE I.\n\nARNOLPHE\nEh bien, nous voici.\n\n## SCÈNE II.\n\nAGNÈS\nMe voici.\n\n# ACTE II.\n\n## SCÈNE I.\n\nUn salon.\n";
+
+#[test]
+fn a_play_marked_with_sections_shows_its_headers_and_an_empty_state_until_the_scenes_are_made() {
+    let dir = scratch("sections-only");
+    let mut h = plan_over(&dir, SECTIONS_PLAY, false);
+    h.state_mut().execute("ui.toggleNavigator", json!({})).unwrap();
+    step(&mut h, 3);
+    assert!(shown_scenes(&h).is_empty(), "no scene heading, no card");
+    assert_eq!(headers(&h).iter().map(|(p, _)| *p).collect::<Vec<_>>(), [0, 1, 2, 3, 4], "every act and section is still drawn");
+    assert!(h.query_by_label_contains("No scene: scenes start at a scene heading.").is_some());
+
+    h.get_by_label("Turn the ## sections into scenes").click();
+    step(&mut h, 3);
+    assert_eq!(shown_scenes(&h), [0, 1, 2], "the sections are now cards");
+    assert_eq!(headers(&h).iter().map(|(p, _)| *p).collect::<Vec<_>>(), [0, 3], "the acts stay, the sections are gone");
+    assert_eq!(act_of(&h, 2).as_deref(), Some("ACTE II."));
+    assert!(h.query_by_label("Turn the ## sections into scenes").is_none());
+
+    h.state_mut().execute("edit.undo", json!({})).unwrap();
+    step(&mut h, 3);
+    assert!(shown_scenes(&h).is_empty() && h.query_by_label("Turn the ## sections into scenes").is_some(), "undo gives the empty board back");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_board_with_acts_and_no_sections_has_the_empty_state_but_no_button() {
+    let dir = scratch("acts-only");
+    let mut h = plan_over(&dir, "# ACTE I.\n\nUn salon.\n", false);
+    h.state_mut().execute("ui.toggleNavigator", json!({})).unwrap();
+    step(&mut h, 3);
+    assert_eq!(headers(&h).iter().map(|(p, _)| *p).collect::<Vec<_>>(), [0]);
+    assert!(h.query_by_label_contains("No scene: scenes start at a scene heading.").is_some());
+    assert!(h.query_by_label("Turn the ## sections into scenes").is_none(), "there is no section to turn");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn dropping_a_card_on_an_act_header_puts_it_first_in_the_act() {
     let (mut h, dir) = acts_plan("header-drop");

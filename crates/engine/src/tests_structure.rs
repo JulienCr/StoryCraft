@@ -178,7 +178,8 @@ fn structure_survives_fdx_and_fountain_through_the_session() {
     }
 }
 
-const FRENCH_PLAY: &str = "# ACTE I.\n\n## SCÈNE I.\n\nARNOLPHE\nEh bien, nous voici.\n\n## SCÈNE II.\n\nAGNÈS\nMe voici.\n\n# ACTE II.\n\n## SCÈNE I.\n\nUn salon.\n";
+const FRENCH_PLAY: &str =
+    "# ACTE I.\n\n## SCÈNE I.\n\nARNOLPHE\nEh bien, nous voici.\n\n## SCÈNE II.\n\nAGNÈS\nMe voici.\n\n# ACTE II.\n\n## SCÈNE I.\n\nUn salon.\n";
 
 fn convert(src: &str) -> Session {
     let mut s = Session::new(scriptcraft_fountain::parse(src));

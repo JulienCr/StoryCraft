@@ -38,6 +38,7 @@ mod report_text;
 mod reports;
 pub mod save_report;
 pub mod scene_sheet;
+pub mod sections_ui;
 pub mod shell;
 pub mod speech;
 pub mod split;
@@ -218,6 +219,8 @@ pub struct ScriptApp {
     pub drafts: drafts::DraftsUi,
     /// What the Plan board's filter holds; a narrowed board does not rearrange.
     pub board_filter: cards::Filter,
+    /// The offer to turn `##` sections into scenes.
+    pub sections_offer: sections_ui::State,
     /// Screen rectangles of the index cards last drawn (for demos and agents).
     pub card_rects: Vec<egui::Rect>,
     /// The tags field of an index card's menu: (scene id, text).
@@ -354,6 +357,7 @@ impl ScriptApp {
             collab: collab_ui::CollabDialog::default(),
             drafts: drafts::DraftsUi::default(),
             board_filter: cards::Filter::default(),
+            sections_offer: sections_ui::State::default(),
             card_rects: Vec::new(),
             tag_edit: None,
             about: false,
@@ -763,6 +767,7 @@ impl ScriptApp {
                 bible_ui::after_command(self, id);
                 scene_sheet::after_command(self, id);
                 ai_ui::after_command(self, id);
+                sections_ui::after_command(self, id, result);
             }
             Err(_) if asked => {}
             Err(e) => self.set_status(e.to_string()),
@@ -1260,6 +1265,7 @@ impl ScriptApp {
             storymap::panel(self, ui);
         }
         versions_ui::panel(self, ui);
+        sections_ui::banner(self, ui);
         let t = self.tokens();
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.desk)).show(ui, |ui| {
             if versions_ui::showing(self) {

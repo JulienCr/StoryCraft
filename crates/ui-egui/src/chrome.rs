@@ -310,6 +310,7 @@ pub fn menu_bar(app: &mut ScriptApp, ui: &mut Ui) {
                 ui.separator();
                 item(app, ui, "Number Scenes", "scene.numberAll", "");
                 item(app, ui, "Remove Scene Numbers", "scene.clearNumbers", "");
+                item(app, ui, crate::sections_ui::ACTION, "structure.sectionsToScenes", "");
                 ui.separator();
                 let st = app.session.script.settings.clone();
                 check(app, ui, "(MORE) and (CONT'D) at Page Breaks", st.more_contd, "settings.set", json!({"moreContd": !st.more_contd}));
@@ -769,7 +770,12 @@ fn scenes_tab(app: &mut ScriptApp, ui: &mut Ui, l: &scriptcraft_layout::Layout) 
     let (lang, t) = (app.prefs.appearance.language, app.tokens());
     let scenes = app.session.script.scenes();
     if scenes.is_empty() {
-        ui.label(RichText::new(lang.text("No scenes yet. Start a paragraph with INT. or EXT.")).color(t.text_soft));
+        if crate::sections_ui::plan(app).is_some() {
+            ui.label(RichText::new(lang.text("The ## sections are not counted as scenes.")).color(t.text_soft));
+            crate::sections_ui::button(app, ui, crate::sections_ui::ACTION);
+        } else {
+            ui.label(RichText::new(lang.text("No scenes yet. Start a paragraph with INT. or EXT.")).color(t.text_soft));
+        }
     }
     let cur = crate::focus::current_scene(app).map(|c| c.index);
     let query = crate::fuzzy::fold(app.nav_search.trim());
