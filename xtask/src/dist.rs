@@ -106,18 +106,29 @@ pub fn write_zip(entries: &[Entry], out: &Path) -> Result<(), String> {
     std::fs::write(out, buf).map_err(|e| format!("{}: {e}", out.display()))
 }
 
+/// Explicit target: it overrides `build.target` in the user's cargo config, so the artifact path is known.
+const TRIPLE: &str = "x86_64-pc-windows-msvc";
+
+fn build_args(jobs: Option<&str>) -> Vec<&str> {
+    let mut args = vec!["build", "--release", "-p", "scriptcraft", "--features", "claude-cli", "--target", TRIPLE];
+    if let Some(j) = jobs {
+        args.extend(["-j", j]);
+    }
+    args
+}
+
+fn release_exe(target_dir: &Path) -> PathBuf {
+    target_dir.join(TRIPLE).join("release/storycraft.exe")
+}
+
 /// Builds the release binary, then the zip under `<target dir>/dist/`. `jobs` is passed to cargo.
 pub fn dist_windows(root: &Path, jobs: Option<&str>) -> Result<(), String> {
     if !cfg!(windows) {
         return Err("dist-windows builds storycraft.exe: run it on Windows".into());
     }
-    let mut args = vec!["build", "--release", "-p", "scriptcraft", "--features", "claude-cli"];
-    if let Some(j) = jobs {
-        args.extend(["-j", j]);
-    }
-    crate::cargo(&args)?;
+    crate::cargo(&build_args(jobs))?;
     let target = std::env::var("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|_| root.join("target"));
-    let list = entries(root, &target.join("release/storycraft.exe"))?;
+    let list = entries(root, &release_exe(&target))?;
     let out = target.join("dist").join(zip_name(&app_version(root)?));
     write_zip(&list, &out)?;
     let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
@@ -217,6 +228,15 @@ mod tests {
             at = data_at + csize;
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_build_targets_the_triple_whose_artifact_directory_is_packaged() {
+        let args = build_args(Some("4"));
+        let at = args.iter().position(|a| *a == "--target").unwrap();
+        assert_eq!(args[at + 1], TRIPLE);
+        assert!(release_exe(Path::new("t")).starts_with(Path::new("t").join(TRIPLE)));
+        assert!(args.windows(2).any(|w| w == ["-j", "4"]));
     }
 
     #[test]
