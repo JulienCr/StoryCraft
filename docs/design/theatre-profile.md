@@ -22,6 +22,7 @@ Bloc de texte A4 de 1,2 à 7,07 pouces (58 colonnes, centré sur la page), Couri
 
 - Un acte est un point de structure de type Acte, imprimé comme titre centré en capitales sur une page neuve. Un entracte ou un prologue est un acte portant ce titre.
 - Une scène est un en-tête de scène centré, saisi tel quel.
+- Une pièce Fountain qui marque ses scènes par des sections `##` n'a aucune scène pour StoryCraft (D-020). Un bandeau à l'ouverture, le menu Document et le Plan proposent `structure.sectionsToScenes` : chaque section `##` devient un en-tête de scène écrit en forme forcée (`.SCÈNE I.`), les actes restent, le tout en une action annulable, jamais sans clic. La commande refuse un fichier qui a déjà un en-tête de scène et n'est pas offerte aux agents (MCP).
 - Les didascalies (action et indications de jeu) sont affichées en italique ; le texte stocké ne change pas.
 - Pas de (MORE) ni de (CONT'D) : une réplique coupée par une page continue sans répéter le nom.
 

@@ -2,7 +2,7 @@
 //! (points and scenes in order, rearranged by moving items), and the story map.
 //! Points are numbered in reading order (`index`); outline items by their place in the outline.
 
-use scriptcraft_doc::{CardColor, OutlineItem, Pos, StructureKind, StructurePoint};
+use scriptcraft_doc::{CardColor, Element, MAX_PARAS, OutlineItem, Para, Pos, Script, StructureKind, StructurePoint};
 use serde_json::{Value, json};
 
 use super::set_caret;
@@ -28,6 +28,10 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"from": n, "to": n, "scene": SceneId (optional guard: refused unless it is the scene at `from`)} (positions in outline.list; a scene keeps its text, every point stays before the scene that follows it)"#,
         ),
         CommandSpec::new("storymap.get", "Story Map", "View › Story Map", storymap).pure(),
+        CommandSpec::new("structure.sectionsToScenes", "Turn Sections into Scenes", "View › Outline", sections_to_scenes)
+            .params(r#"{"dryRun": bool (default false: only report the plan)} → {"scenes": n, "acts": n}. A script with no scene heading only: each `##` point becomes a scene heading with its title"#)
+            .human_only()
+            .when(sections_disabled),
     ]
 }
 
@@ -209,4 +213,94 @@ fn outline_move(s: &mut Session, v: &Value) -> CmdResult {
 fn storymap(s: &mut Session, _: &Value) -> CmdResult {
     let l = s.layout();
     serde_json::to_value(crate::storymap::story_map(&s.script, &l)).map_err(|e| CmdError::Failed(e.to_string()))
+}
+
+/// What turning a script's `##` sections into scene headings would do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SectionsPlan {
+    /// Scene headings that would be created (one per level-2 point).
+    pub scenes: usize,
+    /// Acts the script holds (they are kept).
+    pub acts: usize,
+}
+
+fn is_section(sp: &StructurePoint) -> bool {
+    sp.kind == StructureKind::Sequence
+}
+
+/// The conversion that applies to `script`: `None` when it already has a scene heading or has no
+/// level-2 point (mixed files are left alone).
+pub fn sections_plan(script: &Script) -> Option<SectionsPlan> {
+    if script.paras.iter().any(|p| p.element == Element::SceneHeading) {
+        return None;
+    }
+    let points = script.structure_points();
+    let scenes = points.iter().filter(|(_, sp)| is_section(sp)).count();
+    let acts = points.iter().filter(|(_, sp)| sp.kind == StructureKind::Act).count();
+    (scenes > 0).then_some(SectionsPlan { scenes, acts })
+}
+
+fn sections_disabled(s: &Session) -> Option<&'static str> {
+    if s.script.paras.iter().any(|p| p.element == Element::SceneHeading) {
+        return Some("the script already has scene headings (only a script with none is converted)");
+    }
+    sections_plan(&s.script).is_none().then_some("the script has no `##` section to turn into a scene")
+}
+
+/// The scene heading a `##` point becomes: its title, synopsis and colour, carrying the points
+/// that read before it.
+fn heading_of(sp: StructurePoint, carried: Vec<StructurePoint>) -> Para {
+    let text = sp.title.trim_start_matches('.').trim();
+    let mut h = Para::new(Element::SceneHeading, if text.is_empty() { sp.title.as_str() } else { text });
+    h.summary = sp.summary;
+    h.color = sp.color;
+    h.structure = carried;
+    h
+}
+
+/// Insert a heading for every `##` point, in reading order, just before the paragraph it was
+/// anchored on (at the end for the tail). Returns each old paragraph's new index.
+fn insert_section_headings(script: &mut Script) -> Vec<usize> {
+    let old = std::mem::take(&mut script.paras);
+    let mut paras = Vec::with_capacity(old.len());
+    let mut moved = Vec::with_capacity(old.len());
+    let mut carried: Vec<StructurePoint> = Vec::new();
+    for mut p in old {
+        for sp in std::mem::take(&mut p.structure) {
+            if is_section(&sp) {
+                paras.push(heading_of(sp, std::mem::take(&mut carried)));
+            } else {
+                carried.push(sp);
+            }
+        }
+        p.structure = std::mem::take(&mut carried);
+        moved.push(paras.len());
+        paras.push(p);
+    }
+    for sp in std::mem::take(&mut script.structure_tail) {
+        if is_section(&sp) {
+            paras.push(heading_of(sp, std::mem::take(&mut carried)));
+        } else {
+            carried.push(sp);
+        }
+    }
+    script.structure_tail = carried;
+    script.paras = paras;
+    moved
+}
+
+fn sections_to_scenes(s: &mut Session, v: &Value) -> CmdResult {
+    let plan = sections_plan(&s.script).ok_or_else(|| CmdError::Disabled("structure.sectionsToScenes: nothing to convert".into()))?;
+    let dry_run = p::bool(v, "dryRun").unwrap_or(false);
+    let result = json!({"scenes": plan.scenes, "acts": plan.acts, "dryRun": dry_run});
+    if dry_run {
+        return Ok(result);
+    }
+    if s.script.paras.len() + plan.scenes > MAX_PARAS {
+        return Err(CmdError::Failed(format!("too many paragraphs (the limit is {MAX_PARAS})")));
+    }
+    let moved = insert_section_headings(&mut s.script);
+    let shift = |pos: Pos| Pos::new(moved.get(pos.para).copied().unwrap_or(pos.para), pos.off);
+    s.sel = crate::Selection { anchor: shift(s.sel.anchor), focus: shift(s.sel.focus) };
+    Ok(result)
 }

@@ -147,6 +147,7 @@ const ENTRIES: &[Entry] = &[
     e("Document", "Revisions…", "ui.revisions"),
     e("Document", "Number Scenes", "scene.numberAll"),
     e("Document", "Remove Scene Numbers", "scene.clearNumbers"),
+    e("Document", "Turn the ## sections into scenes", "structure.sectionsToScenes"),
     e("Document", "Move Scene Up", "scene.moveUp"),
     e("Document", "Move Scene Down", "scene.moveDown"),
     pick("Document", "(MORE) and (CONT'D) at Page Breaks", more_contd),

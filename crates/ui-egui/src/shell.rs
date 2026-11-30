@@ -359,7 +359,12 @@ fn scene_tab(app: &mut ScriptApp, ui: &mut Ui) {
     let (t, lang) = (app.tokens(), app.prefs.appearance.language);
     let scenes = app.session.script.scenes();
     if scenes.is_empty() {
-        ui.label(RichText::new(lang.text("No scenes yet. Start a paragraph with INT. or EXT.")).color(t.text_soft));
+        if crate::sections_ui::plan(app).is_some() {
+            ui.label(RichText::new(lang.text("The ## sections are not counted as scenes.")).color(t.text_soft));
+            crate::sections_ui::button(app, ui, crate::sections_ui::ACTION);
+        } else {
+            ui.label(RichText::new(lang.text("No scenes yet. Start a paragraph with INT. or EXT.")).color(t.text_soft));
+        }
         return;
     }
     let Some((current, sc)) = crate::focus::current_scene(app).and_then(|c| scenes.get(c.index).map(|sc| (c, sc))) else {

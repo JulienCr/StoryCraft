@@ -258,12 +258,7 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
     let filter = app.board_filter.clone();
     let scenes = app.session.script.scenes();
     if scenes.is_empty() {
-        ui.add_space(14.0);
-        ui.horizontal(|ui| {
-            ui.add_space(MARGIN + 6.0);
-            ui.label(RichText::new(lang.text("No scenes yet: add a scene heading (INT. / EXT.) in the page view.")).color(t.text_soft));
-        });
-        app.card_rects.clear();
+        empty_board(app, ui, lang, t);
         return;
     }
     let layout = app.session.layout();
@@ -378,6 +373,65 @@ pub fn show(app: &mut ScriptApp, ui: &mut Ui) {
         (Some((index, reveal)), _) => focus::select_scene(app, index, reveal),
         (None, Some(point)) => focus::select_point(app, point, Reveal::None),
         (None, None) => {}
+    }
+}
+
+/// A board with no scene: the acts, sequences and sections are still drawn, under a line that says
+/// what a scene is and, when `##` sections stand for them, the button that converts them.
+fn empty_board(app: &mut ScriptApp, ui: &mut Ui, lang: Language, t: Tokens) {
+    let points: Vec<StructurePoint> = app.session.script.structure_points().into_iter().map(|(_, p)| p.clone()).collect();
+    let outline = app.session.script.outline();
+    let env = Env {
+        lang,
+        t,
+        scenes: &[],
+        reports: &[],
+        statuses: &[],
+        objectives: &[],
+        casts: &[],
+        current: None,
+        reveal_current: false,
+        drag: None,
+        drag_key: drag_id(ui.id()),
+        can_drag: false,
+    };
+    let mut out = Out::default();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            ui.add_space(MARGIN + 6.0);
+            let line = if points.is_empty() {
+                "No scenes yet: add a scene heading (INT. / EXT.) in the page view."
+            } else {
+                "No scene: scenes start at a scene heading."
+            };
+            ui.label(RichText::new(lang.text(line)).color(t.text_soft));
+        });
+        if crate::sections_ui::plan(app).is_some() {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.add_space(MARGIN + 6.0);
+                crate::sections_ui::button(app, ui, crate::sections_ui::ACTION);
+            });
+        }
+        ui.add_space(10.0);
+        for (position, item) in outline.iter().enumerate() {
+            if let OutlineItem::Point(point) = *item
+                && let Some(sp) = points.get(point)
+            {
+                header(ui, &env, &mut out, Header { point, position }, sp);
+            }
+        }
+    });
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(Id::new("board-cards"), Vec::<(usize, usize, Rect)>::new());
+        d.insert_temp(Id::new("board-grips"), Vec::<(usize, Rect)>::new());
+        d.insert_temp(Id::new("board-headers"), out.headers.clone());
+        d.insert_temp(Id::new("board-current"), None::<usize>);
+    });
+    app.card_rects.clear();
+    if let Some(point) = out.select_point {
+        focus::select_point(app, point, Reveal::None);
     }
 }
 
