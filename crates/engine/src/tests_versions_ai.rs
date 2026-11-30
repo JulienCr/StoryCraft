@@ -266,3 +266,48 @@ fn the_prune_commands_refuse_what_is_not_this_documents_and_stay_human_only() {
         assert!(crate::cmd::is_human_only(id), "{id}");
     }
 }
+
+fn ai_hunks(report: &Value) -> Vec<(String, Value)> {
+    report["diffs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d.get("ai").is_some())
+        .map(|d| (d["text"].as_str().unwrap().to_string(), d["ai"].clone()))
+        .collect()
+}
+
+#[test]
+fn a_human_edit_sharing_a_word_with_the_accepted_text_gets_no_chip() {
+    let (mut s, _d) = project();
+    let first = rows(&mut s)[0]["id"].clone();
+    accept_proposal(&mut s, 1, "p1", "the coffee", "the tea");
+    type_at(&mut s, 6, " by the tea");
+    run(&mut s, "file.save", json!({}));
+    let second = rows(&mut s)[0]["id"].clone();
+
+    let report = run(&mut s, "version.compare", json!({"a": {"version": first}, "b": {"version": second}}));
+    assert_eq!(report["diffs"].as_array().unwrap().len(), 2, "both paragraphs changed");
+    assert_eq!(ai_hunks(&report), [("Mara pours the tea.".to_string(), json!([0]))], "only the accepted paragraph carries the chip");
+    let tagged: Vec<_> = report["scenes"].as_array().unwrap().iter().filter(|g| g.get("ai").is_some()).collect();
+    assert_eq!(tagged.len(), 1);
+    assert_eq!(tagged[0]["scene"], "INT. KITCHEN - DAY");
+}
+
+#[test]
+fn a_decision_recorded_without_the_paragraph_text_marks_no_hunk() {
+    let (mut s, _d) = project();
+    let first = rows(&mut s)[0]["id"].clone();
+    let block = s.script.paras[1].id.unwrap().to_string();
+    let proposal = json!({"blockId": block, "provider": "claude-cli", "model": "opus-test", "requestId": "req-old"});
+    run(&mut s, "ai.proposal.record", json!({"rows": [{"id": "old", "value": proposal}]}));
+    let decision = json!({"status": "accepted", "at": 1, "blockId": block, "start": 0, "end": 7, "inserted": "the tea"});
+    run(&mut s, "project.applyPatches", json!({"patches": [{"table": T_DECISIONS, "id": "old", "expect": null, "value": decision}]}));
+    type_at(&mut s, 1, " With the tea.");
+    run(&mut s, "file.save", json!({}));
+    let second = rows(&mut s)[0]["id"].clone();
+
+    let report = run(&mut s, "version.compare", json!({"a": {"version": first}, "b": {"version": second}}));
+    assert!(ai_hunks(&report).is_empty(), "no substring fallback");
+    assert!(report["scenes"].as_array().unwrap().iter().all(|g| g.get("ai").is_none()));
+}

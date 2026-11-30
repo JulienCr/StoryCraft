@@ -113,7 +113,8 @@ struct Accepted {
     revision: i64,
     /// Unix seconds of the acceptance.
     at: i64,
-    inserted: String,
+    /// The whole paragraph right after the edit; empty for a decision recorded without it.
+    para_text: String,
     /// An agent took the acceptance back in a later revision (`proposal.revert`).
     withdrawn: bool,
     provider: Option<String>,
@@ -156,7 +157,7 @@ fn accepted_proposals(project: &Project, revisions: &[RevisionRecord], unsaved: 
             proposal: p.id.clone(),
             revision: *revision,
             at: value.and_then(|v| v.get("at")).and_then(Value::as_i64).unwrap_or(0),
-            inserted: value.and_then(|v| v.get("inserted")).and_then(Value::as_str).unwrap_or_default().to_string(),
+            para_text: value.and_then(|v| v.get("paraText")).and_then(Value::as_str).unwrap_or_default().to_string(),
             withdrawn: false,
             provider: None,
             model: None,
@@ -301,7 +302,7 @@ fn accepted_between(link: &ProjectLink, older: &Read, newer: &Read) -> Result<Ve
 }
 
 /// Put the accepted proposals in a report: `ai` lists them, and each difference and each scene says
-/// which of them (by position) its text holds. A proposal whose text was edited away marks nothing.
+/// which of them (by position) its paragraph is: the text of a paragraph must equal the one the acceptance left.
 fn mark_ai(report: &mut Value, accepted: &[Accepted]) {
     if accepted.is_empty() {
         return;
@@ -310,9 +311,7 @@ fn mark_ai(report: &mut Value, accepted: &[Accepted]) {
     for d in report["diffs"].as_array().into_iter().flatten() {
         let text = d["text"].as_str().unwrap_or_default();
         let held = d["kind"] != "removed" && !text.is_empty();
-        per_diff.push(
-            accepted.iter().enumerate().filter(|(_, a)| held && !a.inserted.is_empty() && text.contains(&a.inserted)).map(|(i, _)| i).collect(),
-        );
+        per_diff.push(accepted.iter().enumerate().filter(|(_, a)| held && !a.para_text.is_empty() && text == a.para_text).map(|(i, _)| i).collect());
     }
     if let Some(diffs) = report["diffs"].as_array_mut() {
         for (d, hits) in diffs.iter_mut().zip(&per_diff) {
