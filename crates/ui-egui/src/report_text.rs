@@ -84,8 +84,12 @@ const KINDS: &[(&str, &str, &str)] = &[
 const HIDDEN_DETAIL: &[&str] = &["pages", "profile", "theatreProfileDropped"];
 
 /// The severities, most serious first, with the heading of each group.
-pub(crate) const SEVERITIES: [(&str, &str); 4] =
-    [("lost", "Lost: not in the file"), ("approximated", "Changed"), ("extension", "Kept, but ignored by other software"), ("info", "Good to know")];
+pub(crate) const SEVERITIES: [(&str, &str); 4] = [
+    ("lost", "Lost: not in the file"),
+    ("approximated", "Changed (report)"),
+    ("extension", "Kept, but ignored by other software"),
+    ("info", "Good to know"),
+];
 
 /// The sentence of one report item, with its detail in parentheses.
 pub(crate) fn item_text(lang: Language, item: &Value) -> String {

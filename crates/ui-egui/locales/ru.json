@@ -1045,7 +1045,7 @@
   "{n} lines of page numbers, headers and (MORE)/(CONTINUED) marks left out": "Строки с номерами страниц, колонтитулами и пометками (MORE)/(CONTINUED) пропущены: {n}",
   "Elements were told by their indent from the action margin": "Элементы определены по отступу от поля действия",
   "Lost: not in the file": "Потеряно: нет в файле",
-  "Changed": "Изменено",
+  "Changed (report)": "Изменено",
   "Kept, but ignored by other software": "Сохранено, но другие программы это игнорируют",
   "Good to know": "Полезно знать",
   "bible {n}": "библия {n}",
