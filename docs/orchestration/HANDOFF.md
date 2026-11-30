@@ -1,6 +1,6 @@
 # Reprise de l'orchestration StoryCraft
 
-> État au 2026-11-29 (session `main-orchestrator`). À lire avec [ROADMAP.md](../../ROADMAP.md), qui reste la source de vérité des statuts. Ce document décrit **comment** le travail est mené et **ce qui est en vol** au moment de la passation.
+> État au 2026-11-30 (session `main-orchestrator`). À lire avec [ROADMAP.md](../../ROADMAP.md), qui reste la source de vérité des statuts. Ce document décrit **comment** le travail est mené et **ce qui est en vol** au moment de la passation.
 
 ## 1. Protocole utilisé (fleet)
 
@@ -44,7 +44,6 @@ CI : GitHub Actions ne démarre plus (compte verrouillé pour facturation, à r�
 | Travail | PR | Prochaine étape |
 | --- | --- | --- |
 | SC-033 base de connaissance | `sc-033/craft-kb` (session `storycraft-98`) | PR par cette session |
-| — | — | — |
 
 ## 5. Prochaines tâches
 
