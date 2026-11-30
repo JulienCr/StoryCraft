@@ -1,6 +1,6 @@
 //! Script versions in a session (SC-034b): list the kept texts of the open document, compare two of
-//! them (or one with the unsaved draft), keep a named version, name one. Nothing here changes a
-//! saved file; old texts are read from `versions/` and never leave the session through an agent
+//! them (or one with the unsaved draft), keep a named version, name one, restore one (SC-034c1).
+//! Nothing here changes a saved file; old texts are read from `versions/` and never leave the session through an agent
 //! (every command is `human_only`).
 
 use std::collections::HashSet;
@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use storycraft_fountain_src::{Encoding, SourceDoc};
 use storycraft_project::{NewVersion, VERSIONS_DIR, VersionKind, VersionRecord};
 
-use super::{ProjectLink, failed};
-use crate::{CmdError, CmdResult, Session};
+use super::{ProjectLink, any_bytes, failed, group_error, ids_for_read};
+use crate::{CmdError, CmdResult, Selection, Session};
 
 /// One side of a comparison: the unsaved draft, a kept version, or a saved revision.
 enum Side {
@@ -215,4 +215,36 @@ pub(crate) fn label(s: &mut Session, v: &Value) -> CmdResult {
         .map_err(failed)?;
     let updated = updated.ok_or_else(|| CmdError::Params(format!("this document has no version {id}")))?;
     Ok(json!({"version": entry(&updated, updated.text_kept)}))
+}
+
+/// `version.restore`: put a kept text in the place of the session script, as one undo step. The text
+/// the session holds is kept first as a pinned `before_restore` version. Nothing is written to the
+/// file: the next save patches it like any edit, and meets an outside change like any save.
+/// Block ids follow an outside edit's rules: unchanged blocks keep theirs, the rest are the
+/// registry's to revive by equal fingerprint or mint; no note moves.
+pub(crate) fn restore(s: &mut Session, v: &Value) -> CmdResult {
+    let link = link(s)?;
+    let id = v.get("versionId").and_then(Value::as_i64).ok_or_else(|| CmdError::Params("`versionId` (integer) is required".into()))?;
+    let read = read_side(s, &link, &Side::Version(id))?;
+    let src = s.source.as_ref().ok_or_else(|| CmdError::Failed("no document is open".into()))?;
+    let current = any_bytes(&src.doc, &s.script);
+    let doc = link.doc_id();
+    let new = NewVersion { kind: VersionKind::BeforeRestore, revision: None, label: None, origin: json!({"restoredVersion": id}) };
+    let made = s
+        .group("Restore version", |s| {
+            let made = link.with_project(|project| project.record_version(&doc, &current, &new)).map_err(|e| e.to_string())?;
+            let mut next = read.script;
+            next.settings = s.script.settings.clone();
+            next.normalize().map_err(|e| e.to_string())?;
+            let stamped = ids_for_read(&s.script, &next);
+            for (para, id) in next.paras.iter_mut().zip(stamped) {
+                para.id = id;
+            }
+            s.script = next;
+            s.sel = Selection::default();
+            Ok((made, None))
+        })
+        .map_err(|e| CmdError::Failed(group_error(e)))?;
+    s.status = "Version restored".into();
+    Ok(json!({"restored": read.meta, "beforeRestore": entry(&made, true)}))
 }

@@ -1107,5 +1107,11 @@
   "{n} changes": "{n} changes",
   "{n} unchanged scene": "{n} unchanged scene",
   "{n} unchanged scenes": "{n} unchanged scenes",
-  "Versions are kept by an enriched project: File › Create Enriched Project…": "Versions are kept by an enriched project: File › Create Enriched Project…"
+  "Versions are kept by an enriched project: File › Create Enriched Project…": "Versions are kept by an enriched project: File › Create Enriched Project…",
+  "Restore this version": "Restore this version",
+  "Restore this version?": "Restore this version?",
+  "Only the text is restored; notes, scene sheets and the bible do not change.": "Only the text is restored; notes, scene sheets and the bible do not change.",
+  "The current draft is kept first as a version (Before restore), and Ctrl+Z undoes the restore.": "The current draft is kept first as a version (Before restore), and Ctrl+Z undoes the restore.",
+  "Version of {date} restored. Ctrl+Z to undo.": "Version of {date} restored. Ctrl+Z to undo.",
+  "Restore {name}": "Restore {name}"
 }
