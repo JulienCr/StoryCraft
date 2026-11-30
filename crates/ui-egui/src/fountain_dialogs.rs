@@ -97,6 +97,7 @@ pub fn answer(app: &mut ScriptApp, choice: usize) {
         (Pending::ProjectDiverged { .. }, 0) => retry(app, "keepDiskFile", json!(true)),
         (Pending::ProjectDiverged { .. }, 1) if !is_open(&w.id) => retry(app, "restoreJournaledText", json!(true)),
         (Pending::ProjectExternal { .. }, 0) => retry(app, "acceptExternal", json!(true)),
+        (Pending::ProjectCorrupt { root, backups, .. }, 0) if *backups > 0 => crate::restore_ui::open_for(app, root.clone()),
         (Pending::ExternalChange { .. }, 1) => retry(app, "overwriteExternal", json!(true)),
         (Pending::NativeFields { path, .. }, 0) => {
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
@@ -126,6 +127,8 @@ pub fn buttons(p: &Pending, command: &str) -> Vec<&'static str> {
         Pending::ProjectDiverged { .. } if is_open(command) => vec!["Keep the file on disk", "Cancel"],
         Pending::ProjectDiverged { .. } => vec!["Keep the file on disk", "Restore the text of the interrupted save", "Cancel"],
         Pending::ProjectExternal { .. } => vec!["Open the file as it is", "Cancel"],
+        Pending::ProjectCorrupt { backups, .. } if *backups > 0 => vec!["Restore a backup…", "Cancel"],
+        Pending::ProjectCorrupt { .. } => vec!["OK"],
     }
 }
 
@@ -278,6 +281,17 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
             };
             ui.label(lang.text("Blocks that still match keep their identity. The others get new ones; the old ones are retired and never reused."));
         }
+        Pending::ProjectCorrupt { root, backups, .. } => {
+            let name = root.file_name().and_then(|n| n.to_str()).unwrap_or("the project").to_string();
+            ui.label(lang.format("The database of {name} is damaged or missing. The script text is intact.", &[("name", name)]));
+            if *backups > 0 {
+                let line =
+                    lang.count(*backups, "{n} backup of the project database is available.", "{n} backups of the project database are available.");
+                ui.label(line);
+            } else {
+                ui.label(lang.text("No backup of the project database was found."));
+            }
+        }
     };
     let title = match &pending {
         Pending::Encoding { .. } => "Choose the file's encoding",
@@ -288,6 +302,7 @@ fn waiting_dialog(app: &mut ScriptApp, ctx: &egui::Context) {
         Pending::ProjectBusy { .. } => "The file is held by another program",
         Pending::ProjectDiverged { .. } => "An interrupted save does not match the file",
         Pending::ProjectExternal { .. } => "The file changed outside StoryCraft",
+        Pending::ProjectCorrupt { .. } => "The project database cannot be opened",
     };
     let chosen = ask(&mut app.dialog_buttons, ctx, lang.text(title), body, &labels);
     match chosen {

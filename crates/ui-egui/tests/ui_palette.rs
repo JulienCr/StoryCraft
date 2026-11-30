@@ -352,6 +352,6 @@ fn each_entry_dispatches_what_its_menu_item_dispatches() {
         assert_eq!(log.last(), Some(&(id.to_string(), params)), "`{path}`: the menu ran something else");
         compared += 1;
     }
-    assert_eq!(skipped, ["File › Close Project"], "only the entry that needs an open project may be skipped");
+    assert_eq!(skipped, ["File › Restore a Project Backup…", "File › Close Project"], "only the entry that needs an open project may be skipped");
     assert!(compared > 90, "only {compared} entries compared");
 }

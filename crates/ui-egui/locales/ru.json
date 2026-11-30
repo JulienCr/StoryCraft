@@ -1156,5 +1156,22 @@
   "Only the text is restored; notes, scene sheets and the bible do not change.": "Восстанавливается только текст; заметки, карточки сцен и библия не меняются.",
   "The current draft is kept first as a version (Before restore), and Ctrl+Z undoes the restore.": "Сначала текущий черновик сохраняется как версия («До восстановления»); Ctrl+Z отменяет восстановление.",
   "Version of {date} restored. Ctrl+Z to undo.": "Версия от {date} восстановлена. Ctrl+Z — отменить.",
-  "Restore {name}": "Восстановить: {name}"
+  "Restore {name}": "Восстановить: {name}",
+  "Restore a Project Backup…": "Восстановить резервную копию проекта…",
+  "Restore a Project Backup": "Восстановить резервную копию проекта",
+  "The script text is not changed; the bible, notes, scene sheets and history go back to the state of the backup. A copy of the current state is kept.": "Текст сценария не меняется; библия, заметки, карточки сцен и история возвращаются к состоянию резервной копии. Копия текущего состояния сохраняется.",
+  "A restore is not an undo step: Ctrl+Z does not undo it. To go back, restore the copy of the current state.": "Восстановление не входит в историю отмены: Ctrl+Z его не отменит. Чтобы вернуться, восстановите копию текущего состояния.",
+  "Before a migration": "Перед миграцией",
+  "Daily copy": "Ежедневная копия",
+  "Before a restore": "Перед восстановлением",
+  "Schema {n}": "Схема {n}",
+  "Newer than this version: cannot be restored": "Новее этой версии: восстановить нельзя",
+  "No backup of the project database was found.": "Резервных копий базы проекта не найдено.",
+  "Save the project first: the restore reopens it, and unsaved changes would be lost.": "Сначала сохраните проект: восстановление открывает его заново, и несохранённые изменения будут потеряны.",
+  "Project restored from the backup of {date}.": "Проект восстановлен из резервной копии от {date}.",
+  "The project database cannot be opened": "База проекта не открывается",
+  "The database of {name} is damaged or missing. The script text is intact.": "База проекта {name} повреждена или отсутствует. Текст сценария не тронут.",
+  "{n} backup of the project database is available.": "Доступна {n} резервная копия базы проекта.",
+  "{n} backups of the project database are available.": "Доступно резервных копий базы проекта: {n}.",
+  "Restore a backup…": "Восстановить копию…"
 }

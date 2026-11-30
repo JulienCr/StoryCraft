@@ -77,6 +77,7 @@ const ENTRIES: &[Entry] = &[
     e("File", "Import from Word, Celtx or PDF…", "ui.import"),
     e("File", "Open Project…", "ui.openProject"),
     e("File", "Create Enriched Project…", "ui.createProject"),
+    e("File", "Restore a Project Backup…", "ui.restoreBackup"),
     e("File", "Close Project", "ui.closeProject"),
     e("File › Open Recent", "Clear Menu", "ui.clearRecent"),
     e("File", "Open Sample Script", "file.sample"),
@@ -278,7 +279,7 @@ struct Item {
 /// The theatre views belong to a play: another document has no entry for them.
 fn offered(app: &ScriptApp, id: &str) -> bool {
     (!crate::theatre_ui::is_toggle(id) || crate::theatre_ui::available(app))
-        && (!cfg!(target_arch = "wasm32") || !matches!(id, "ui.openProject" | "ui.createProject" | "ui.closeProject"))
+        && (!cfg!(target_arch = "wasm32") || !matches!(id, "ui.openProject" | "ui.createProject" | "ui.closeProject" | "ui.restoreBackup"))
 }
 
 fn shortcut_of(app: &ScriptApp, entry: &Entry, id: &str) -> String {

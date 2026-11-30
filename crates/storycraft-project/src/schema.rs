@@ -272,17 +272,31 @@ pub(crate) fn migrate(
 /// Consistent copy of the database into `dir/<stem>.sqlite`, flushed to disk before it gets its final name.
 pub fn backup_database(conn: &Connection, dir: &Path, stem: &str) -> Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
+    let dest = unique_dest(dir, stem);
+    let tmp = dest.with_extension(format!("{}.sc-tmp", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    conn.execute("VACUUM INTO ?1", [tmp.to_string_lossy().as_ref()])?;
+    publish(&tmp, &dest)?;
+    Ok(dest)
+}
+
+/// `dir/<stem>.sqlite`, or the first `<stem>-<n>.sqlite` that does not exist yet.
+pub(crate) fn unique_dest(dir: &Path, stem: &str) -> PathBuf {
     let mut dest = dir.join(format!("{stem}.sqlite"));
     let mut n = 0;
     while dest.exists() {
         n += 1;
         dest = dir.join(format!("{stem}-{n}.sqlite"));
     }
-    let tmp = dest.with_extension(format!("{}.sc-tmp", std::process::id()));
-    let _ = std::fs::remove_file(&tmp);
-    conn.execute("VACUUM INTO ?1", [tmp.to_string_lossy().as_ref()])?;
-    std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all()?;
-    std::fs::rename(&tmp, &dest)?;
-    let _ = storycraft_fs::sync_dir(dir);
-    Ok(dest)
+    dest
+}
+
+/// Flush `tmp` to disk, then give it its final name and flush the directory entry.
+pub(crate) fn publish(tmp: &Path, dest: &Path) -> Result<()> {
+    std::fs::OpenOptions::new().write(true).open(tmp)?.sync_all()?;
+    std::fs::rename(tmp, dest)?;
+    if let Some(dir) = dest.parent() {
+        let _ = storycraft_fs::sync_dir(dir);
+    }
+    Ok(())
 }

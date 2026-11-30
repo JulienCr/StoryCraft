@@ -209,6 +209,8 @@ mod tests_move;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_project;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_project_restore;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_project_verse;
 #[cfg(test)]
 mod tests_structure;

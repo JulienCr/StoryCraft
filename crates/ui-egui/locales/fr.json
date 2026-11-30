@@ -1156,5 +1156,22 @@
   "Only the text is restored; notes, scene sheets and the bible do not change.": "Seul le texte est restauré ; notes, fiches de scène et bible ne changent pas.",
   "The current draft is kept first as a version (Before restore), and Ctrl+Z undoes the restore.": "Le brouillon actuel est d’abord conservé comme version (Avant restauration), et Ctrl+Z annule la restauration.",
   "Version of {date} restored. Ctrl+Z to undo.": "Version du {date} restaurée. Ctrl+Z pour annuler.",
-  "Restore {name}": "Restaurer {name}"
+  "Restore {name}": "Restaurer {name}",
+  "Restore a Project Backup…": "Restaurer une sauvegarde du projet…",
+  "Restore a Project Backup": "Restaurer une sauvegarde du projet",
+  "The script text is not changed; the bible, notes, scene sheets and history go back to the state of the backup. A copy of the current state is kept.": "Le texte du script n’est pas modifié ; la bible, les notes, les fiches et l’historique reviennent à l’état de la sauvegarde. Une copie de l’état actuel est gardée.",
+  "A restore is not an undo step: Ctrl+Z does not undo it. To go back, restore the copy of the current state.": "Une restauration n’est pas une étape d’annulation : Ctrl+Z ne la défait pas. Pour revenir en arrière, restaurez la copie de l’état actuel.",
+  "Before a migration": "Avant une migration",
+  "Daily copy": "Copie quotidienne",
+  "Before a restore": "Avant une restauration",
+  "Schema {n}": "Schéma {n}",
+  "Newer than this version: cannot be restored": "Plus récente que cette version : impossible à restaurer",
+  "No backup of the project database was found.": "Aucune sauvegarde de la base du projet n’a été trouvée.",
+  "Save the project first: the restore reopens it, and unsaved changes would be lost.": "Enregistrez d’abord le projet : la restauration le rouvre, et les modifications non enregistrées seraient perdues.",
+  "Project restored from the backup of {date}.": "Projet restauré à partir de la sauvegarde du {date}.",
+  "The project database cannot be opened": "La base du projet ne peut pas être ouverte",
+  "The database of {name} is damaged or missing. The script text is intact.": "La base de {name} est abîmée ou absente. Le texte du script est intact.",
+  "{n} backup of the project database is available.": "{n} sauvegarde de la base du projet est disponible.",
+  "{n} backups of the project database are available.": "{n} sauvegardes de la base du projet sont disponibles.",
+  "Restore a backup…": "Restaurer une sauvegarde…"
 }

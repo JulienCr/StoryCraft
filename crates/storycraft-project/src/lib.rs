@@ -16,6 +16,7 @@ pub mod identity;
 pub mod ids;
 mod manifest;
 mod project;
+mod restore;
 mod save;
 pub mod schema;
 pub mod side;
@@ -33,6 +34,9 @@ pub use identity::{AmbiguityRow, BlockRow, IdentityEvent, IdentityRows, LOG_TABL
 pub use ids::{path_collision_key, validate_rel_path};
 pub use manifest::{AppStamp, FORMAT_VERSION, Manifest, ManifestDoc};
 pub use project::{DB_FILE, DocInfo, DocState, Limits, MANIFEST_FILE, OpenOptions, PathCollision, Project};
+#[cfg(feature = "fault-injection")]
+pub use restore::RestoreFault;
+pub use restore::{DbBackup, DbBackupKind, DbRestore, RestoreOptions, RestoreStep, inspect_db_backup, list_db_backups, restore_db_backup};
 pub use save::{ExternalState, PendingSave, RecoveryAction, RecoveryReport, RevisionRecord, SaveOptions, SaveOutcome, SaveRequest, pristine_rel};
 pub use schema::IndexedField;
 pub use side::{DerivedRow, SideClass, SideEffects, SidePatch};
