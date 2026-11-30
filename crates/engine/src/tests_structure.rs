@@ -4,6 +4,64 @@ use serde_json::json;
 
 use crate::Session;
 
+const PLAY: &str = "# ACTE I.\n\nDarkness.\n\nNARRATOR\nGood evening.\n\n# ACTE II.\n\n## SCENE I.\n\nA salon.\n\nGERALD\nWho is there?\n";
+
+fn caret(s: &mut Session, para: usize, off: usize) {
+    s.run("caret.set", &json!({"para": para, "off": off})).unwrap();
+}
+
+/// The paragraphs as `element:text` and each point as `title@paragraph`.
+fn shape(s: &scriptcraft_doc::Script) -> (Vec<String>, Vec<String>) {
+    let paras = s.paras.iter().map(|p| format!("{:?}:{}", p.element, p.text)).collect();
+    let at = |p: Option<usize>| p.map_or("tail".to_string(), |i| i.to_string());
+    (paras, s.structure_points().iter().map(|(slot, p)| format!("{}@{}", p.title, at(slot.para))).collect())
+}
+
+/// What a Fountain write and read give back.
+fn reread(s: &Session) -> scriptcraft_doc::Script {
+    scriptcraft_fountain::parse(&scriptcraft_fountain::write(&s.script))
+}
+
+#[test]
+fn a_point_never_lands_inside_a_speech_so_a_fountain_write_keeps_the_speech_whole() {
+    // Backspace at the start of "A salon." joins it to NARRATOR's speech.
+    let mut s = Session::new(scriptcraft_fountain::parse(PLAY));
+    caret(&mut s, 3, 0);
+    s.run("text.backspace", &json!({})).unwrap();
+    assert_eq!(s.script.paras[2].text, "Good evening.A salon.");
+    assert_eq!(shape(&s.script).1, ["ACTE I.@0", "ACTE II.@3", "SCENE I.@3"], "the points move on to GERALD");
+    assert_eq!(shape(&reread(&s)), shape(&s.script));
+
+    // Turning "A salon." into a line of the speech above it (Fountain reads the two lines back as
+    // one paragraph, so the points are compared by the text they open).
+    let mut s = Session::new(scriptcraft_fountain::parse(PLAY));
+    caret(&mut s, 3, 0);
+    s.run("element.set", &json!({"element": "dialogue"})).unwrap();
+    assert_eq!(shape(&s.script).1, ["ACTE I.@0", "ACTE II.@4", "SCENE I.@4"]);
+    let opens = |s: &scriptcraft_doc::Script| -> Vec<String> {
+        s.structure_points().iter().map(|(slot, p)| format!("{} > {}", p.title, slot.para.map_or("", |i| s.paras[i].text.as_str()))).collect()
+    };
+    let back = reread(&s);
+    assert_eq!(opens(&back), opens(&s.script));
+    assert_eq!(back.paras[2].text, "Good evening.\nA salon.", "the speech is whole");
+}
+
+#[test]
+fn removing_an_empty_paragraph_hands_its_points_to_the_next_one() {
+    let src = "# ACT ONE\n\nINT. A - DAY\n\nOne.\n\n# ACT TWO\n\nINT. B - DAY\n\nTwo.\n";
+    for key in ["text.delete", "text.backspace"] {
+        let mut s = Session::new(scriptcraft_fountain::parse(src));
+        s.run("select.para", &json!({"para": 2})).unwrap();
+        s.run("text.backspace", &json!({})).unwrap();
+        assert_eq!((s.script.paras[2].text.as_str(), s.script.paras[2].structure.len()), ("", 1), "an emptied heading keeps ACT TWO");
+        caret(&mut s, 2, 0);
+        s.run(key, &json!({})).unwrap();
+        assert_eq!(s.script.structure_count(), 2, "{key} keeps the act");
+        assert_eq!(shape(&s.script).1, ["ACT ONE@0", "ACT TWO@2"], "{key}: it opens the text that followed");
+        assert_eq!(s.script.paras[2].text, "Two.");
+    }
+}
+
 fn titles(s: &mut Session) -> Vec<String> {
     let v = s.run("outline.list", &json!({})).unwrap_or_default();
     v["items"]

@@ -258,6 +258,21 @@ fn an_act_with_text_but_no_scene_heading_after_it_prints_before_its_text() {
 }
 
 #[test]
+fn an_act_left_on_a_line_of_a_speech_prints_before_the_next_block() {
+    let mut s = play(
+        TheatreStyle::Centered,
+        vec![Para::new(Element::Character, "CLARA"), Para::new(Element::Dialogue, "Bonjour."), Para::new(Element::Action, "Plus tard.")],
+    );
+    s.paras[1].structure.push(StructurePoint::new(StructureKind::Act, "Acte II", "", None));
+    s.normalize().unwrap();
+    let l = layout(&s);
+    let lines: Vec<&Line> = l.pages.iter().flat_map(|p| &p.lines).collect();
+    let act = lines.iter().position(|x| x.kind == LineKind::Act && x.text == "ACTE II").expect("act II prints");
+    let at = |para: usize| lines.iter().position(|x| x.para == Some(para)).unwrap();
+    assert!(at(1) < act && act < at(2), "after the speech, before the text that follows");
+}
+
+#[test]
 fn a_film_script_prints_no_act_heading_for_any_act_point_even_one_after_its_last_scene() {
     let mut film = with_act(TheatreStyle::Centered);
     film.settings = Settings::default();

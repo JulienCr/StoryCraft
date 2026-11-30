@@ -215,6 +215,22 @@ impl Script {
         points.iter().rposition(|(s, _)| s.para == want_para)
     }
 
+    /// Remove paragraph `i`, handing its structure points to the paragraph after it (to the tail
+    /// when it was the last). Returns the paragraph, `None` when there is no paragraph `i`.
+    pub fn remove_para(&mut self, i: usize) -> Option<Para> {
+        if i >= self.paras.len() {
+            return None;
+        }
+        let mut gone = self.paras.remove(i);
+        let points = std::mem::take(&mut gone.structure);
+        let next = match self.paras.get_mut(i) {
+            Some(p) => &mut p.structure,
+            None => &mut self.structure_tail,
+        };
+        next.splice(0..0, points);
+        Some(gone)
+    }
+
     /// Remove point `n`; returns it.
     pub fn remove_structure(&mut self, n: usize) -> Option<StructurePoint> {
         let slot = self.structure_points().into_iter().nth(n).map(|(s, _)| s)?;
@@ -326,20 +342,31 @@ impl Script {
         self.fix_structure();
     }
 
-    /// Keep points on scene headings: points on any other paragraph move to the next heading,
-    /// and stay where they are when no heading follows. Caps the count and cleans each point.
+    /// Keep points on scene headings: points on any other paragraph move to the next heading.
+    /// After the last heading they stay on the paragraph they precede if it opens a block of
+    /// text (not empty, not a line of a speech), else move on to the next one that does, or to
+    /// the tail. Caps the count and cleans each point.
     pub(crate) fn fix_structure(&mut self) {
         let last_heading = self.paras.iter().rposition(|p| p.element == Element::SceneHeading);
         let mut carry: Vec<StructurePoint> = Vec::new();
         let mut total = 0usize;
+        // Whether the last paragraph with text is a cue or a line of a speech, as the Fountain
+        // writer sees it: a point there would cut the speech in two.
+        let mut in_speech = false;
         for (i, p) in self.paras.iter_mut().enumerate() {
-            if p.element == Element::SceneHeading {
+            let speech_line = in_speech && matches!(p.element, Element::Dialogue | Element::Parenthetical);
+            let empty = p.text.trim().is_empty();
+            if !empty {
+                in_speech = matches!(p.element, Element::Character | Element::Dialogue | Element::Parenthetical);
+            }
+            let anchor = p.element == Element::SceneHeading || (last_heading.is_none_or(|h| i > h) && !empty && !speech_line);
+            if anchor {
                 if !carry.is_empty() {
                     let mut v = std::mem::take(&mut carry);
                     v.append(&mut p.structure);
                     p.structure = v;
                 }
-            } else if !p.structure.is_empty() && last_heading.is_some_and(|h| i < h) {
+            } else if !p.structure.is_empty() {
                 carry.append(&mut p.structure);
                 continue;
             }

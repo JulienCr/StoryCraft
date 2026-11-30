@@ -134,10 +134,10 @@ pub fn paste_paras(s: &mut Session, paras: &[Para]) -> CmdResult {
     }
     let mut last = tail.para + paras.len() - 1;
     if s.script.para(last + 1).is_some_and(|p| p.text.is_empty()) {
-        s.script.paras.remove(last + 1);
+        s.script.remove_para(last + 1);
     }
     if s.script.para(at.para).is_some_and(|p| p.text.is_empty()) {
-        s.script.paras.remove(at.para);
+        s.script.remove_para(at.para);
         last -= 1;
     }
     let len = s.script.para(last).map_or(0, |p| p.len());
