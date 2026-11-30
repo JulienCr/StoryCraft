@@ -1,6 +1,6 @@
 # Reprise de l'orchestration StoryCraft
 
-> État au 2026-11-29 (session `main-orchestrator`). À lire avec [ROADMAP.md](../../ROADMAP.md), qui reste la source de vérité des statuts. Ce document décrit **comment** le travail est mené et **ce qui est en vol** au moment de la passation.
+> État au 2026-11-30 (session `main-orchestrator`). À lire avec [ROADMAP.md](../../ROADMAP.md), qui reste la source de vérité des statuts. Ce document décrit **comment** le travail est mené et **ce qui est en vol** au moment de la passation.
 
 ## 1. Protocole utilisé (fleet)
 
@@ -37,24 +37,19 @@ Q-001 option A avec réserves (D-014) ; macOS reporté, validation Windows d'abo
 
 ## 4. En vol (mise à jour 2026-11-29)
 
-Fusionnées : [#102](https://github.com/JulienCr/StoryCraft/pull/102), [#107](https://github.com/JulienCr/StoryCraft/pull/107), [#110](https://github.com/JulienCr/StoryCraft/pull/110), [#114](https://github.com/JulienCr/StoryCraft/pull/114), [#117](https://github.com/JulienCr/StoryCraft/pull/117), [#120](https://github.com/JulienCr/StoryCraft/pull/120), [#127](https://github.com/JulienCr/StoryCraft/pull/127), [#129](https://github.com/JulienCr/StoryCraft/pull/129), [#135](https://github.com/JulienCr/StoryCraft/pull/135), [#140](https://github.com/JulienCr/StoryCraft/pull/140), [#123](https://github.com/JulienCr/StoryCraft/pull/123), [#134](https://github.com/JulienCr/StoryCraft/pull/134), [#146](https://github.com/JulienCr/StoryCraft/pull/146), [#147](https://github.com/JulienCr/StoryCraft/pull/147), [#151](https://github.com/JulienCr/StoryCraft/pull/151), [#156](https://github.com/JulienCr/StoryCraft/pull/156).
+Fusionnées : [#102](https://github.com/JulienCr/StoryCraft/pull/102), [#107](https://github.com/JulienCr/StoryCraft/pull/107), [#110](https://github.com/JulienCr/StoryCraft/pull/110), [#114](https://github.com/JulienCr/StoryCraft/pull/114), [#117](https://github.com/JulienCr/StoryCraft/pull/117), [#120](https://github.com/JulienCr/StoryCraft/pull/120), [#127](https://github.com/JulienCr/StoryCraft/pull/127), [#129](https://github.com/JulienCr/StoryCraft/pull/129), [#135](https://github.com/JulienCr/StoryCraft/pull/135), [#140](https://github.com/JulienCr/StoryCraft/pull/140), [#123](https://github.com/JulienCr/StoryCraft/pull/123), [#134](https://github.com/JulienCr/StoryCraft/pull/134), [#146](https://github.com/JulienCr/StoryCraft/pull/146), [#147](https://github.com/JulienCr/StoryCraft/pull/147), [#151](https://github.com/JulienCr/StoryCraft/pull/151), [#156](https://github.com/JulienCr/StoryCraft/pull/156), [#159](https://github.com/JulienCr/StoryCraft/pull/159), [#161](https://github.com/JulienCr/StoryCraft/pull/161), [#164](https://github.com/JulienCr/StoryCraft/pull/164), [#165](https://github.com/JulienCr/StoryCraft/pull/165).
 
-CI : GitHub Actions ne démarre plus (compte verrouillé pour facturation, à régler par l'humain). La CI locale (`ci.sh`, Linux Docker + Windows, statuts `local-ci/*`) sert de porte de fusion ; lancer les deux jambes l'une après l'autre, une seule exécution à la fois (mémoire).
+CI : GitHub Actions ne démarre plus (compte verrouillé pour facturation, à régler par l'humain). La CI locale (`ci.sh`, Linux Docker + Windows, statuts `local-ci/*`) sert de porte de fusion ; lancer les deux jambes l'une après l'autre, une seule exécution à la fois (mémoire). Un répertoire `target` cargo par worktree (un répertoire partagé a mélangé les crates entre worktrees). Lancer la jambe Windows avant la jambe Linux (WSL garde sa mémoire).
 
 | Travail | PR | Prochaine étape |
 | --- | --- | --- |
 | SC-033 base de connaissance | `sc-033/craft-kb` (session `storycraft-98`) | PR par cette session |
-| SC-034c1 restauration d'une version | [#159](https://github.com/JulienCr/StoryCraft/pull/159) | CI locale puis fusion |
-| Correctif : clic du Navigator, actes en théâtre | [#161](https://github.com/JulienCr/StoryCraft/pull/161) | CI locale puis fusion |
 
 ## 5. Prochaines tâches
 
-1. **SC-034c1** restauration d'une version (un seul pas d'annulation, version `before_restore`).
-2. **SC-034c2** trace d'origine IA, élagage manuel avec plan, alerte à 200 Mo (D-019 b), après c1.
-3. **D-020** conversion des sections `##` en scènes et Plan sans scène, après #161.
-4. **SC-018** (gate S1).
-5. Issues : #75, #76, #87, #90, #92, #96, #104, #108, #109, #111, #112, #113, #115, #116, #118, #119 (et celle du réimport PDF théâtre), [#148](https://github.com/JulienCr/StoryCraft/issues/148), [#149](https://github.com/JulienCr/StoryCraft/issues/149), [#150](https://github.com/JulienCr/StoryCraft/issues/150), [#152](https://github.com/JulienCr/StoryCraft/issues/152), [#153](https://github.com/JulienCr/StoryCraft/issues/153), [#155](https://github.com/JulienCr/StoryCraft/issues/155), [#157](https://github.com/JulienCr/StoryCraft/issues/157), [#160](https://github.com/JulienCr/StoryCraft/issues/160), [#162](https://github.com/JulienCr/StoryCraft/issues/162).
-6. Humain : ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`). Les validations de S0 et les validations visuelles sont accordées (D-018) ; la recette `docs/qa/S0-GATE.md` reste disponible.
+1. **SC-018** (gate S1).
+2. Issues : #75, #76, #87, #90, #92, #96, #104, #108, #109, #111, #112, #113, #115, #116, #118, #119 (et celle du réimport PDF théâtre), [#148](https://github.com/JulienCr/StoryCraft/issues/148), [#149](https://github.com/JulienCr/StoryCraft/issues/149), [#150](https://github.com/JulienCr/StoryCraft/issues/150), [#152](https://github.com/JulienCr/StoryCraft/issues/152), [#153](https://github.com/JulienCr/StoryCraft/issues/153), [#155](https://github.com/JulienCr/StoryCraft/issues/155), [#157](https://github.com/JulienCr/StoryCraft/issues/157), [#160](https://github.com/JulienCr/StoryCraft/issues/160), [#162](https://github.com/JulienCr/StoryCraft/issues/162), [#167](https://github.com/JulienCr/StoryCraft/issues/167).
+3. Humain : ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`). Les validations de S0 et les validations visuelles sont accordées (D-018) ; la recette `docs/qa/S0-GATE.md` reste disponible.
 
 ## 6. Comment reprendre
 

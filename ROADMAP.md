@@ -1,8 +1,8 @@
 # StoryCraft — ROADMAP de développement
 
 > **Document opérationnel vivant — dernière mise à jour : 2026-11-29.**  
-> **Statut global : S0 acceptée (D-018) ; S1 / implémentation en cours — SC-011 à SC-017 terminées ; SC-034 en cours (a et b fusionnées).**  
-> **En cours sur le chemin critique : SC-018 (gate S1) ; SC-034c (restauration, trace IA, élagage manuel) en parallèle. CI GitHub indisponible (compte verrouillé pour facturation) : fusions sur CI locale Linux + Windows.**  
+> **Statut global : S0 acceptée (D-018) ; S1 / implémentation en cours — SC-011 à SC-017 et SC-034 terminées.**  
+> **En cours sur le chemin critique : SC-018 (gate S1) seule. CI GitHub indisponible (compte verrouillé pour facturation) : fusions sur CI locale Linux + Windows.**  
 > Cette page est destinée aux agents de développement et aux humains. **Mettez-la à jour dans la même PR que le travail effectué.**
 >
 > **Produit de référence :** [spécification v1.0](docs/spec/README.md) · [critères de qualité](docs/spec/06-DELIVERY-QUALITY.md) · [décisions](docs/spec/07-DECISIONS.md) · [guide upstream](docs/UPSTREAM.md).  
@@ -191,7 +191,7 @@ Colonnes : **Depends** = tâches/epics nécessaires pour démarrer sans créer d
 | Tâche | Epic | Livrable/critères de succès | Depends | État | Owner | Preuve |
 | --- | --- | --- | --- | --- | --- | --- |
 | **SC-033** | E11 (prépa AI-050..054) | Base de connaissance d'écriture **personnelle** (McKee / Snyder) : crate `storycraft-craft-kb` (schéma de fiches + features `corpus`/`ollama`), `cargo xtask craft-kb`, skill `story-audit`, procédure de reconstruction dans `docs/craft-kb/`. **Les livres et la base restent hors dépôt** (`/docs/books/`, `/craft-kb/` ignorés) ; les fiches livrées dans le produit restent des formulations originales (D-007). Done = audit de 3 scènes d'une pièce test, noté par l'auteur | — (indépendant de S0) | `IN_PROGRESS` | session `storycraft-98` | design : `docs/superpowers/specs/2026-11-27-craft-kb-design.md` (branche à venir) |
-| **SC-034** | E07 | Versions du script : comparer et restaurer des versions, trace d'origine IA (UX-032) ; amendement ADR-003 sur la conservation des anciens textes | SC-015, SC-009 | `IN_PROGRESS` | orchestrateur | D-017, D-019 ; a [#123](https://github.com/JulienCr/StoryCraft/pull/123) stockage (schéma v3, `versions/`), amendement 1 de l'ADR-003 accepté ; b [#151](https://github.com/JulienCr/StoryCraft/pull/151) liste et comparaison (diff de Myers borné), fusionnées ; c1 restauration, c2 trace IA, élagage manuel et alerte à 200 Mo |
+| **SC-034** | E07 | Versions du script : comparer et restaurer des versions, trace d'origine IA (UX-032) ; amendement ADR-003 sur la conservation des anciens textes | SC-015, SC-009 | `DONE` | orchestrateur | D-017, D-019 ; a [#123](https://github.com/JulienCr/StoryCraft/pull/123) stockage (schéma v3, `versions/`), amendement 1 de l'ADR-003 accepté ; b [#151](https://github.com/JulienCr/StoryCraft/pull/151) liste et comparaison (diff de Myers borné), fusionnées ; c1 [#159](https://github.com/JulienCr/StoryCraft/pull/159) restauration d'une version (un seul pas d'annulation, version `before_restore`) ; c2 [#164](https://github.com/JulienCr/StoryCraft/pull/164) trace d'origine IA ancrée sur le texte exact du paragraphe accepté, élagage manuel avec plan et confirmation, alerte à 200 Mo |
 
 ### Maintenance continue (non bloquante pour les epics)
 
@@ -347,6 +347,9 @@ Ajouter **une ligne par changement significatif de statut**, sans réécrire les
 | **2026-11-29** | SC-017 | `IN_PROGRESS` → `DONE` | [#147](https://github.com/JulienCr/StoryCraft/pull/147) fenêtres d'export et d'import unifiées, notes `[[ ]]` en FDX derrière une case, page de distribution canon, « Afficher le dossier du projet ». |
 | **2026-11-29** | SC-034b | fusionnée | [#151](https://github.com/JulienCr/StoryCraft/pull/151) liste des versions et comparaison par scène ; diff de Myers borné à la place du tableau plafonné ; [#156](https://github.com/JulienCr/StoryCraft/pull/156) les identifiants de blocs survivent à un enregistrement sur un long script (#154 fermée). Suivis ouverts : [#148](https://github.com/JulienCr/StoryCraft/issues/148), [#149](https://github.com/JulienCr/StoryCraft/issues/149), [#150](https://github.com/JulienCr/StoryCraft/issues/150), [#152](https://github.com/JulienCr/StoryCraft/issues/152), [#153](https://github.com/JulienCr/StoryCraft/issues/153), [#155](https://github.com/JulienCr/StoryCraft/issues/155), [#157](https://github.com/JulienCr/StoryCraft/issues/157). |
 | **2026-11-30** | DÉCISIONS | D-020 | Sections `##` des pièces : conversion proposée en en-têtes de scène, Plan affiché sans scène ; [#161](https://github.com/JulienCr/StoryCraft/pull/161) corrige le saut du Navigator en fin de document. Suivis [#160](https://github.com/JulienCr/StoryCraft/issues/160), [#162](https://github.com/JulienCr/StoryCraft/issues/162). |
+| **2026-11-30** | SC-034 | `IN_PROGRESS` → `DONE` | [#159](https://github.com/JulienCr/StoryCraft/pull/159) restauration d'une version (un seul pas d'annulation, version `before_restore`) ; [#164](https://github.com/JulienCr/StoryCraft/pull/164) trace d'origine IA sur les versions, élagage manuel avec plan et confirmation, alerte à 200 Mo ([#166](https://github.com/JulienCr/StoryCraft/issues/166) fermée). |
+| **2026-11-30** | Correctif, D-020 | fusionnés | [#161](https://github.com/JulienCr/StoryCraft/pull/161) le clic du Navigator ne saute plus en fin de document, actes imprimés en théâtre ; [#165](https://github.com/JulienCr/StoryCraft/pull/165) D-020 : conversion proposée des sections `##` en en-têtes de scène, Plan affiché sans scène, Navigator et Inspecteur. |
+| **2026-11-30** | Suivi | issue ouverte | [#167](https://github.com/JulienCr/StoryCraft/issues/167) course entre la collecte des textes et un second écrivain sur le même projet. |
 
 ## 9. Points de vigilance permanents
 
