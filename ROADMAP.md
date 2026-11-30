@@ -1,8 +1,8 @@
 # StoryCraft — ROADMAP de développement
 
-> **Document opérationnel vivant — dernière mise à jour : 2026-11-29.**  
+> **Document opérationnel vivant — dernière mise à jour : 2026-11-30.**  
 > **Statut global : S0 acceptée (D-018) ; S1 / implémentation en cours — SC-011 à SC-017 et SC-034 terminées.**  
-> **En cours sur le chemin critique : SC-018 (gate S1) seule. CI GitHub indisponible (compte verrouillé pour facturation) : fusions sur CI locale Linux + Windows.**  
+> **Chemin critique : validation humaine de la gate S1 (SC-018 en `REVIEW`, recette manuelle). CI GitHub indisponible (compte verrouillé pour facturation) : fusions sur CI locale Linux + Windows.**  
 > Cette page est destinée aux agents de développement et aux humains. **Mettez-la à jour dans la même PR que le travail effectué.**
 >
 > **Produit de référence :** [spécification v1.0](docs/spec/README.md) · [critères de qualité](docs/spec/06-DELIVERY-QUALITY.md) · [décisions](docs/spec/07-DECISIONS.md) · [guide upstream](docs/UPSTREAM.md).  
@@ -155,7 +155,7 @@ Colonnes : **Depends** = tâches/epics nécessaires pour démarrer sans créer d
 | **SC-015** | E07 | Notes sur scène/bloc/sélection, médias locaux, révisions et réparateur d'ancres; panneau « Liens à vérifier » limité aux ambiguïtés portant un lien | SC-005, SC-009 | `DONE` | orchestrateur | a [#107](https://github.com/JulienCr/StoryCraft/pull/107) domaine et commandes (`annotation.*` human_only) ; b [#110](https://github.com/JulienCr/StoryCraft/pull/110) écrans (onglet Notes, éditeur avec historique et brouillon protégé, pastilles, réparation) ; c [#120](https://github.com/JulienCr/StoryCraft/pull/120) médias PNG/JPEG (type par les octets, limites d'en-tête : 20 Mio, 16 384 px, 64 MP, 8 par note), liens http(s) mémorisés et ouverts seulement après confirmation de l'adresse complète (caractères invisibles refusés), suggestions d'ancrage non présélectionnées, `annotation.attachMedia`/`detachMedia`/`suggestAnchors` `human_only`, médias jamais envoyés à l'IA ; issues #118, #119 ; validation visuelle accordée par l'humain le 2026-11-29 sans la revue visuelle (D-018) |
 | **SC-016** | E08 | Navigator/cartes/inspecteur synchronisés avec identité et bible, drag-and-drop sans perte | SC-012, SC-014, SC-015 | `DONE` | orchestrateur | a [#127](https://github.com/JulienCr/StoryCraft/pull/127), b [#129](https://github.com/JulienCr/StoryCraft/pull/129), c [#134](https://github.com/JulienCr/StoryCraft/pull/134) tableau du plan par acte et statut de scène (#104 fermée) |
 | **SC-017** | E08 | Formats/imports/exports : scénario film/TV, théâtre et PDF/FDX/Fountain, avertissements de conversion | SC-012, SC-016 | `DONE` | orchestrateur | a [#135](https://github.com/JulienCr/StoryCraft/pull/135), b [#140](https://github.com/JulienCr/StoryCraft/pull/140), c [#147](https://github.com/JulienCr/StoryCraft/pull/147) fenêtres d'export et d'import, i18n, recette `docs/qa/S1-FORMATS.md`, D-019 (d–f) |
-| **SC-018** | E08 | **Gate S1** : pièce complète hors ligne avec bible/notes, PDF et restauration d'un projet | SC-011–017 | `TODO` | — | — |
+| **SC-018** | E08 | **Gate S1** : pièce complète hors ligne avec bible/notes, PDF et restauration d'un projet | SC-011–017 | `REVIEW` | humain (recette manuelle) | [S1-GATE](docs/qa/S1-GATE.md) ([#171](https://github.com/JulienCr/StoryCraft/pull/171)) ; [#172](https://github.com/JulienCr/StoryCraft/pull/172) zip portable (D-021), [#173](https://github.com/JulienCr/StoryCraft/pull/173) restauration de la base ; reste la recette manuelle et le 🟡 clavier français |
 
 ### S2 — Écriture augmentée (IA sous contrôle)
 
@@ -350,6 +350,10 @@ Ajouter **une ligne par changement significatif de statut**, sans réécrire les
 | **2026-11-30** | SC-034 | `IN_PROGRESS` → `DONE` | [#159](https://github.com/JulienCr/StoryCraft/pull/159) restauration d'une version (un seul pas d'annulation, version `before_restore`) ; [#164](https://github.com/JulienCr/StoryCraft/pull/164) trace d'origine IA sur les versions, élagage manuel avec plan et confirmation, alerte à 200 Mo ([#166](https://github.com/JulienCr/StoryCraft/issues/166) fermée). |
 | **2026-11-30** | Correctif, D-020 | fusionnés | [#161](https://github.com/JulienCr/StoryCraft/pull/161) le clic du Navigator ne saute plus en fin de document, actes imprimés en théâtre ; [#165](https://github.com/JulienCr/StoryCraft/pull/165) D-020 : conversion proposée des sections `##` en en-têtes de scène, Plan affiché sans scène, Navigator et Inspecteur. |
 | **2026-11-30** | Suivi | issue ouverte | [#167](https://github.com/JulienCr/StoryCraft/issues/167) course entre la collecte des textes et un second écrivain sur le même projet. |
+| **2026-11-30** | SC-018 | `TODO` → `REVIEW` | [#171](https://github.com/JulienCr/StoryCraft/pull/171) revue de la gate S1 ([S1-GATE](docs/qa/S1-GATE.md)) et trois tests de bout en bout ; après #172 et #173 plus aucune ligne n'est ❌. Reste la recette manuelle ([S1-GATE](docs/qa/S1-GATE.md) §2, [S1-INSTALL](docs/qa/S1-INSTALL.md) I1 à I13) et le 🟡 du critère 3 (clavier français). Gate non déclarée passée. |
+| **2026-11-30** | DÉCISIONS | D-021 | Windows : archive zip portable, sans installateur ni signature ; désinstaller = supprimer le dossier. MSI et Inno Setup rejetés. |
+| **2026-11-30** | SC-018 | fusionnées | [#172](https://github.com/JulienCr/StoryCraft/pull/172) zip portable, `cargo xtask dist-windows`, recette [S1-INSTALL](docs/qa/S1-INSTALL.md) (ferme [#169](https://github.com/JulienCr/StoryCraft/issues/169)) ; [#173](https://github.com/JulienCr/StoryCraft/pull/173) restauration de la base depuis `backups/db/` (ferme [#170](https://github.com/JulienCr/StoryCraft/issues/170)). |
+| **2026-11-30** | Suivi | issues ouvertes | [#174](https://github.com/JulienCr/StoryCraft/issues/174) clé i18n `Changed` en double ; [#175](https://github.com/JulienCr/StoryCraft/issues/175) test manquant sur une restauration inter-projets qui échoue. |
 
 ## 9. Points de vigilance permanents
 
