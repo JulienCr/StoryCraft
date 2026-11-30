@@ -144,6 +144,35 @@ fn the_navigator_offers_the_conversion_instead_of_asking_for_a_scene_heading() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `STORYCRAFT_SHOTS=<folder> cargo test -p scriptcraft-ui-egui --test ui_sections -- --ignored renders`
+#[test]
+#[ignore = "needs a GPU adapter; writes PNGs of the offer"]
+fn renders_the_sections_offer_screenshots() {
+    let out = PathBuf::from(std::env::var("STORYCRAFT_SHOTS").expect("set STORYCRAFT_SHOTS to an output folder"));
+    std::fs::create_dir_all(&out).unwrap();
+    for dark in [false, true] {
+        let name = |what: &str| out.join(format!("sections-{what}-{}-1280x720.png", if dark { "sombre" } else { "clair" }));
+        let dir = scratch(if dark { "shots-dark" } else { "shots-light" });
+        let mut h = window(&dir, Language::French);
+        h.state_mut().execute(if dark { "ui.theme.dark" } else { "ui.theme.light" }, json!({})).unwrap();
+        open(&mut h, &dir, "play.fountain", PLAY);
+        let mut shot = |h: &mut Window, what: &str| {
+            h.state_mut().set_status("");
+            step(h, 4);
+            h.render().expect("render").save(name(what)).expect("save");
+        };
+        shot(&mut h, "banniere");
+        h.get_by_label("Pas maintenant").click();
+        h.state_mut().execute("ui.mode", json!({"mode": "plan"})).unwrap();
+        step(&mut h, 4);
+        shot(&mut h, "plan-vide");
+        h.state_mut().execute("structure.sectionsToScenes", json!({})).unwrap();
+        step(&mut h, 4);
+        shot(&mut h, "plan-apres");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn the_menu_command_is_only_enabled_where_it_applies() {
     let dir = scratch("menu");
