@@ -273,6 +273,24 @@ fn an_act_left_on_a_line_of_a_speech_prints_before_the_next_block() {
 }
 
 #[test]
+fn an_act_on_the_second_cue_of_a_dual_dialogue_still_prints() {
+    let mut ben = Para::new(Element::Character, "BEN");
+    ben.dual = true;
+    let paras = vec![
+        Para::new(Element::SceneHeading, "INT. SALLE - JOUR"),
+        Para::new(Element::Character, "ANA"),
+        Para::new(Element::Dialogue, "Bonjour."),
+        ben,
+        Para::new(Element::Dialogue, "Salut."),
+    ];
+    let mut s = play(TheatreStyle::Centered, paras);
+    s.paras[3].structure.push(StructurePoint::new(StructureKind::Act, "Acte II", "", None));
+    s.normalize().unwrap();
+    let l = layout(&s);
+    assert!(l.pages.iter().flat_map(|p| &p.lines).any(|x| x.kind == LineKind::Act && x.text == "ACTE II"), "the act is not lost");
+}
+
+#[test]
 fn a_film_script_prints_no_act_heading_for_any_act_point_even_one_after_its_last_scene() {
     let mut film = with_act(TheatreStyle::Centered);
     film.settings = Settings::default();

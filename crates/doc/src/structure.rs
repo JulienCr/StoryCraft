@@ -344,7 +344,7 @@ impl Script {
 
     /// Keep points on scene headings: points on any other paragraph move to the next heading.
     /// After the last heading they stay on the paragraph they precede if it opens a block of
-    /// text (not empty, not a line of a speech), else move on to the next one that does, or to
+    /// text (not empty, not a line of a speech or a second dual cue), else move on to the next one that does, or to
     /// the tail. Caps the count and cleans each point.
     pub(crate) fn fix_structure(&mut self) {
         let last_heading = self.paras.iter().rposition(|p| p.element == Element::SceneHeading);
@@ -359,7 +359,9 @@ impl Script {
             if !empty {
                 in_speech = matches!(p.element, Element::Character | Element::Dialogue | Element::Parenthetical);
             }
-            let anchor = p.element == Element::SceneHeading || (last_heading.is_none_or(|h| i > h) && !empty && !speech_line);
+            // The second cue of a dual dialogue is consumed with the first by the layout.
+            let second_cue = p.element == Element::Character && p.dual;
+            let anchor = p.element == Element::SceneHeading || (last_heading.is_none_or(|h| i > h) && !empty && !speech_line && !second_cue);
             if anchor {
                 if !carry.is_empty() {
                     let mut v = std::mem::take(&mut carry);
