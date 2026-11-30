@@ -44,14 +44,17 @@ CI : GitHub Actions ne démarre plus (compte verrouillé pour facturation, à r�
 | Travail | PR | Prochaine étape |
 | --- | --- | --- |
 | SC-033 base de connaissance | `sc-033/craft-kb` (session `storycraft-98`) | PR par cette session |
+| SC-034c1 restauration d'une version | [#159](https://github.com/JulienCr/StoryCraft/pull/159) | CI locale puis fusion |
+| Correctif : clic du Navigator, actes en théâtre | [#161](https://github.com/JulienCr/StoryCraft/pull/161) | CI locale puis fusion |
 
 ## 5. Prochaines tâches
 
 1. **SC-034c1** restauration d'une version (un seul pas d'annulation, version `before_restore`).
 2. **SC-034c2** trace d'origine IA, élagage manuel avec plan, alerte à 200 Mo (D-019 b), après c1.
-3. **SC-018** (gate S1).
-4. Issues : #75, #76, #87, #90, #92, #96, #104, #108, #109, #111, #112, #113, #115, #116, #118, #119 (et celle du réimport PDF théâtre), [#148](https://github.com/JulienCr/StoryCraft/issues/148), [#149](https://github.com/JulienCr/StoryCraft/issues/149), [#150](https://github.com/JulienCr/StoryCraft/issues/150), [#152](https://github.com/JulienCr/StoryCraft/issues/152), [#153](https://github.com/JulienCr/StoryCraft/issues/153), [#155](https://github.com/JulienCr/StoryCraft/issues/155), [#157](https://github.com/JulienCr/StoryCraft/issues/157).
-5. Humain : ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`). Les validations de S0 et les validations visuelles sont accordées (D-018) ; la recette `docs/qa/S0-GATE.md` reste disponible.
+3. **D-020** conversion des sections `##` en scènes et Plan sans scène, après #161.
+4. **SC-018** (gate S1).
+5. Issues : #75, #76, #87, #90, #92, #96, #104, #108, #109, #111, #112, #113, #115, #116, #118, #119 (et celle du réimport PDF théâtre), [#148](https://github.com/JulienCr/StoryCraft/issues/148), [#149](https://github.com/JulienCr/StoryCraft/issues/149), [#150](https://github.com/JulienCr/StoryCraft/issues/150), [#152](https://github.com/JulienCr/StoryCraft/issues/152), [#153](https://github.com/JulienCr/StoryCraft/issues/153), [#155](https://github.com/JulienCr/StoryCraft/issues/155), [#157](https://github.com/JulienCr/StoryCraft/issues/157), [#160](https://github.com/JulienCr/StoryCraft/issues/160), [#162](https://github.com/JulienCr/StoryCraft/issues/162).
+6. Humain : ★2 pour `claude -p` (premier appel réel ; compiler avec la feature `claude-cli` de `apps/scriptcraft`). Les validations de S0 et les validations visuelles sont accordées (D-018) ; la recette `docs/qa/S0-GATE.md` reste disponible.
 
 ## 6. Comment reprendre
 
