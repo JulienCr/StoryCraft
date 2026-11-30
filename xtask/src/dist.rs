@@ -106,11 +106,11 @@ pub fn write_zip(entries: &[Entry], out: &Path) -> Result<(), String> {
     std::fs::write(out, buf).map_err(|e| format!("{}: {e}", out.display()))
 }
 
-/// Explicit target: it overrides `build.target` in the user's cargo config, so the artifact path is known.
+/// Explicit target and target dir override the user's cargo config, so the artifact path is known.
 const TRIPLE: &str = "x86_64-pc-windows-msvc";
 
-fn build_args(jobs: Option<&str>) -> Vec<&str> {
-    let mut args = vec!["build", "--release", "-p", "scriptcraft", "--features", "claude-cli", "--target", TRIPLE];
+fn build_args<'a>(target_dir: &'a str, jobs: Option<&'a str>) -> Vec<&'a str> {
+    let mut args = vec!["build", "--release", "-p", "scriptcraft", "--features", "claude-cli", "--target", TRIPLE, "--target-dir", target_dir];
     if let Some(j) = jobs {
         args.extend(["-j", j]);
     }
@@ -126,8 +126,8 @@ pub fn dist_windows(root: &Path, jobs: Option<&str>) -> Result<(), String> {
     if !cfg!(windows) {
         return Err("dist-windows builds storycraft.exe: run it on Windows".into());
     }
-    crate::cargo(&build_args(jobs))?;
     let target = std::env::var("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|_| root.join("target"));
+    crate::cargo(&build_args(&target.to_string_lossy(), jobs))?;
     let list = entries(root, &release_exe(&target))?;
     let out = target.join("dist").join(zip_name(&app_version(root)?));
     write_zip(&list, &out)?;
@@ -232,10 +232,11 @@ mod tests {
 
     #[test]
     fn the_build_targets_the_triple_whose_artifact_directory_is_packaged() {
-        let args = build_args(Some("4"));
+        let args = build_args("T", Some("4"));
         let at = args.iter().position(|a| *a == "--target").unwrap();
         assert_eq!(args[at + 1], TRIPLE);
         assert!(release_exe(Path::new("t")).starts_with(Path::new("t").join(TRIPLE)));
+        assert!(args.windows(2).any(|w| w == ["--target-dir", "T"]));
         assert!(args.windows(2).any(|w| w == ["-j", "4"]));
     }
 
