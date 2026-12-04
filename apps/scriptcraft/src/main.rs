@@ -61,31 +61,9 @@ impl eframe::App for App {
     }
 }
 
-/// The window icon, drawn in code: a page with a clapperboard stripe.
+/// The window icon: the same artwork `build.rs` embeds in the Windows executable.
 fn icon() -> egui::IconData {
-    let n = 64usize;
-    let mut rgba = vec![0u8; n * n * 4];
-    for y in 0..n {
-        for x in 0..n {
-            let i = (y * n + x) * 4;
-            let inside = (10..54).contains(&x) && (6..58).contains(&y);
-            let stripe = inside && (6..18).contains(&y);
-            let line = inside && y > 24 && y % 7 == 0 && (16..48).contains(&x);
-            let c: [u8; 4] = if stripe {
-                if ((x + 64 - y) / 6) % 2 == 0 { [0x1e, 0x20, 0x26, 255] } else { [0xf2, 0xf2, 0xf2, 255] }
-            } else if line {
-                [0x3b, 0x5b, 0xdb, 255]
-            } else if inside {
-                [0xfb, 0xfb, 0xfb, 255]
-            } else {
-                [0, 0, 0, 0]
-            };
-            if let Some(px) = rgba.get_mut(i..i + 4) {
-                px.copy_from_slice(&c);
-            }
-        }
-    }
-    egui::IconData { rgba, width: n as u32, height: n as u32 }
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/storycraft-256.png")).unwrap_or_default()
 }
 
 /// On SIGTERM/SIGINT/SIGHUP, wake the UI so it saves and exits; if it does not within 3 s
@@ -192,4 +170,13 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(App(app, key_file)))
         }),
     )
+}
+
+#[cfg(test)]
+mod icon_tests {
+    #[test]
+    fn the_bundled_window_icon_decodes() {
+        let icon = super::icon();
+        assert_eq!((icon.width, icon.height), (256, 256));
+    }
 }
