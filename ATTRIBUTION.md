@@ -4,8 +4,8 @@ Every non-code asset in this repository, with its author, source and licence. `c
 (part of `cargo xtask ci`) fails if a font, image or sample script is missing from this list.
 
 ScriptCraft contains **no** Final Draft icons, images, templates, sample scripts, fonts or wording
-(beyond feature names used for comparison). All icons are drawn in code (`crates/ui-egui/src/icons.rs`,
-the window icon in `apps/scriptcraft/src/main.rs`).
+(beyond feature names used for comparison). Interface icons are drawn in code (`crates/ui-egui/src/icons.rs`);
+the application icon is an image listed under Images.
 
 ## Fonts
 
@@ -37,6 +37,8 @@ the window icon in `apps/scriptcraft/src/main.rs`).
 
 | File | Author | Source | Licence |
 |---|---|---|---|
+| `apps/scriptcraft/assets/storycraft.ico` | The StoryCraft contributors | Application icon (fountain pen nib), generated for StoryCraft with Google Nano Banana 2.1 on fal.ai, then corner-rounded and resized | MIT OR Apache-2.0 |
+| `apps/scriptcraft/assets/storycraft-256.png` | same | same artwork, 256 px, window icon | MIT OR Apache-2.0 |
 | `docs/images/hero.png` | The ScriptCraft contributors | Screenshot of ScriptCraft rendered by `ui_shot` | MIT OR Apache-2.0 |
 | `docs/images/cards.png` | The ScriptCraft contributors | Screenshot of ScriptCraft rendered by `ui_shot` | MIT OR Apache-2.0 |
 | `docs/images/reports.png` | The ScriptCraft contributors | Screenshot of ScriptCraft rendered by `ui_shot` | MIT OR Apache-2.0 |
